@@ -1,0 +1,127 @@
+import { expect, test } from "vitest";
+import {
+  INDEX_SHARDS,
+  fileSchema,
+  packFile,
+  packTitle,
+  shardOf,
+  titleSchema,
+  unpackFile,
+  unpackTitle,
+} from "../src/index.ts";
+
+const now = 1_798_000_000_000;
+
+const title = titleSchema.parse({
+  kind: "series",
+  name: "שטיסל",
+  originalName: "שטיסל",
+  englishName: "Shtisel",
+  language: "he",
+  year: 2013,
+  genres: ["Drama"],
+  minimumAge: 12,
+  tmdb: { type: "tv", id: 1, posterPath: "/poster.jpg", fetchedAt: now },
+  source: "tmdb",
+  createdAt: now,
+  updatedAt: now,
+});
+
+const file = fileSchema.parse({
+  rootId: "root-1",
+  path: "TV/שטיסל/Season 1/S01E02-E03.mkv",
+  size: 1,
+  modifiedAt: now,
+  fingerprint: "ab",
+  durationSeconds: 2700.4,
+  height: 1080,
+  addedAt: now,
+  updatedAt: now,
+  titleId: "t1",
+  type: "episode",
+  season: 1,
+  episode: 2,
+  episodeEnd: 3,
+  needsReview: true,
+  hasThumbnail: true,
+});
+
+test("a title survives packing", () => {
+  expect(unpackTitle(packTitle(title))).toEqual({
+    kind: "series",
+    name: "שטיסל",
+    originalName: null, // same as the shown name
+    englishName: "Shtisel",
+    language: "he",
+    year: 2013,
+    performer: null,
+    genres: ["Drama"],
+    minimumAge: 12,
+    posterPath: "/poster.jpg",
+    addedAt: now,
+  });
+});
+
+test("a file survives packing", () => {
+  expect(unpackFile(packFile(file))).toEqual({
+    rootId: "root-1",
+    path: "TV/שטיסל/Season 1/S01E02-E03.mkv",
+    titleId: "t1",
+    type: "episode",
+    role: "main",
+    season: 1,
+    episode: 2,
+    episodeEnd: 3,
+    durationSeconds: 2700,
+    height: 1080,
+    addedAt: now,
+    missing: false,
+    needsReview: true,
+    hasThumbnail: true,
+  });
+});
+
+test("season 0 and age 0 are kept, not treated as empty", () => {
+  expect(unpackFile(packFile({ ...file, season: 0, episode: 0 }))).toMatchObject({
+    season: 0,
+    episode: 0,
+  });
+  expect(unpackTitle(packTitle({ ...title, minimumAge: 0 })).minimumAge).toBe(0);
+});
+
+test("an entry with fields or values from a newer app still opens", () => {
+  const longer = JSON.stringify([...JSON.parse(packFile(file)), "new field"]);
+  expect(unpackFile(longer)).toEqual(unpackFile(packFile(file)));
+  expect(unpackFile(JSON.stringify(["r", "a.mkv", 1, "t", 99, 99]))).toMatchObject({
+    type: null,
+    role: "other-extra",
+  });
+});
+
+test("shard numbers never change", () => {
+  // These are stored in the database. If this fails, the format has changed.
+  expect(["", "a", "t1", "שטיסל"].map(shardOf)).toMatchInlineSnapshot(`
+    [
+      "05",
+      "12",
+      "22",
+      "01",
+    ]
+  `);
+});
+
+test("20,000 videos fit in 32 records, well below 1 MiB each", () => {
+  const sizes = new Map<string, number>();
+  const add = (id: string, packed: string) => {
+    const bytes = Buffer.byteLength(id) + Buffer.byteLength(packed) + 2;
+    sizes.set(shardOf(id), (sizes.get(shardOf(id)) ?? 0) + bytes);
+  };
+  for (let i = 0; i < 20_000; i++) {
+    const path = `TV Shows/סדרה עם שם ארוך ${i % 300}/Season 01/Some.Long.Release.Name.S01E${i}.1080p.WEB-DL.x264-GROUP.mkv`;
+    add(`file-id-${i}-abcdefgh`, packFile({ ...file, path }));
+  }
+  for (let i = 0; i < 9_000; i++) add(`title-id-${i}-abcdefgh`, packTitle(title));
+
+  expect(sizes.size).toBe(INDEX_SHARDS);
+  expect(Math.max(...sizes.values())).toBeLessThan(300_000);
+});

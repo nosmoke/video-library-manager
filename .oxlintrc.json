@@ -1,0 +1,11 @@
+{
+  "plugins": ["typescript", "react", "import", "unicorn", "oxc"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": "off",
+    "no-underscore-dangle": "off",
+    "unicorn/consistent-function-scoping": "off"
+  },
+  "ignorePatterns": ["**/dist", "**/target", "**/gen"]
+}

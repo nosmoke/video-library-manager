@@ -1,0 +1,16 @@
+/**
+ * What the running app can do. The interface asks for a capability and never
+ * for the platform, and leaves out anything that is missing.
+ */
+export const CAPABILITIES = ["scan", "identify", "play", "local-settings"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+export type Platform = "windows" | "web";
+
+const BY_PLATFORM: Record<Platform, ReadonlySet<Capability>> = {
+  windows: new Set(CAPABILITIES),
+  web: new Set(),
+};
+
+export function can(platform: Platform, capability: Capability): boolean {
+  return BY_PLATFORM[platform].has(capability);
+}

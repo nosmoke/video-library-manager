@@ -1,0 +1,9 @@
+{
+  "name": "@vlm/windows",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

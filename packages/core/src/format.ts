@@ -1,0 +1,358 @@
+/**
+ * The shared database format. docs/DATA_FORMAT.md explains the reasoning.
+ *
+ * Every record that another device may write is parsed with these schemas on
+ * the way in. Unknown fields are kept, so an older app never drops data that a
+ * newer one wrote within the same format version.
+ */
+import { z } from "zod";
+
+/** Must equal "database" in versions.json; a unit test enforces it. */
+export const FORMAT_VERSION = 1;
+
+const id = z.string().min(1).max(128);
+/** Milliseconds since 1970, UTC. */
+const timestamp = z.number().int().nonnegative();
+/** A Pacific calendar day, because that is when Firebase's daily limits reset. */
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const count = z.number().int().nonnegative();
+
+export const VIDEO_TYPES = [
+  "movie",
+  "episode",
+  "short",
+  "trailer",
+  "music-video",
+  "stand-up",
+  "home-video",
+  "other",
+] as const;
+export const videoTypeSchema = z.enum(VIDEO_TYPES);
+export type VideoType = z.infer<typeof videoTypeSchema>;
+
+export const TITLE_KINDS = [
+  "movie",
+  "series",
+  "short",
+  "music-video",
+  "stand-up",
+  "home-video",
+  "other",
+] as const;
+export const titleKindSchema = z.enum(TITLE_KINDS);
+export type TitleKind = z.infer<typeof titleKindSchema>;
+
+/** `main` covers every full copy or edition; the rest are extras. */
+export const FILE_ROLES = [
+  "main",
+  "trailer",
+  "featurette",
+  "behind-the-scenes",
+  "deleted-scene",
+  "other-extra",
+] as const;
+export const fileRoleSchema = z.enum(FILE_ROLES);
+export type FileRole = z.infer<typeof fileRoleSchema>;
+
+export const isExtra = (role: FileRole): boolean => role !== "main";
+
+/** Who decided something. A `user` value is never overwritten by the others. */
+export const sourceSchema = z.enum(["file-name", "claude", "tmdb", "user"]);
+
+/**
+ * libraries/{uid}: the complete library of one Google account, named by its
+ * Firebase user ID. All its records are below it, and no other account can see
+ * them.
+ */
+export const librarySchema = z.looseObject({
+  formatVersion: z.number().int().positive(),
+  createdAt: timestamp,
+});
+export type Library = z.infer<typeof librarySchema>;
+
+/** The full path of a record; the comments below leave out this beginning. */
+export function libraryPath(uid: string, ...segments: string[]): string {
+  return ["libraries", uid, ...segments].join("/");
+}
+
+/** settings/shared: choices that apply on every device. */
+export const sharedSettingsSchema = z.looseObject({
+  /** Share of the running time after which a video counts as watched. */
+  watchedThreshold: z.number().min(0.05).max(1).default(0.85),
+  /** Country whose age ratings are shown, as ISO 3166-1 alpha-2. */
+  ratingCountry: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .default("US"),
+});
+export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
+
+/**
+ * roots/{rootId}: one library folder. Its location is different on every PC,
+ * so locations are kept on each PC (see localSettingsSchema), never here.
+ */
+export const rootSchema = z.looseObject({
+  name: z.string().min(1),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  /** Set when a scan last completed, from any PC. */
+  lastScanAt: timestamp.nullable().default(null),
+});
+export type LibraryRoot = z.infer<typeof rootSchema>;
+
+/** files/{fileId}: one video file on disk. */
+export const fileSchema = z.looseObject({
+  rootId: id,
+  /** Exact path inside the root, with forward slashes. See paths.ts. */
+  path: z.string().min(1).max(4096),
+  size: count,
+  modifiedAt: timestamp,
+  /** See fingerprintInput in ids.ts. */
+  fingerprint: z.string().min(1),
+  durationSeconds: z.number().positive().nullable().default(null),
+  width: count.nullable().default(null),
+  height: count.nullable().default(null),
+  /** `missing` keeps the history of a file that a scan no longer finds. */
+  status: z.enum(["present", "missing"]).default("present"),
+  addedAt: timestamp,
+  updatedAt: timestamp,
+
+  /** Null until the file has been identified. */
+  titleId: id.nullable().default(null),
+  type: videoTypeSchema.nullable().default(null),
+  role: fileRoleSchema.default("main"),
+  /** "4K", "Director's cut": tells several copies of one title apart. */
+  edition: z.string().nullable().default(null),
+  /**
+   * For an episode, its place in the series. For an extra, what it belongs to:
+   * neither means the whole title, a season alone means that season.
+   */
+  season: count.nullable().default(null),
+  episode: count.nullable().default(null),
+  /** Last episode in a file that holds several, such as S01E01-E02. */
+  episodeEnd: count.nullable().default(null),
+  /** What the extra or home video itself is called. */
+  label: z.string().nullable().default(null),
+
+  identifiedBy: sourceSchema.nullable().default(null),
+  /** 0 to 1. Only meaningful when identifiedBy is not `user`. */
+  confidence: z.number().min(0).max(1).nullable().default(null),
+  needsReview: z.boolean().default(false),
+  /** True when a thumbnails/{fileId} record exists. */
+  hasThumbnail: z.boolean().default(false),
+});
+export type VideoFile = z.infer<typeof fileSchema>;
+
+export const episodeInfoSchema = z.looseObject({
+  season: count,
+  episode: count,
+  name: z.string().nullable().default(null),
+  airDate: day.nullable().default(null),
+  overview: z.string().nullable().default(null),
+  runtimeMinutes: count.nullable().default(null),
+});
+export type EpisodeInfo = z.infer<typeof episodeInfoSchema>;
+
+/**
+ * titles/{titleId}: a movie, a series or anything else with its own page. A
+ * title without files is either on a wishlist or known only from an extra.
+ */
+export const titleSchema = z.looseObject({
+  kind: titleKindSchema,
+  /** The name to show. */
+  name: z.string().min(1),
+  originalName: z.string().nullable().default(null),
+  englishName: z.string().nullable().default(null),
+  /** Original language, as a BCP 47 tag such as "he" or "en". */
+  language: z.string().nullable().default(null),
+  year: z.number().int().min(1870).max(2200).nullable().default(null),
+  /** The comedian or band; groups stand-up and music videos. */
+  performer: z.string().nullable().default(null),
+  genres: z.array(z.string()).default([]),
+  overview: z.string().nullable().default(null),
+  /** Minimum age, so that ratings from different countries compare. */
+  minimumAge: z.number().int().min(0).max(21).nullable().default(null),
+  /** The rating as printed, such as "PG-13". */
+  ratingLabel: z.string().nullable().default(null),
+  tmdb: z
+    .looseObject({
+      type: z.enum(["movie", "tv"]),
+      id: z.number().int().positive(),
+      posterPath: z.string().nullable().default(null),
+      /** TMDB data must be refreshed within six months. */
+      fetchedAt: timestamp,
+    })
+    .nullable()
+    .default(null),
+  /** Fields the user typed; identification and TMDB must leave them alone. */
+  userFields: z.array(z.string()).default([]),
+  source: sourceSchema,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+export type Title = z.infer<typeof titleSchema>;
+
+/**
+ * episodes/{titleId}: every known episode of one series in a single record,
+ * including ones that are not in the library, so gaps are visible. Kept out of
+ * titles/ because only the series page needs it.
+ */
+export const episodeListSchema = z.looseObject({
+  episodes: z.array(episodeInfoSchema),
+  updatedAt: timestamp,
+});
+export type EpisodeList = z.infer<typeof episodeListSchema>;
+
+/** Largest accepted thumbnail; typical ones are about 15 KB. */
+export const MAX_THUMBNAIL_BYTES = 60_000;
+
+/**
+ * thumbnails/{fileId}: a still for a video without a poster. Loaded only when
+ * shown. `image` is Firestore Bytes, so it is typed by the app, not by zod.
+ */
+export const thumbnailMetaSchema = z.looseObject({
+  mime: z.enum(["image/webp", "image/jpeg"]),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  createdAt: timestamp,
+});
+export type ThumbnailMeta = z.infer<typeof thumbnailMetaSchema>;
+
+/** Names a title, or a single file that has no title yet. */
+export const targetSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("title"), id }),
+  z.object({ type: z.literal("file"), id }),
+  z.object({ type: z.literal("folder"), rootId: id, path: z.string() }),
+]);
+export type Target = z.infer<typeof targetSchema>;
+
+/** Which titles a profile may see. Hide wins over show, show over the rest. */
+export const profileLimitsSchema = z.looseObject({
+  filter: z
+    .looseObject({
+      types: z.array(videoTypeSchema).default([]),
+      genres: z.array(z.string()).default([]),
+      languages: z.array(z.string()).default([]),
+      folders: z.array(z.object({ rootId: id, path: z.string() })).default([]),
+    })
+    .nullable()
+    .default(null),
+  maximumAge: z.number().int().min(0).max(21).nullable().default(null),
+  /** Also hides everything without a rating. */
+  kidFriendly: z.boolean().default(false),
+  alwaysShow: z.array(targetSchema).default([]),
+  alwaysHide: z.array(targetSchema).default([]),
+});
+export type ProfileLimits = z.infer<typeof profileLimitsSchema>;
+
+/** profiles/{profileId} */
+export const profileSchema = z.looseObject({
+  name: z.string().min(1).max(60),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/)
+    .default("#5b8def"),
+  limits: profileLimitsSchema.nullable().default(null),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+export type Profile = z.infer<typeof profileSchema>;
+
+/**
+ * profiles/{profileId}/items/{targetKey}: everything one profile has marked on
+ * one title or unidentified file. See targetKey in ids.ts.
+ */
+export const profileItemSchema = z.looseObject({
+  /** When it was starred, or null. */
+  favoriteAt: timestamp.nullable().default(null),
+  wishlistAt: timestamp.nullable().default(null),
+  rating: z.number().int().min(1).max(10).nullable().default(null),
+  /**
+   * What has been watched, and when. Keys come from watchKey: "main" for a
+   * single video, "s1e2" for an episode, "f:<fileId>" for an extra. A map lets
+   * two devices mark different episodes without overwriting each other.
+   */
+  watched: z.record(z.string(), timestamp).default({}),
+  updatedAt: timestamp,
+});
+export type ProfileItem = z.infer<typeof profileItemSchema>;
+
+/** profiles/{profileId}/history/{autoId}: one viewing. */
+export const historyEntrySchema = z.looseObject({
+  fileId: id.nullable(),
+  titleId: id.nullable(),
+  watchKey: z.string().min(1),
+  startedAt: timestamp,
+  /** How long the player stayed open; null when marked by hand. */
+  watchedSeconds: z.number().nonnegative().nullable().default(null),
+  /** Whether this viewing reached the watched threshold. */
+  completed: z.boolean(),
+  deviceId: id.nullable().default(null),
+});
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+
+/** devices/{deviceId}: one installed app or browser. */
+export const deviceSchema = z.looseObject({
+  name: z.string().min(1).max(120),
+  platform: z.enum(["windows", "web"]),
+  appVersion: z.string().min(1),
+  firstSeenAt: timestamp,
+  lastSeenAt: timestamp,
+});
+export type Device = z.infer<typeof deviceSchema>;
+
+/**
+ * usage/{day}_{deviceId}, outside any library: what one device used on one
+ * Pacific day. All accounts share the project's free limits, so each may read
+ * these counts to add them up. The rules allow no other fields, which keeps
+ * anything about a library out.
+ */
+export const usageSchema = z.object({
+  day,
+  uid: id,
+  deviceId: id,
+  reads: count,
+  writes: count,
+  deletes: count,
+  downloadedBytes: count,
+  updatedAt: timestamp,
+});
+export type Usage = z.infer<typeof usageSchema>;
+
+/**
+ * Kept on each PC and never uploaded: folder locations and the media player
+ * differ from one PC to the next.
+ */
+export const localSettingsSchema = z.looseObject({
+  deviceId: id,
+  rootLocations: z.record(id, z.string()).default({}),
+  player: z
+    .looseObject({
+      preset: z.enum(["mpc", "vlc", "custom"]).default("mpc"),
+      /** Empty means "find the preset where it is normally installed". */
+      path: z.string().default(""),
+      arguments: z.array(z.string()).default([]),
+    })
+    .default({ preset: "mpc", path: "", arguments: [] }),
+});
+export type LocalSettings = z.infer<typeof localSettingsSchema>;
+
+/** Contents of the marker file that identifies a library folder. */
+export const MARKER_FILE_NAME = ".video-library-manager.json";
+export const markerFileSchema = z.looseObject({
+  app: z.literal("video-library-manager"),
+  rootId: id,
+});
+
+/** Every collection inside a library. The security rules refuse any other. */
+export const COLLECTIONS = [
+  "settings",
+  "roots",
+  "files",
+  "titles",
+  "episodes",
+  "index",
+  "thumbnails",
+  "profiles",
+  "devices",
+] as const;

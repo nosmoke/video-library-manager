@@ -1,0 +1,30 @@
+# Roadmap
+
+Every version is usable on its own and is released only when its tests, and all earlier ones, pass.
+Each change updates this file and the notes in `release-notes/`.
+
+| Version            | What you get                                                                                                                                                | Tests that must pass                                                                                                                                                                                                | Status   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 0.1 Foundation     | Windows app and website that both sign in; About page with versions, credits and release notes; automatic tags and releases; the data format                | Only the allowed account can read or write; both apps start and show the right versions; the website works at phone size and shows no Windows-only features; a trial release is published, and a failing one is not | Released |
+| 0.2 Scanning       | Choose folders, scan and refresh by hand, see the file list in both apps; Usage page for the Firebase limits                                                | Added, changed, moved and deleted files; offline drive; long and non-English names; usage counts match the test database, reset at the right time and pause a scan before the limit                                 | Planned  |
+| 0.3 Identification | Claude identifies videos and links trailers and extras to their movie or series; posters and details; still images for videos without a poster; review list | About 200 difficult file names with an agreed accuracy target; corrections survive a rescan                                                                                                                         | Planned  |
+| 0.4 Browsing       | Poster grid, search, filters, sorting, movie and series pages with their extras, phone layout, keyboard shortcuts and command box                           | Search and filter results; every screen usable by keyboard alone and by touch at phone and tablet sizes; speed and database reads with 20,000 sample videos                                                         | Planned  |
+| 0.5 Watching       | Play in your player, profiles, favorites, history, wishlist, next episode, and their shortcuts                                                              | Next episode across seasons and gaps; profiles stay separate; player launch with unusual paths                                                                                                                      | Planned  |
+| 0.6 Several PCs    | Automatic folder matching, scheduled refresh, syncing between PCs                                                                                           | Two simulated PCs with different drive letters; both scanning at once; a PC that can only read the folders                                                                                                          | Planned  |
+| 0.7 Profile limits | A filter per profile, age limit, kid-friendly mode, always show and always hide lists                                                                       | Hidden titles never appear on any screen or in search; list priority; unrated titles stay hidden in kid-friendly mode                                                                                               | Planned  |
+| 1.0 Polish         | Automatic updates, backup and restore, first-run guide                                                                                                      | Upgrade from every earlier version; restore from a backup; full run on a clean Windows machine                                                                                                                      | Planned  |
+| 1.1 More accounts  | Other Google addresses can be let in, each with its own separate library                                                                                    | No account can read or change another's library                                                                                                                                                                     | Planned  |
+
+Ideas for later: finding duplicates, subtitles, viewing statistics, resuming from the exact
+position, and streaming to the website.
+
+## Settled choices
+
+- The app never renames, moves or changes video files. It writes one hidden marker file into each
+  library folder, and only from a PC that may write there.
+- The interface is in English. File names and titles can be in any language, including right-to-left.
+- The default player is MPC, and a video counts as watched after 85% of its running time. Both can be
+  changed.
+- Profiles have no PIN.
+- Each Google account has its own library. Nothing is shared between accounts.
+- The TMDB notice joins the About page in 0.3, when TMDB is first used.

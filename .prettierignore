@@ -1,0 +1,6 @@
+**/dist
+**/target
+**/gen
+package-lock.json
+test-results
+playwright-report

@@ -1,0 +1,174 @@
+/**
+ * The compact index: just enough about every title and file to browse, search
+ * and filter, packed into a fixed number of records. Opening the app costs one
+ * read for each record that changed, instead of one for each of 20,000 videos.
+ *
+ * index/{shard} = { titles: {id: packed}, files: {id: packed}, updatedAt: serverTimestamp() }
+ *
+ * Each entry is a separate map field, so two devices can update different
+ * entries of one record at once without a transaction. An entry must be written
+ * in the same batch as the title or file it describes.
+ */
+import { z } from "zod";
+import {
+  FILE_ROLES,
+  TITLE_KINDS,
+  VIDEO_TYPES,
+  type FileRole,
+  type Title,
+  type TitleKind,
+  type VideoFile,
+  type VideoType,
+} from "./format.ts";
+
+/** Changing this means repacking everything, so it needs a new format version. */
+export const INDEX_SHARDS = 32;
+
+export const indexShardSchema = z.looseObject({
+  titles: z.record(z.string(), z.string()).default({}),
+  files: z.record(z.string(), z.string()).default({}),
+  // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
+});
+export type IndexShard = z.infer<typeof indexShardSchema>;
+
+/** Which record holds an ID: FNV-1a over its UTF-8 bytes. */
+export function shardOf(id: string): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(id)) {
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  }
+  return String(hash % INDEX_SHARDS).padStart(2, "0");
+}
+
+export interface TitleEntry {
+  kind: TitleKind;
+  name: string;
+  originalName: string | null;
+  englishName: string | null;
+  language: string | null;
+  year: number | null;
+  performer: string | null;
+  genres: string[];
+  minimumAge: number | null;
+  posterPath: string | null;
+  addedAt: number;
+}
+
+export interface FileEntry {
+  rootId: string;
+  path: string;
+  titleId: string | null;
+  type: VideoType | null;
+  role: FileRole;
+  season: number | null;
+  episode: number | null;
+  episodeEnd: number | null;
+  durationSeconds: number | null;
+  height: number | null;
+  addedAt: number;
+  missing: boolean;
+  needsReview: boolean;
+  hasThumbnail: boolean;
+}
+
+type Value = string | number | null | string[];
+
+/** JSON array with trailing nulls removed. Fields may only ever be appended. */
+function pack(values: Value[]): string {
+  let end = values.length;
+  while (end > 0 && values[end - 1] === null) end--;
+  return JSON.stringify(values.slice(0, end));
+}
+
+function unpack(packed: string): (index: number) => Value {
+  const values = JSON.parse(packed) as Value[];
+  if (!Array.isArray(values)) throw new Error("Not a packed index entry");
+  return (index) => values[index] ?? null;
+}
+
+const text = (value: Value) => (typeof value === "string" ? value : null);
+const number = (value: Value) => (typeof value === "number" ? value : null);
+const names = (value: Value) => (Array.isArray(value) ? value : []);
+
+/** Names that repeat the shown one are dropped to save space. */
+const unlessSame = (value: string | null, name: string) => (value === name ? null : value);
+
+export function packTitle(title: Title): string {
+  return pack([
+    TITLE_KINDS.indexOf(title.kind),
+    title.name,
+    unlessSame(title.originalName, title.name),
+    unlessSame(title.englishName, title.name),
+    title.language,
+    title.year,
+    title.performer,
+    title.genres.length > 0 ? title.genres : null,
+    title.minimumAge,
+    title.tmdb?.posterPath ?? null,
+    Math.floor(title.createdAt / 1000),
+  ]);
+}
+
+export function unpackTitle(packed: string): TitleEntry {
+  const at = unpack(packed);
+  const name = text(at(1)) ?? "";
+  return {
+    kind: TITLE_KINDS[number(at(0)) ?? -1] ?? "other",
+    name,
+    originalName: text(at(2)),
+    englishName: text(at(3)),
+    language: text(at(4)),
+    year: number(at(5)),
+    performer: text(at(6)),
+    genres: names(at(7)),
+    minimumAge: number(at(8)),
+    posterPath: text(at(9)),
+    addedAt: (number(at(10)) ?? 0) * 1000,
+  };
+}
+
+const MISSING = 1;
+const NEEDS_REVIEW = 2;
+const HAS_THUMBNAIL = 4;
+
+export function packFile(file: VideoFile): string {
+  const flags =
+    (file.status === "missing" ? MISSING : 0) |
+    (file.needsReview ? NEEDS_REVIEW : 0) |
+    (file.hasThumbnail ? HAS_THUMBNAIL : 0);
+  return pack([
+    file.rootId,
+    file.path,
+    Math.floor(file.addedAt / 1000),
+    file.titleId,
+    file.type === null ? null : VIDEO_TYPES.indexOf(file.type),
+    FILE_ROLES.indexOf(file.role) || null,
+    file.season,
+    file.episode,
+    file.episodeEnd,
+    file.durationSeconds === null ? null : Math.round(file.durationSeconds),
+    file.height,
+    flags || null,
+  ]);
+}
+
+export function unpackFile(packed: string): FileEntry {
+  const at = unpack(packed);
+  const flags = number(at(11)) ?? 0;
+  return {
+    rootId: text(at(0)) ?? "",
+    path: text(at(1)) ?? "",
+    addedAt: (number(at(2)) ?? 0) * 1000,
+    titleId: text(at(3)),
+    type: VIDEO_TYPES[number(at(4)) ?? -1] ?? null,
+    role: FILE_ROLES[number(at(5)) ?? 0] ?? "other-extra",
+    season: number(at(6)),
+    episode: number(at(7)),
+    episodeEnd: number(at(8)),
+    durationSeconds: number(at(9)),
+    height: number(at(10)),
+    missing: (flags & MISSING) !== 0,
+    needsReview: (flags & NEEDS_REVIEW) !== 0,
+    hasThumbnail: (flags & HAS_THUMBNAIL) !== 0,
+  };
+}

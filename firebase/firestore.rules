@@ -1,0 +1,71 @@
+rules_version = '2';
+
+// Each account has its own library and cannot see any other. For now only one
+// Google address is let in. To let in more, change isAllowed(); every account
+// still reaches only its own library.
+//
+// scripts/render-rules.ts puts the address in while deploying. It is never
+// committed, and this file does not work without that step.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAllowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email.lower() == '__ALLOWED_EMAIL__';
+    }
+
+    function canUse(library) {
+      return isAllowed() && request.auth.uid == library;
+    }
+
+    // Counts only. All accounts share the free limits, so all may read them.
+    match /usage/{id} {
+      allow read: if isAllowed();
+      allow create: if isAllowed() && isOwnUsage(request.resource.data);
+      allow update: if isAllowed() && isOwnUsage(request.resource.data)
+        && resource.data.uid == request.auth.uid;
+      allow delete: if isAllowed() && resource.data.uid == request.auth.uid;
+    }
+    function isOwnUsage(usage) {
+      return usage.uid == request.auth.uid
+        && usage.keys().hasOnly(
+          ['day', 'uid', 'deviceId', 'reads', 'writes', 'deletes', 'downloadedBytes', 'updatedAt']);
+    }
+
+    match /libraries/{library} {
+      allow read: if canUse(library);
+      // The format only moves forward, so an old app cannot undo an upgrade.
+      allow create: if canUse(library) && request.resource.data.formatVersion is int;
+      allow update: if canUse(library)
+        && request.resource.data.formatVersion is int
+        && request.resource.data.formatVersion >= resource.data.formatVersion;
+
+      match /settings/shared { allow read, write: if canUse(library); }
+      match /roots/{id} { allow read, write: if canUse(library); }
+      match /files/{id} { allow read, write: if canUse(library); }
+      match /titles/{id} { allow read, write: if canUse(library); }
+      match /episodes/{id} { allow read, write: if canUse(library); }
+      match /devices/{id} { allow read, write: if canUse(library); }
+
+      match /index/{shard} {
+        allow read, delete: if canUse(library);
+        allow create, update: if canUse(library) && shard.matches('[0-9][0-9]');
+      }
+
+      // Stills are about 15 KB. The limit stops a mistake from filling the quota.
+      match /thumbnails/{id} {
+        allow read, delete: if canUse(library);
+        allow create, update: if canUse(library)
+          && request.resource.data.image is bytes
+          && request.resource.data.image.size() <= 60000;
+      }
+
+      match /profiles/{profile} {
+        allow read, write: if canUse(library);
+        match /items/{id} { allow read, write: if canUse(library); }
+        match /history/{id} { allow read, write: if canUse(library); }
+      }
+    }
+  }
+}

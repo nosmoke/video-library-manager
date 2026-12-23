@@ -1,0 +1,50 @@
+# Setup
+
+## Connect a Firebase project
+
+Everything fits the free Spark plan.
+
+1. [Create a Firebase project](https://console.firebase.google.com/). Turn on Google sign-in under
+   Authentication, and create a Firestore database: Standard edition, production mode, named
+   `(default)`.
+2. In the project settings, add a web app and copy its `firebaseConfig`.
+3. In the same project in Google Cloud, [create an OAuth client](https://console.cloud.google.com/auth/clients)
+   of the type "Desktop app" and download its JSON.
+4. [Create a service account](https://console.cloud.google.com/iam-admin/serviceaccounts) with the
+   roles Firebase Hosting Admin, Firebase Rules Admin, Cloud Datastore Index Admin, Service Usage
+   Consumer and API Keys Viewer. Create a JSON key for it.
+5. Add these secrets to the GitHub repository, under Settings, Secrets and variables, Actions:
+
+| Secret                     | Value                                   |
+| -------------------------- | --------------------------------------- |
+| `FIREBASE_WEB_CONFIG`      | The `firebaseConfig` block, as copied   |
+| `GOOGLE_DESKTOP_CLIENT`    | The OAuth client's JSON                 |
+| `FIREBASE_SERVICE_ACCOUNT` | The service account's JSON              |
+| `ALLOWED_EMAIL`            | The one Google address that may sign in |
+
+None of these belong in the repository. The web settings and the desktop client end up inside the
+published apps, which Google expects; the access rules are what protects the data.
+
+## Develop
+
+You need Node 24.12 or newer. The database tests also need Java 25, and the Windows app needs
+[Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm ci
+npm run check           # format, lint, types, versions
+npm test                # unit tests
+```
+
+The remaining tests use local Firebase emulators and a made-up address:
+
+```sh
+export ALLOWED_EMAIL=owner@example.com VLM_EMULATORS=1
+node scripts/render-rules.ts
+npm run test:rules      # who can read and write what
+npm run build:web
+npm run test:e2e        # the website, at desktop and phone sizes
+```
+
+`npm run build:windows` builds the Windows installer, and `cargo test` in `apps/windows/src-tauri`
+tests its native part. `npm run dev` starts the website with live reload.
