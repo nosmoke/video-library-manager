@@ -359,7 +359,7 @@ mod tests {
                 "88699cfd743d20dbd393392f3456a4901ff114d7d86e768d844070ce4ed93b3c",
             ),
         ] {
-            // One file each: Windows Defender can still hold the previous one.
+            // One file each: on Windows the previous one can still be open for a moment.
             let name = format!("{size}.mkv");
             put(root.path(), &name, &bytes(size));
             match &inspect_all(root.path(), &[name])[0] {
