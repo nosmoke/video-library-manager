@@ -21,7 +21,7 @@ import {
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
-import { calendarDay, countOf, duration } from "./format.ts";
+import { formatDay, formatDuration, plural } from "./text.ts";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
@@ -87,10 +87,10 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const facts = [
     item.kind ? KIND_LABELS[item.kind] : "Not identified yet",
     item.year,
-    item.durationSeconds && duration(item.durationSeconds),
+    item.durationSeconds && formatDuration(item.durationSeconds),
     item.kind === "series" &&
       item.episodes > 0 &&
-      `${countOf(item.seasons, "season")}, ${countOf(item.episodes, "episode")}`,
+      `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
     quality(item.height),
     record?.ratingLabel ?? (item.minimumAge ? `${item.minimumAge}+` : null),
   ].filter(Boolean);
@@ -109,9 +109,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
           <p className="facts">{facts.join(" · ")}</p>
           <ItemActions target={item.target} episodes={list?.episodes} />
           {!item.owned && (
-            <p className="notice">
+            <p className="remark">
               Not in your library.{" "}
-              {item.extras > 0 ? `You have only ${countOf(item.extras, "extra")} for it.` : ""}
+              {item.extras > 0 ? `You have only ${plural(item.extras, "extra")} for it.` : ""}
             </p>
           )}
           {(item.performer || (section && item.genres.length > 0)) && (
@@ -171,7 +171,7 @@ function Extras({ files, about }: { files: CatalogFile[]; about?: string }) {
 }
 
 const FileList = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="files">
+  <section className="file-list">
     <h2>{title}</h2>
     <ul>{children}</ul>
   </section>
@@ -191,7 +191,7 @@ const FilePath = ({ path }: { path: string }) => (
 
 function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   const facts = [
-    file.durationSeconds && duration(file.durationSeconds),
+    file.durationSeconds && formatDuration(file.durationSeconds),
     quality(file.height),
   ].filter(Boolean);
   return (
@@ -263,13 +263,13 @@ function Season({ season }: { season: SeriesSeason }) {
   const out = season.episodes.filter(isOut);
   const owned = out.filter((episode) => episode.files.length > 0).length;
   return (
-    <section className="files">
+    <section className="file-list">
       <h2>
         {seasonName(season.season)}{" "}
         <small>
           {owned === out.length
-            ? countOf(owned, "episode")
-            : `${owned} of ${countOf(out.length, "episode")}`}
+            ? plural(owned, "episode")
+            : `${owned} of ${plural(out.length, "episode")}`}
         </small>
       </h2>
       <ol className="episodes">
@@ -288,8 +288,8 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
   const best = preferredCopy(files);
   const name = info?.name ?? `Episode ${episode.episode}`;
   const facts = [
-    info?.airDate && calendarDay(info.airDate),
-    first?.durationSeconds && duration(first.durationSeconds),
+    info?.airDate && formatDay(info.airDate),
+    first?.durationSeconds && formatDuration(first.durationSeconds),
     files.length > 1
       ? files.map((file) => file.edition ?? quality(file.height) ?? "Copy").join(", ")
       : first && quality(first.height),

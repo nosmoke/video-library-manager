@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emptyDatabase, openLibrary, signInHere, write } from "./library.ts";
+import { clearDatabase, signInHere } from "./emulator.ts";
+import { openLibrary, write } from "./library.ts";
 import { closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
 import { appPage, startApp } from "./windows-app.ts";
 
@@ -16,7 +17,7 @@ const episode = (number: number) =>
 
 test("the Play buttons play in MPC and save what was watched", async () => {
   const folder = mkdtempSync(join(tmpdir(), "vlm-"));
-  await emptyDatabase();
+  await clearDatabase();
   const page = appPage();
   page.on("console", (message) => {
     if (message.type() === "error") console.log("In the app:", message.text());

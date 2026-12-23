@@ -11,7 +11,9 @@ import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
+import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { go, goBack, href, useRoute } from "./route.ts";
+import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
@@ -24,7 +26,10 @@ export function App() {
   const page = findPage(route);
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
-  const library = useLibraryIndex(services?.db ?? null, uid);
+  const db = services?.db ?? null;
+  const library = useLibraryIndex(db, uid);
+  const roots = useLibraryRoots(db, uid);
+  useScanner(db, uid, library);
 
   const catalog = useBuiltCatalog(library);
   const overlay = useOverlay();
@@ -87,6 +92,17 @@ export function App() {
       run: () => go(href(id)),
     })),
   );
+
+  useActions([
+    {
+      id: "rescan",
+      label: "Scan library folders",
+      group: "App",
+      keys: ["f5"],
+      needs: "scan",
+      run: () => void scanner.scan(),
+    },
+  ]);
 
   if (session.state !== "ready" && page.id !== "about") {
     return (
@@ -175,20 +191,22 @@ export function App() {
   );
   return (
     <LibraryContext value={library}>
-      <CatalogContext value={catalog}>
-        {isReady && services ? (
-          <WatchingProvider
-            key={session.user.uid}
-            db={services.db}
-            uid={session.user.uid}
-            ownerName={session.user.displayName}
-          >
-            {content}
-          </WatchingProvider>
-        ) : (
-          content
-        )}
-      </CatalogContext>
+      <RootsContext value={roots}>
+        <CatalogContext value={catalog}>
+          {isReady && services ? (
+            <WatchingProvider
+              key={session.user.uid}
+              db={services.db}
+              uid={session.user.uid}
+              ownerName={session.user.displayName}
+            >
+              {content}
+            </WatchingProvider>
+          ) : (
+            content
+          )}
+        </CatalogContext>
+      </RootsContext>
     </LibraryContext>
   );
 }

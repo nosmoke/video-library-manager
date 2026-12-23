@@ -3,12 +3,14 @@ import type { Capability, SectionId } from "@vlm/core";
 import type { ReactNode } from "react";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
+import { FilesPage } from "./files-page.tsx";
 import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { AboutPage, SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
 import type { Route } from "./route.ts";
 import { TitlePage } from "./title-page.tsx";
+import { UsagePage } from "./usage-page.tsx";
 import { FavoritesPage, HistoryPage, WishlistPage } from "./watching-pages.tsx";
 
 export interface Account {
@@ -32,7 +34,7 @@ export interface Page {
   group: "library" | "personal" | "app";
   /** Pages that need an ability are left out where it is missing. */
   needs?: Capability;
-  /** The letter to press after G. */
+  /** The letter to press after G. F, H and L are for Favorites, History and Wishlist. */
   goKey?: string;
   /** On a phone, up to four pages stay in the bar and the others are under More. */
   inPhoneBar?: boolean;
@@ -75,7 +77,7 @@ const ALL_PAGES: Page[] = [
   ),
   section(
     "stand-up",
-    "u",
+    "d",
     "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
   ),
   section("home-videos", "p", "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
@@ -105,12 +107,28 @@ const ALL_PAGES: Page[] = [
     render: () => <HistoryPage />,
   },
   {
+    id: "files",
+    label: "Files",
+    icon: "M3 6h7l2 2h9v11H3zM3 11h18",
+    group: "library",
+    goKey: "i",
+    render: ({ route }) => <FilesPage route={route} />,
+  },
+  {
     id: "this-pc",
     label: "This PC",
     icon: "M3 5h18v11H3zM9 20h6M12 16v4",
     group: "app",
     needs: "local-settings",
     render: () => <ThisPcPage />,
+  },
+  {
+    id: "usage",
+    label: "Usage",
+    icon: "M4 20V10M10 20V4M16 20v-7M21 20H2",
+    group: "app",
+    goKey: "u",
+    render: () => <UsagePage />,
   },
   {
     id: "settings",

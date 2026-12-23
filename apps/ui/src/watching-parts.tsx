@@ -11,12 +11,12 @@ import {
 } from "@vlm/core";
 import { useMemo } from "react";
 import { useCatalog } from "./catalog.ts";
-import { calendarDay } from "./format.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { can } from "./platform.ts";
 import { Card } from "./poster.tsx";
 import { Icon } from "./shell.tsx";
+import { formatDay } from "./text.ts";
 import {
   commands,
   continueWatching,
@@ -108,7 +108,7 @@ function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
       return (
         <p>
           Next is {episodeLabel(next.episode)}
-          {next.airDate ? `, expected on ${calendarDay(next.airDate)}` : ", with no date yet"}.
+          {next.airDate ? `, expected on ${formatDay(next.airDate)}` : ", with no date yet"}.
         </p>
       );
     case "finished":

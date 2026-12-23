@@ -4293,8 +4293,10 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "url",
+ "windows",
  "windows-sys 0.61.2",
  "winreg",
 ]

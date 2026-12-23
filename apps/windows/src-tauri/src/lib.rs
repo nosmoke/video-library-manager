@@ -1,6 +1,9 @@
 mod google;
+mod matroska;
+mod media;
 mod picker;
 mod player;
+mod scan;
 
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
@@ -25,6 +28,17 @@ async fn google_sign_in(
 #[tauri::command]
 fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Unknown PC".into())
+}
+
+/// Opens a web page in the person's own browser.
+#[tauri::command]
+fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("only web pages can be opened".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 pub fn run() {
@@ -53,12 +67,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             google_sign_in,
             computer_name,
+            open_link,
             picker::pick_folder,
             picker::pick_program,
             player::play_video,
             player::playback_report,
             player::playback_saved,
             player::find_player,
+            scan::list_videos,
+            scan::inspect_videos,
+            scan::read_marker,
+            scan::write_marker
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");

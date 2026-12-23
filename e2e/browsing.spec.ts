@@ -9,7 +9,8 @@ import {
   unpackTitle,
 } from "@vlm/core";
 import { sampleIndex, sampleLibrary } from "../packages/core/src/sample.ts";
-import { emptyDatabase, fill, openLibrary, write } from "./library.ts";
+import { clearDatabase } from "./emulator.ts";
+import { fill, openLibrary, write } from "./library.ts";
 
 const sample = sampleLibrary(2000);
 const catalog = buildCatalog(
@@ -34,7 +35,7 @@ async function open(page: Page, address: string) {
   return library;
 }
 
-test.beforeEach(emptyDatabase);
+test.beforeEach(clearDatabase);
 
 test("a section shows its titles, and back returns to the same poster", async ({ page }) => {
   await open(page, "movies");
@@ -43,9 +44,9 @@ test("a section shows its titles, and back returns to the same poster", async ({
   expect(await cards(page).count()).toBeLessThan(80); // only what is near the screen
 
   await page.locator("main").evaluate((main) => main.scrollTo(0, 4000));
-  await expect(cards(page).first()).not.toContainText(movies[0]!.name); // drawn anew
+  // Wait until the posters there are drawn.
+  await expect(cards(page).first()).not.toHaveAttribute("data-target", movies[0]!.key);
   const card = cards(page).nth(20);
-  await card.scrollIntoViewIfNeeded();
   const place = () => page.locator("main").evaluate((main) => main.scrollTop);
   await card.focus();
   const before = await place();
@@ -225,6 +226,11 @@ test("a shortcut can be changed and reset", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
   await open(page, "settings");
   const { keyboard } = page;
+  // Other parts of the app add pages and actions, and two may not share keys.
+  const rows = await page.locator(".shortcut-settings li .more").allInnerTexts();
+  expect(rows.length).toBeGreaterThan(15);
+  expect(new Set(rows).size).toBe(rows.length);
+
   await page.getByRole("button", { name: "Change the keys for “Surprise me”" }).click();
   await keyboard.press("f");
   await expect(page.getByText("already used for “Show filters”")).toBeVisible();

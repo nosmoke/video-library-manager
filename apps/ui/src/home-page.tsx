@@ -2,7 +2,7 @@ import { SECTIONS, sortItems, type Item, type SectionId } from "@vlm/core";
 import { useMemo } from "react";
 import { SECTION_INFO } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
-import { countOf } from "./format.ts";
+import { plural } from "./text.ts";
 import type { GridShape } from "./grid.tsx";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -12,7 +12,19 @@ import { href } from "./route.ts";
 import { ContinueWatching } from "./watching-parts.tsx";
 
 /** The sections that get a row on Home, when they have anything. */
-const ROWS: SectionId[] = ["movies", "series", "stand-up", "music", "shorts", "home-videos"];
+const ROWS: SectionId[] = [
+  "movies",
+  "series",
+  "stand-up",
+  "music",
+  "shorts",
+  "home-videos",
+  "other",
+];
+const ROW_TITLES: Partial<Record<SectionId, string>> = {
+  series: "New in TV series",
+  other: "Other new videos",
+};
 const ROW_LENGTH = 24;
 
 export function HomePage() {
@@ -38,21 +50,27 @@ export function HomePage() {
       {ready && files.size === 0 && (
         <section className="empty">
           <h2>Your library is empty</h2>
-          <p>
-            {can("scan")
-              ? "Choose your video folders and scan them, and your videos appear here."
-              : "Choose your video folders and scan them in the Windows app, and your videos appear here."}
-          </p>
+          {can("scan") ? (
+            <p>
+              Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>,
+              and scan them.
+            </p>
+          ) : (
+            <p>
+              Open the Windows app on the PC that holds your videos, choose their folders and scan
+              them. They then appear here.
+            </p>
+          )}
         </section>
       )}
       {rows.map(({ section, count, items }) => {
-        const { label, noun, plural, shape } = SECTION_INFO[section];
+        const { label, noun, plural: many, shape } = SECTION_INFO[section];
         return (
           <PosterRow
             key={section}
-            title={`New in ${section === "series" ? label : label.toLowerCase()}`}
+            title={ROW_TITLES[section] ?? `New in ${label.toLowerCase()}`}
             link={{
-              label: `All ${countOf(count, noun, plural)}`,
+              label: `All ${plural(count, noun, many)}`,
               href: href(section, null, new URLSearchParams({ sort: "added" })),
             }}
             items={items}

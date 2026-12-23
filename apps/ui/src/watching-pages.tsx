@@ -1,7 +1,6 @@
 import { targetKey, type ItemTarget } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCatalog } from "./catalog.ts";
-import { countOf } from "./format.ts";
 import { Grid } from "./grid.tsx";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
@@ -14,6 +13,7 @@ import {
 } from "./profiles.ts";
 import { href } from "./route.ts";
 import { fileName, itemName, localDay } from "./watching.ts";
+import { plural } from "./text.ts";
 import { useCommands } from "./watching-parts.tsx";
 
 export const FavoritesPage = () => (
@@ -53,7 +53,7 @@ function MarkedPage({
     <>
       <header className="page-header">
         <h1>{title}</h1>
-        <p role="status">{loading ? "Loading…" : countOf(items.length, "title")}</p>
+        <p role="status">{loading ? "Loading…" : plural(items.length, "title")}</p>
       </header>
       <LibraryStatus />
       {items.length > 0 && <Grid items={items} groupOf={null} />}

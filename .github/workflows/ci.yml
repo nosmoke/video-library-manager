@@ -67,6 +67,7 @@ jobs:
       - run: node scripts/render-rules.ts
       - run: npm run test:rules
       - run: npm run build:web
+      - run: npm run build:windows-ui
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()

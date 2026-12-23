@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { emptyDatabase, list, openLibrary, write } from "./library.ts";
+import { clearDatabase, list } from "./emulator.ts";
+import { openLibrary, write } from "./library.ts";
 
 type Packed = Record<string, unknown[]>;
 
@@ -52,7 +53,7 @@ async function onItem(page: Page, target: string, key: string) {
   await page.keyboard.press(key);
 }
 
-test.beforeEach(emptyDatabase);
+test.beforeEach(clearDatabase);
 
 test("each profile has its own favorites, wishlist and history", async ({ page }) => {
   await open(page);

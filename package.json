@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "npm run dev -w @vlm/ui",
     "build:web": "npm run build:web -w @vlm/ui",
+    "build:windows-ui": "npm run build:windows -w @vlm/ui",
     "build:windows": "node scripts/build-windows.ts",
     "check": "npm run format:check && npm run lint && npm run typecheck && node scripts/release.ts check",
     "format": "prettier --write .",
@@ -21,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore \"vitest run --config vitest.rules.config.ts\"",
-    "test:e2e": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=desktop --project=phone\""
+    "test:e2e": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=desktop --project=phone --project=scan\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

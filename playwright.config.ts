@@ -4,6 +4,8 @@ const WINDOWS = ["windows.spec.ts", "player.spec.ts", "windows-play.spec.ts"];
 
 /**
  * `desktop` and `phone` test the website against the Firebase emulators.
+ * `scan` does the same with the Windows app's interface, on real folders but with
+ * a stand-in for the native part; see e2e/scan.spec.ts.
  * `windows` starts the built Windows app itself; see e2e/windows-app.ts.
  */
 export default defineConfig({
@@ -14,17 +16,34 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", testIgnore: WINDOWS, use: { ...devices["Desktop Chrome"] } },
-    { name: "phone", testIgnore: WINDOWS, use: { ...devices["Pixel 7"] } },
+    {
+      name: "desktop",
+      testMatch: ["website.spec.ts", "browsing.spec.ts", "watching.spec.ts"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "phone",
+      testMatch: ["website.spec.ts", "browsing.spec.ts", "watching.spec.ts"],
+      use: { ...devices["Pixel 7"] },
+    },
+    {
+      name: "scan",
+      testMatch: "scan.spec.ts",
+      use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
+    },
     { name: "windows", testMatch: WINDOWS },
   ],
   ...(process.env.VLM_WINDOWS_APP
     ? {}
     : {
-        webServer: {
+        webServer: [
+          { mode: "web", port: 5173 },
+          { mode: "windows", port: 5174 },
+        ].map(({ mode, port }) => ({
           command:
-            "npx vite preview apps/ui --config apps/ui/vite.config.ts --mode web --host 127.0.0.1",
-          url: "http://127.0.0.1:5173",
-        },
+            "npx vite preview apps/ui --config apps/ui/vite.config.ts --host 127.0.0.1 " +
+            `--mode ${mode} --port ${port}`,
+          url: `http://127.0.0.1:${port}`,
+        })),
       }),
 });
