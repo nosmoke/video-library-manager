@@ -9,7 +9,7 @@ import {
   unpackFile,
   unpackTitle,
   type FileLink,
-  type TmdbDetails,
+  type TitleDetails,
 } from "../packages/core/src/index.ts";
 import { renderRules } from "../scripts/render-rules.ts";
 
@@ -172,7 +172,7 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
   await save.saveIdentified(store, found("a"));
   expect(await save.titlesToRefresh(store, 10, 4)).toEqual([]);
   expect(await save.titlesToRefresh(store, 10, 6)).toMatchObject([{ id: "t", tmdb: { id: 603 } }]);
-  const details: TmdbDetails = {
+  const details: TitleDetails = {
     ref: { type: "movie", id: 603 },
     name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
     overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
@@ -186,4 +186,23 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
     tmdb: null,
     overview: null,
   });
+});
+
+test("a show that only TVmaze has is refreshed too, and keeps its files and corrections", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a"));
+  const show: TitleDetails = {
+    ref: null, tvmaze: { id: 526, posterPath: "1/2.jpg" }, name: "Shtisel", originalName: null, englishName: null,
+    language: "he", year: 2013, genres: [], overview: null, minimumAge: null, ratingLabel: null, posterPath: null,
+    seasons: [1], names: [], runtimeMinutes: null, episodeCounts: new Map(),
+  }; // prettier-ignore
+  const before = await read("files", "a");
+  await save.saveRefreshed(store, [{ id: "t", details: show, episodes: [] }], 6);
+  expect(await read("files", "a")).toEqual(before);
+  expect(unpackTitle(await titleEntry("t"))).toMatchObject({ tvmaze: 526, posterPath: "1/2.jpg" });
+  expect(await save.titlesToRefresh(store, 10, 7)).toEqual([]);
+  const later = 6 + 31 * 24 * 3600 * 1000;
+  expect(await save.titlesToRefresh(store, 10, later)).toMatchObject([
+    { id: "t", tmdb: null, tvmaze: { id: 526 } },
+  ]);
 });

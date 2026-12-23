@@ -8,7 +8,7 @@ import {
   unpackTitle,
   type Answer,
   type QuestionItem,
-  type Tmdb,
+  type Sources,
 } from "@vlm/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LibraryIndex } from "../src/library-index.ts";
@@ -60,7 +60,10 @@ function fakeBackend(change: Partial<Backend> = {}) {
     settings: () =>
       Promise.resolve({
         country: "US",
-        tmdb: { search: () => Promise.resolve([]) } as unknown as Tmdb,
+        sources: {
+          tmdb: { search: () => Promise.resolve([]) },
+          tvmaze: { search: () => Promise.resolve([]) },
+        } as unknown as Sources,
       }),
     rootNames: () => Promise.resolve(new Map([["r", "Movies"]])),
     ask: (items: QuestionItem[]) => {
@@ -168,7 +171,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
     settings: () =>
       Promise.resolve({
         country: "US",
-        tmdb: {
+        sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
           details: () =>
@@ -178,7 +181,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
               minimumAge: null, ratingLabel: null, posterPath: null,
               runtimeMinutes: 117, episodeCounts: new Map(),
             }),
-        } as unknown as Tmdb,
+        } } as unknown as Sources,
       }), // prettier-ignore
   });
   const links: Record<string, unknown> = {};
@@ -204,6 +207,68 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
     "bln.mkv",
   ]);
   expect(links).toEqual({ fits: ["Alien", null], guess: ["known", "second-guess"] });
+});
+
+test("Claude checks the shows that TVmaze found, and an old series is renewed only once", async () => {
+  const show = (id: number, year: number) => ({
+    ref: null, tvmaze: { id, posterPath: null }, name: "Lost", names: ["Lost"], genres: [], seasons: [1],
+    originalName: null, englishName: null, language: "en", year, overview: null, minimumAge: null, ratingLabel: null,
+    posterPath: null, runtimeMinutes: null, episodeCounts: new Map([[1, 9]]), episodes: [], external: {},
+  }); // prettier-ignore
+  const shows = [show(1, 2004), show(2, 2012)];
+  const askAgain = vi.fn<Backend["askAgain"]>((retries) =>
+    Promise.resolve(retries.map(({ previous }) => ({ ...previous, show: 2 }))),
+  );
+  const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
+  const tmdbShow = { ...show(0, 2004), ref: { type: "tv", id: 7 }, tvmaze: undefined };
+  const sources = {
+    tmdb: {
+      search: () => Promise.resolve([]),
+      findSeries: () => Promise.resolve(null),
+      details: () => Promise.resolve(tmdbShow),
+    },
+    tvmaze: {
+      search: () =>
+        Promise.resolve(shows.map((one) => ({ ...one, id: one.tvmaze.id, weight: 50 }))),
+      details: (id: number) => Promise.resolve(shows.find((one) => one.tvmaze.id === id)),
+      lookup: () => Promise.resolve(1),
+    },
+  } as unknown as Sources;
+  const found: unknown[] = [];
+  const { backend } = fakeBackend({
+    settings: () => Promise.resolve({ country: "US", sources }),
+    ask: (items) =>
+      Promise.resolve(
+        items.map((): Answer => ({ kind: "series", role: "main", title: "Lost", confidence: 0.9 })),
+      ),
+    askAgain,
+    save: (all) => {
+      found.push(
+        ...all.map(({ newTitle, links }) => [newTitle?.year, links[0]!.link.reviewReason]),
+      );
+      return Promise.resolve();
+    },
+    saveRefreshed,
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      { a: file("Lost.S01E01.mkv") },
+      {
+        old: title("Old", { kind: "series", tmdb: { type: "tv", id: 7, posterPath: "/p.jpg", fetchedAt: 1 } }),
+        film: title("Film", { filmSeries: {}, tmdb: { type: "movie", id: 8, posterPath: "/p.jpg", fetchedAt: 1 } }),
+      }, // prettier-ignore
+    ),
+    false,
+  );
+  await runner.start();
+  expect(askAgain.mock.calls[0]![0][0]!.shows).toHaveLength(2);
+  expect(found).toEqual([[2012, null]]);
+  expect(saveRefreshed).toHaveBeenCalledTimes(1);
+  expect(saveRefreshed.mock.calls[0]![0]).toMatchObject([
+    { id: "old", details: { tvmaze: { id: 1 } }, episodes: [] },
+  ]);
 });
 
 test("it stops before the daily limit without asking Claude, and goes on after the reset", async () => {

@@ -1,4 +1,4 @@
-import type { FileEntry, ReviewReason } from "@vlm/core";
+import { posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
@@ -11,13 +11,14 @@ const PAGE = 50;
 
 const REASONS: Record<ReviewReason, string> = {
   unsure: "Claude is not sure what this is.",
-  "not-found": "This title was not found in TMDB.",
+  "not-found": "This title was not found in TMDB or TVmaze.",
   several: "Several titles have this name.",
-  year: "The title in TMDB is from another year.",
+  year: "The title that was found is from another year.",
   length: "The video is much shorter or longer than this title.",
   episodes: "This series does not have these episodes.",
   "second-guess": "The first idea did not fit, so this is a second guess.",
   "no-number": "The episode number is not known.",
+  disagreed: "Claude doubts that this is the right show.",
 };
 
 export function ReviewPage() {
@@ -89,7 +90,7 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
     <>
       {title?.posterPath ? (
         <img
-          src={`https://image.tmdb.org/t/p/w92${title.posterPath}`}
+          src={posterAddress(title.posterPath, "small") ?? undefined}
           alt=""
           width="46"
           height="69"

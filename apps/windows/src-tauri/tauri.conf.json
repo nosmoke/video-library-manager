@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org; connect-src 'self' ipc: http://ipc.localhost https://*.googleapis.com https://api.themoviedb.org; object-src 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org https://static.tvmaze.com; connect-src 'self' ipc: http://ipc.localhost https://*.googleapis.com https://api.themoviedb.org https://api.tvmaze.com; object-src 'none'; frame-src 'none'"
     }
   },
   "bundle": {

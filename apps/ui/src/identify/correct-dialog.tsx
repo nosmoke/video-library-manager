@@ -4,17 +4,23 @@ import {
   FILE_ROLES,
   TITLE_KINDS,
   createTmdb,
+  createTvmaze,
+  episodesFor,
+  fetchAgain,
   isExtra,
   namedTitle,
   normalizeName,
-  titleFromTmdb,
+  posterAddress,
+  showCandidate,
+  titleFrom,
+  titleIdFor,
   tmdbKeyOf,
-  tmdbTitleId,
   videoTypeOf,
   type Candidate,
   type FileLink,
   type FileRole,
   type SharedSettings,
+  type Sources,
   type TitleEntry,
   type TitleKind,
   type TmdbType,
@@ -52,7 +58,7 @@ const TMDB_TYPE: Partial<Record<TitleKind, TmdbType>> = {
 
 type Choice =
   | { from: "library"; id: string; title: TitleEntry }
-  | { from: "tmdb"; candidate: Candidate }
+  | { from: "tmdb" | "tvmaze"; candidate: Candidate }
   | { from: "typed" };
 
 function inLibrary(library: LibraryIndex, kind: TitleKind, text: string): Choice[] {
@@ -68,6 +74,45 @@ function inLibrary(library: LibraryIndex, kind: TitleKind, text: string): Choice
     )
     .slice(0, 8)
     .map(([id, title]) => ({ from: "library", id, title }));
+}
+
+/** Without a key, series are still found, only without what TVmaze lacks. */
+const tmdbWith = (key: string | null): Sources["tmdb"] =>
+  key
+    ? createTmdb(key)
+    : {
+        search: () => Promise.resolve([]),
+        details: () => Promise.resolve(null),
+        episodes: () => Promise.resolve([]),
+        findSeries: () => Promise.resolve(null),
+      };
+
+type Online = Extract<Choice, { candidate: Candidate }>;
+
+/** Series come from TVmaze, and from TMDB only those that TVmaze does not show. */
+async function searchOnline(
+  type: TmdbType,
+  name: string,
+  year: number | null,
+  key: string | null,
+): Promise<Online[]> {
+  const [shows, others] = await Promise.all([
+    type === "tv" ? createTvmaze().search(name) : [],
+    tmdbWith(key).search(type, name, year ?? undefined),
+  ]);
+  const nameOf = (title: { name: string; year: number | null }) =>
+    `${normalizeName(title.name)}|${title.year}`;
+  const known = new Set(shows.map(nameOf));
+  return [
+    ...shows
+      .toSorted((a, b) => Number(b.year === year) - Number(a.year === year))
+      .slice(0, 6)
+      .map((show): Online => ({ from: "tvmaze", candidate: showCandidate(show) })),
+    ...others
+      .filter((candidate) => !known.has(nameOf(candidate)))
+      .slice(0, type === "tv" ? 3 : 8)
+      .map((candidate): Online => ({ from: "tmdb", candidate })),
+  ];
 }
 
 async function targetFor(
@@ -88,21 +133,25 @@ async function targetFor(
     return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
   }
   const { candidate } = choice;
-  const known = catalog.withTmdb(candidate);
+  const sources = { tmdb: tmdbWith(settings.tmdbKey), tvmaze: createTvmaze() };
+  const isShow = choice.from === "tvmaze";
+  const refs = isShow
+    ? { tmdb: null, tvmaze: { id: candidate.id } }
+    : { tmdb: candidate, tvmaze: null };
+  const details = await fetchAgain(sources, refs, [], settings.ratingCountry);
+  if (!details) throw new Error("This title was removed there. Choose another one.");
+  const known = catalog.withRefs(details);
   if (known) return { titleId: known, newTitle: null, episodes: null };
-  const tmdb = createTmdb(settings.tmdbKey!);
-  const details = await tmdb.details(candidate, settings.ratingCountry);
-  if (!details) throw new Error("TMDB no longer has this title. Choose another one.");
-  const newTitle = titleFromTmdb(typed.kind, details, now);
+  const newTitle = titleFrom(typed.kind, details, now);
   newTitle.performer = typed.performer;
   return {
-    titleId: await tmdbTitleId(candidate),
+    titleId: await titleIdFor(details),
     newTitle,
-    episodes: candidate.type === "tv" ? await tmdb.episodes(candidate.id, details.seasons) : null,
+    episodes: await episodesFor(sources, details),
   };
 }
 
-const NONE: Candidate[] = [];
+const NONE: Online[] = [];
 const numberOrNull = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
 
 export function CorrectDialog({
@@ -140,7 +189,7 @@ export function CorrectDialog({
   const [episode, setEpisode] = useState(first?.episode?.toString() ?? "");
   const [label, setLabel] = useState(first?.label ?? "");
   const [edition, setEdition] = useState(first?.edition ?? "");
-  const [results, setResults] = useState<{ search: string; found: Candidate[] } | null>(null);
+  const [results, setResults] = useState<{ search: string; found: Online[] } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,26 +199,27 @@ export function CorrectDialog({
   const search = [type, name.trim(), year].join("|");
   const found = results?.search === search ? results.found : NONE;
   useEffect(() => {
-    if (!type || !tmdbKey || !name.trim()) return;
+    if (!type || !settings || !name.trim()) return;
     let latest = true;
     const timer = setTimeout(() => {
-      createTmdb(tmdbKey)
-        .search(type, name.trim(), numberOrNull(year) ?? undefined)
-        .then((all) => latest && setResults({ search, found: all.slice(0, 8) }))
+      searchOnline(type, name.trim(), numberOrNull(year), tmdbKey)
+        .then((all) => latest && setResults({ search, found: all }))
         .catch((failure: unknown) => latest && setError(asIdentifyError(failure).message));
     }, 400);
     return () => {
       latest = false;
       clearTimeout(timer);
     };
-  }, [type, tmdbKey, name, year, search]);
+  }, [type, settings, tmdbKey, name, year, search]);
 
   const choices = useMemo(() => {
     const own = inLibrary(library, kind, name);
-    const ownTmdb = new Set(own.map((choice) => choice.from === "library" && choice.title.tmdb));
-    const others = found
-      .filter((candidate) => !ownTmdb.has(tmdbKeyOf(candidate)))
-      .map((candidate): Choice => ({ from: "tmdb", candidate }));
+    const ownKeys = new Set(
+      own.flatMap((choice) =>
+        choice.from === "library" ? [choice.title.tmdb, `tvmaze${choice.title.tvmaze}`] : [],
+      ),
+    );
+    const others = found.filter((choice) => !ownKeys.has(keyOf(choice)));
     return [...own, ...others, ...(name.trim() ? [{ from: "typed" } as const] : [])];
   }, [library, kind, name, found]);
   const selected = choices.find((choice) => keyOf(choice) === chosen);
@@ -321,8 +371,8 @@ export function CorrectDialog({
             </label>
           ))}
         </fieldset>
-        {type && settings && !tmdbKey && (
-          <p className="hint">Add a TMDB key in the Windows app to search for titles here.</p>
+        {type === "movie" && settings && !tmdbKey && (
+          <p className="hint">Add a TMDB key in the Windows app to search for movies here.</p>
         )}
         {error && <p role="alert">{error}</p>}
         <div className="buttons">
@@ -340,7 +390,8 @@ export function CorrectDialog({
 
 function keyOf(choice: Choice): string {
   if (choice.from === "library") return choice.id;
-  return choice.from === "tmdb" ? tmdbKeyOf(choice.candidate) : "typed";
+  if (choice.from === "typed") return "typed";
+  return choice.from === "tmdb" ? tmdbKeyOf(choice.candidate) : `tvmaze${choice.candidate.id}`;
 }
 
 function ChoiceText({ choice, name }: { choice: Choice; name: string }) {
@@ -351,17 +402,10 @@ function ChoiceText({ choice, name }: { choice: Choice; name: string }) {
       </span>
     );
   const title = choice.from === "library" ? choice.title : choice.candidate;
+  const poster = posterAddress(title.posterPath, "small");
   return (
     <>
-      {title.posterPath && (
-        <img
-          src={`https://image.tmdb.org/t/p/w92${title.posterPath}`}
-          alt=""
-          width="32"
-          height="48"
-          loading="lazy"
-        />
-      )}
+      {poster && <img src={poster} alt="" width="32" height="48" loading="lazy" />}
       <span>
         <bdi>{title.name}</bdi> {title.year && `(${title.year})`}
         {title.originalName && title.originalName !== title.name && (

@@ -8,12 +8,13 @@ import {
   refreshTitle,
   shardOf,
   titleSchema,
-  withoutTmdb,
+  withoutDetails,
   type EpisodeInfo,
   type FileLink,
   type Resolution,
   type Title,
-  type TmdbDetails,
+  type TitleRefs,
+  type TitleDetails,
   type Tracks,
   type VideoFile,
 } from "@vlm/core";
@@ -103,7 +104,7 @@ function writeEpisodes(
   transaction.set(at(store, "episodes", titleId), record);
 }
 
-export type Identified = Omit<Resolution, "seasons" | "links"> & {
+export type Identified = Omit<Resolution, "details" | "links"> & {
   episodes: EpisodeInfo[] | null;
   links: { fileId: string; link: FileLink; tracks?: Tracks | undefined }[];
 };
@@ -264,29 +265,27 @@ export async function saveStills(
   });
 }
 
-/** Titles whose TMDB content is due for a refresh. */
+/** Titles whose content is due for a refresh. */
 export async function titlesToRefresh(
   { db, uid }: Store,
   most: number,
   now = Date.now(),
-): Promise<{ id: string; tmdb: NonNullable<Title["tmdb"]> }[]> {
-  const due = await getDocs(
-    query(
-      collection(db, libraryPath(uid, "titles")),
-      where("tmdb.refreshAt", "<=", now),
-      limit(most),
-    ),
-  );
+): Promise<({ id: string } & TitleRefs)[]> {
+  const titles = collection(db, libraryPath(uid, "titles"));
+  let due = await getDocs(query(titles, where("tmdb.refreshAt", "<=", now), limit(most)));
+  // Shows that only TVmaze has. The others are found by the first query.
+  if (due.empty)
+    due = await getDocs(query(titles, where("tvmaze.refreshAt", "<=", now), limit(most)));
   return due.docs.flatMap((record) => {
-    const tmdb = titleSchema.safeParse(record.data()).data?.tmdb;
-    return tmdb ? [{ id: record.id, tmdb }] : [];
+    const title = titleSchema.safeParse(record.data()).data;
+    return title ? [{ id: record.id, tmdb: title.tmdb, tvmaze: title.tvmaze }] : [];
   });
 }
 
-/** `details` is null for a title that TMDB no longer has. */
+/** `details` is null for a title that no source has now. */
 export async function saveRefreshed(
   store: Store,
-  fresh: { id: string; details: TmdbDetails | null; episodes: EpisodeInfo[] | null }[],
+  fresh: { id: string; details: TitleDetails | null; episodes: EpisodeInfo[] | null }[],
   now = Date.now(),
 ): Promise<void> {
   await runTransaction(store.db, async (transaction) => {
@@ -297,7 +296,7 @@ export async function saveRefreshed(
     for (const [i, { id, details, episodes }] of fresh.entries()) {
       const title = titleSchema.safeParse(records[i]!.data()).data;
       if (!title) continue;
-      const next = details ? refreshTitle(title, details, now) : withoutTmdb(title, now);
+      const next = details ? refreshTitle(title, details, now) : withoutDetails(title, now);
       transaction.set(at(store, "titles", id), next);
       if (packTitle(next) !== packTitle(title)) index.title(id, next);
       if (episodes) writeEpisodes(transaction, store, id, episodes, now);

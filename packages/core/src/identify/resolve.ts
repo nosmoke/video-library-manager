@@ -1,4 +1,4 @@
-/** Turns Claude's answers and TMDB's data into titles and links from files to them. */
+/** Turns Claude's answers and what the sources know into titles and links from files to them. */
 import type { TitleEntry } from "../compact-index.ts";
 import {
   titleSchema,
@@ -11,9 +11,9 @@ import {
 } from "../format.ts";
 import { hashedId } from "../ids.ts";
 import { seriesGroup, type Answer, type QuestionItem, type UnidentifiedFile } from "./claude.ts";
-import { findInTmdb, mustMatch, type Found } from "./check.ts";
+import { findTitle, mustMatch, type Found, type Sources } from "./check.ts";
 import { nameFromPath, normalizeName, parseEpisode } from "./names.ts";
-import { tmdbKeyOf, type Tmdb, type TmdbDetails, type TmdbRef, type TmdbType } from "./tmdb.ts";
+import { tmdbKeyOf, type TitleDetails, type TmdbType } from "./tmdb.ts";
 
 /** Below this, a person should look at it. */
 export const REVIEW_BELOW = 0.7;
@@ -41,7 +41,7 @@ export type FileLink = Pick<
 /** What the catalog needs to know about a title; an index entry has all of it. */
 export type KnownTitle = Pick<
   TitleEntry,
-  "kind" | "name" | "originalName" | "englishName" | "year" | "performer" | "tmdb"
+  "kind" | "name" | "originalName" | "englishName" | "year" | "performer" | "tmdb" | "tvmaze"
 >;
 
 type Named = Pick<KnownTitle, "kind" | "year" | "performer">;
@@ -57,18 +57,29 @@ const nameKey = (title: Named, name: string) =>
 /** Finds titles that are already in the library, so that everything about one shares a page. */
 export class TitleFinder {
   readonly #byTmdb = new Map<string, string>();
+  readonly #byTvmaze = new Map<number, string>();
+  /** Titles that are linked to a show in TVmaze. */
+  readonly #linked = new Set<string>();
   readonly #byName = new Map<string, string>();
 
   add(id: string, title: KnownTitle): void {
     if (title.tmdb) this.#byTmdb.set(title.tmdb, id);
+    if (title.tvmaze) {
+      this.#byTvmaze.set(title.tvmaze, id);
+      this.#linked.add(id);
+    }
     // These have a page for each file, so a shared name means nothing.
     if (standsAlone(title.kind, "main")) return;
     for (const name of [title.name, title.originalName, title.englishName])
       if (name) this.#byName.set(nameKey(title, name), id);
   }
 
-  withTmdb(ref: TmdbRef): string | undefined {
-    return this.#byTmdb.get(tmdbKeyOf(ref));
+  withRefs({ ref, tvmaze }: Pick<TitleDetails, "ref" | "tvmaze">): string | undefined {
+    const known = tvmaze && this.#byTvmaze.get(tvmaze.id);
+    if (known) return known;
+    const id = ref ? this.#byTmdb.get(tmdbKeyOf(ref)) : undefined;
+    // TMDB sometimes has two shows as one. Then each keeps its own page.
+    return id && tvmaze && this.#linked.has(id) ? undefined : id;
   }
 
   withName(title: Named, name: string): string | undefined {
@@ -86,7 +97,11 @@ export function videoTypeOf(kind: TitleKind, role: FileRole): VideoType {
 }
 
 /** IDs follow from the content, so two PCs that identify the same video make one title. */
-export const tmdbTitleId = (ref: TmdbRef): Promise<string> => hashedId("tmdb", tmdbKeyOf(ref));
+export const titleIdFor = ({
+  ref,
+  tvmaze,
+}: Pick<TitleDetails, "ref" | "tvmaze">): Promise<string> =>
+  tvmaze ? hashedId("tvmaze", String(tvmaze.id)) : hashedId("tmdb", tmdbKeyOf(ref!));
 const namedTitleId = (title: Named, name: string) => hashedId("name", nameKey(title, name));
 export const ownTitleId = (fileId: string): Promise<string> => hashedId("file", fileId);
 
@@ -94,23 +109,37 @@ export interface Resolution {
   titleId: string;
   /** Null when the title is already in the library. */
   newTitle: Title | null;
-  /** Seasons to fetch the episodes of, for a new series. */
-  seasons: number[];
+  /** What a new title was made from, to get the episodes of a series. */
+  details: TitleDetails | null;
   links: { fileId: string; link: FileLink }[];
 }
 
-export function titleFromTmdb(kind: TitleKind, details: TmdbDetails, now: number): Title {
+export function titleFrom(
+  kind: TitleKind,
+  details: TitleDetails,
+  now: number,
+  /** Used when TMDB has none. */
+  filmSeries?: Title["filmSeries"],
+): Title {
   return titleSchema.parse({
-    ...tmdbFields(details, now),
+    ...sourceFields(details, now, filmSeries),
     kind,
+    // Also for TVmaze: apps before 0.5.1 know no other word for "looked up".
     source: "tmdb",
     createdAt: now,
     updatedAt: now,
   });
 }
 
-function tmdbFields(details: TmdbDetails, now: number) {
-  const { ref, posterPath } = details;
+const NO_FILM_SERIES = { name: null, tmdbId: null, posterPath: null };
+
+function sourceFields(
+  details: TitleDetails,
+  now: number,
+  filmSeries: Title["filmSeries"] = NO_FILM_SERIES,
+) {
+  const { ref, posterPath, tvmaze } = details;
+  const refreshAt = now + REFRESH_AFTER[ref?.type ?? "tv"];
   return {
     name: details.name,
     originalName: details.originalName,
@@ -121,20 +150,33 @@ function tmdbFields(details: TmdbDetails, now: number) {
     overview: details.overview,
     minimumAge: details.minimumAge,
     ratingLabel: details.ratingLabel,
-    tmdb: { ...ref, posterPath, fetchedAt: now, refreshAt: now + REFRESH_AFTER[ref.type] },
+    tmdb: ref && { ...ref, posterPath, fetchedAt: now, refreshAt },
+    filmSeries: ref?.type === "movie" ? (details.filmSeries ?? filmSeries) : null,
+    tvmaze:
+      ref?.type === "movie"
+        ? null
+        : {
+            id: tvmaze?.id ?? null,
+            posterPath: tvmaze?.posterPath ?? null,
+            refreshAt: ref ? null : refreshAt,
+          },
   };
 }
 
 /** Brings a title up to date, and keeps whatever the person typed. */
-export function refreshTitle(title: Title, details: TmdbDetails, now: number): Title {
+export function refreshTitle(title: Title, details: TitleDetails, now: number): Title {
+  // What Claude named stays when TMDB still has nothing better.
+  const named = title.filmSeries?.name && !title.filmSeries.tmdbId ? title.filmSeries : undefined;
   const fresh = Object.fromEntries(
-    Object.entries(tmdbFields(details, now)).filter(([field]) => !title.userFields.includes(field)),
+    Object.entries(sourceFields(details, now, named)).filter(
+      ([field]) => !title.userFields.includes(field),
+    ),
   );
   return titleSchema.parse({ ...title, ...fresh, updatedAt: now });
 }
 
-/** For a title that TMDB removed: its content may not be kept any longer. */
-export function withoutTmdb(title: Title, now: number): Title {
+/** For a title that no source has now. What TMDB removed may not be kept any longer. */
+export function withoutDetails(title: Title, now: number): Title {
   const keep = <K extends keyof Title>(field: K, empty: Title[K]) =>
     title.userFields.includes(field) ? title[field] : empty;
   return {
@@ -144,6 +186,8 @@ export function withoutTmdb(title: Title, now: number): Title {
     minimumAge: keep("minimumAge", null),
     ratingLabel: keep("ratingLabel", null),
     tmdb: null,
+    tvmaze: null,
+    filmSeries: title.filmSeries?.tmdbId ? null : title.filmSeries,
     updatedAt: now,
   };
 }
@@ -170,12 +214,15 @@ export async function resolveItem(
   item: QuestionItem,
   answer: Answer,
   catalog: TitleFinder,
-  tmdb: Pick<Tmdb, "search" | "details">,
+  sources: Sources,
   country: string,
   now: number,
 ): Promise<Resolution> {
-  return placeItem(item, answer, await findInTmdb(tmdb, item, answer, country), catalog, now);
+  return placeItem(item, answer, await findTitle(sources, item, answer, country), catalog, now);
 }
+
+const filmSeriesOf = ({ filmSeries: name }: Answer) =>
+  name === undefined ? undefined : { name, tmdbId: null, posterPath: null };
 
 /** Links the files of an item to their title, new or already in the library. */
 export async function placeItem(
@@ -189,23 +236,21 @@ export async function placeItem(
   const performer =
     answer.kind === "stand-up" || answer.kind === "music-video" ? (answer.performer ?? null) : null;
   const required = mustMatch(answer);
-  // Many specials and shorts are not in TMDB, and a wrong poster is worse than none.
+  // Many specials and shorts are in no source, and a wrong poster is worse than none.
   const details = required || !found.doubt ? found.details : null;
 
   let titleId: string | undefined;
   let newTitle: Title | null = null;
-  let seasons: number[] = [];
   // An extra can turn out to belong to a series instead of a movie.
   const kind: TitleKind =
-    details && required ? (details.ref.type === "tv" ? "series" : "movie") : answer.kind;
+    details && required ? (details.ref?.type === "movie" ? "movie" : "series") : answer.kind;
 
   if (details) {
-    titleId = catalog.withTmdb(details.ref);
+    titleId = catalog.withRefs(details);
     if (!titleId) {
-      titleId = await tmdbTitleId(details.ref);
-      newTitle = titleFromTmdb(kind, details, now);
+      titleId = await titleIdFor(details);
+      newTitle = titleFrom(kind, details, now, filmSeriesOf(answer));
       newTitle.performer = performer;
-      seasons = details.seasons;
     }
   }
   if (!titleId) {
@@ -217,12 +262,17 @@ export async function placeItem(
       performer,
       originalName: answer.originalTitle ?? null,
       language: answer.language ?? null,
+      filmSeries: kind === "movie" ? (filmSeriesOf(answer) ?? null) : null,
       source: answer.confidence === 0 ? "file-name" : "claude",
     } as const;
     ({ titleId, newTitle } = await namedTitle(fields, answer.role, first.id, catalog, now));
   }
   if (newTitle)
-    catalog.add(titleId, { ...newTitle, tmdb: newTitle.tmdb && tmdbKeyOf(newTitle.tmdb) });
+    catalog.add(titleId, {
+      ...newTitle,
+      tmdb: newTitle.tmdb && tmdbKeyOf(newTitle.tmdb),
+      tvmaze: newTitle.tvmaze && (newTitle.tvmaze.id ?? 0),
+    });
 
   const reason: ReviewReason | null =
     (required ? found.doubt : null) ?? (answer.confidence < REVIEW_BELOW ? "unsure" : null);
@@ -230,7 +280,7 @@ export async function placeItem(
   return {
     titleId: id,
     newTitle,
-    seasons,
+    details: newTitle && details,
     links: item.files.map((file) => ({
       fileId: file.id,
       link: linkFor(file, id, { ...answer, kind }, item.isSeries, reason),

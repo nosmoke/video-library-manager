@@ -5,19 +5,33 @@ import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
-/** Scans, identifies and corrects, with stand-ins for Claude Code and TMDB. */
+/** Scans, identifies and corrects, with stand-ins for Claude Code, TVmaze and TMDB. */
 let folder: string;
-let questions: { n: number; path: string; episodes?: number }[][];
+type Entry = {
+  n: number;
+  path: string;
+  episodes?: number;
+  shows?: { id: number; about: string }[];
+};
+let questions: Entry[][];
 
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
 
 function claude({ question }: { question: string }) {
-  const entries = JSON.parse(question) as (typeof questions)[number];
+  const entries = JSON.parse(question) as Entry[];
   questions.push(entries);
-  const items = entries.map(({ n, path, episodes }) => {
+  const items = entries.map(({ n, path, episodes, shows }) => {
     if (episodes)
-      return { n, kind: "series", role: "main", title: "Lost", year: 2004, confidence: 1 };
+      return {
+        n,
+        kind: "series",
+        role: "main",
+        title: "Lost",
+        year: 2004,
+        confidence: 1,
+        ...(shows && { show: shows[0]!.id }),
+      };
     if (path.includes("Home/"))
       return {
         n,
@@ -34,11 +48,16 @@ function claude({ question }: { question: string }) {
 }
 
 const LOST = {
-  id: 4607, name: "Lost", original_name: "Lost", first_air_date: "2004-09-22", poster_path: "/lost.jpg",
-  seasons: [{ season_number: 1 }],
-  "season/1": { episodes: [{ season_number: 1, episode_number: 1, name: "Pilot" }] },
+  id: 4607, name: "Lost", original_name: "Lost", overview: "Only in TMDB",
+  content_ratings: { results: [{ iso_3166_1: "US", rating: "TV-14" }] },
 }; // prettier-ignore
-const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg" }; // prettier-ignore
+const TVMAZE_LOST = {
+  id: 123, name: "Lost", premiered: "2004-09-22", language: "English", summary: "<p>From TVmaze</p>",
+  externals: { thetvdb: 73739 },
+  image: { medium: "https://static.tvmaze.com/uploads/images/medium_portrait/0/1.jpg" },
+}; // prettier-ignore
+const EPISODES = [1, 2, 3].map((number) => ({ season: 1, number, name: `Part ${number}` }));
+const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg", belongs_to_collection: { id: 2344, name: "The Matrix Collection" } }; // prettier-ignore
 
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
@@ -51,13 +70,26 @@ test.beforeEach(async ({ page }) => {
       path.includes("damaged") ? null : { width: 1, height: 1, image: PIXEL },
   });
   await page.route("https://image.tmdb.org/**", (route) => route.abort());
+  await page.route("https://static.tvmaze.com/**", (route) => route.abort());
+  await page.route("https://api.tvmaze.com/**", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("/search/")
+        ? [{ score: 1, show: TVMAZE_LOST }]
+        : { ...TVMAZE_LOST, _embedded: { akas: [], episodes: EPISODES } },
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
   await page.route("https://api.themoviedb.org/3/**", (route) => {
     const url = new URL(route.request().url());
     const title = url.pathname.includes("/tv") ? LOST : MATRIX;
     const name = "name" in title ? title.name : title.title;
     const results = url.searchParams.get("query") === name ? [title] : [];
     return route.fulfill({
-      json: url.pathname.includes("/search/") ? { results } : title,
+      json: url.pathname.includes("/find/")
+        ? { tv_results: [LOST] }
+        : url.pathname.includes("/search/")
+          ? { results }
+          : title,
       headers: { "Access-Control-Allow-Origin": "*" },
     });
   });
@@ -114,7 +146,10 @@ test("scanned videos are identified, and a correction survives moving and rescan
   await page.getByRole("button", { name: "Save" }).first().click();
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
-  expect(questions).toHaveLength(1);
+  // The second question is about the show that TVmaze found.
+  expect(questions).toHaveLength(2);
+  expect(questions[1]).toMatchObject([{ shows: [{ id: 123, about: "From TVmaze" }] }]);
+  expect(JSON.stringify(questions)).not.toContain("Only in TMDB");
   expect(questions[0]!.map((entry) => entry.episodes)).toEqual([
     undefined,
     undefined,
@@ -165,5 +200,9 @@ test("scanned videos are identified, and a correction survives moving and rescan
     by: "user",
   });
   // The new episode of a known series needed no question.
-  expect(questions).toHaveLength(1);
+  expect(questions).toHaveLength(2);
+
+  const titles = JSON.stringify(await list(`libraries/${uid}/titles`));
+  expect(titles).toContain('"minimumAge":{"integerValue":"14"}');
+  expect(titles).toContain('"name":{"stringValue":"The Matrix"},"posterPath":{"nullValue":null}');
 });

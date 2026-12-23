@@ -8,6 +8,7 @@ export * from "./identify/index.ts";
 export * from "./ids.ts";
 export * from "./next-episode.ts";
 export * from "./paths.ts";
+export * from "./posters.ts";
 export * from "./quota.ts";
 export * from "./search.ts";
 export * from "./series.ts";
