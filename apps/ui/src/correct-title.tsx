@@ -1,0 +1,173 @@
+/** Corrects what videos are, from any page: one video, some of a title's, or all of them. */
+import type { ItemTarget } from "@vlm/core";
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { CorrectDialog } from "./identify/correct-dialog.tsx";
+import { useLibrary, type LibraryIndex } from "./library-index.ts";
+import { currentStep, go, goBack, href, replace, type Route } from "./route.ts";
+import { formatNumber, plural } from "./text.ts";
+
+/** In the address of a title's page while its videos can be chosen. */
+const CHOOSING = "change";
+
+let asked: string[] | null = null;
+const listeners = new Set<() => void>();
+function ask(fileIds: string[] | null): void {
+  asked = fileIds;
+  listeners.forEach((listener) => listener());
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Missing videos too, or they would come back under the wrong title. */
+const videosOf = ({ type, id }: ItemTarget, { files }: LibraryIndex): string[] =>
+  type === "file"
+    ? files.has(id)
+      ? [id]
+      : []
+    : [...files].filter(([, file]) => file.titleId === id).map(([fileId]) => fileId);
+
+/** Opens the dialog for a single video. Of several, the title's page lets a person choose. */
+export function startCorrecting(target: ItemTarget, library: LibraryIndex): void {
+  const videos = videosOf(target, library);
+  if (videos.length === 1) ask(videos);
+  else if (videos.length > 1)
+    go(href("title", target.id, new URLSearchParams({ [CHOOSING]: "1" })));
+}
+
+/** The dialog, over any page. */
+export function Correction({ route }: { route: Route }) {
+  const fileIds = useSyncExternalStore(subscribe, () => asked);
+  const library = useLibrary();
+  if (!fileIds) return null;
+  const saved = (titleId: string) => {
+    if (route.page !== "title" && route.page !== "file") return;
+    const here: ItemTarget = { type: route.page, id: route.id ?? "" };
+    const stay = here.id === titleId || videosOf(here, library).some((id) => !fileIds.includes(id));
+    if (!stay) replace(href("title", titleId));
+    else if (route.query.has(CHOOSING)) stopChoosing(here.id);
+  };
+  return <CorrectDialog fileIds={fileIds} onSaved={saved} onClose={() => ask(null)} />;
+}
+
+function stopChoosing(titleId: string): void {
+  if (currentStep().depth > 0) goBack();
+  else replace(href("title", titleId));
+}
+
+interface Choosing {
+  chosen: ReadonlySet<string>;
+  set: (fileIds: string[], isChosen: boolean) => void;
+}
+const ChoosingContext = createContext<Choosing | null>(null);
+
+/** Goes around the page of a title or file. */
+export function CorrectionArea({
+  target,
+  route,
+  children,
+}: {
+  target: ItemTarget;
+  route: Route;
+  children: ReactNode;
+}) {
+  const library = useLibrary();
+  const isChoosing = target.type === "title" && route.query.has(CHOOSING);
+  // What was taken out, so that all are chosen at first.
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const videos = useMemo(
+    () => (isChoosing ? videosOf(target, library) : []),
+    [isChoosing, target, library],
+  );
+  const chosen = useMemo(() => new Set(videos.filter((id) => !left.has(id))), [videos, left]);
+  const choosing = useMemo(
+    (): Choosing => ({
+      chosen,
+      set: (fileIds, isChosen) =>
+        setLeft((before) => {
+          const next = new Set(before);
+          for (const id of fileIds)
+            if (isChosen) next.delete(id);
+            else next.add(id);
+          return next;
+        }),
+    }),
+    [chosen],
+  );
+  const [wasChoosing, setWasChoosing] = useState(isChoosing);
+  if (wasChoosing !== isChoosing) {
+    setWasChoosing(isChoosing);
+    setLeft(new Set());
+  }
+
+  return (
+    <ChoosingContext value={isChoosing ? choosing : null}>
+      {children}
+      {isChoosing && (
+        <section className="choosing" aria-label="Choose the videos to change">
+          <p role="status">
+            {formatNumber(chosen.size)} of {plural(videos.length, "video")} chosen
+          </p>
+          <button onClick={() => choosing.set(videos, chosen.size === 0)}>
+            {chosen.size === 0 ? "Choose all" : "Choose none"}
+          </button>
+          <button onClick={() => stopChoosing(target.id)}>Cancel</button>
+          <button className="primary" disabled={chosen.size === 0} onClick={() => ask([...chosen])}>
+            Change…
+          </button>
+        </section>
+      )}
+    </ChoosingContext>
+  );
+}
+
+/** Opens the correction from a title's page. */
+export function CorrectButton({ target }: { target: ItemTarget }) {
+  const library = useLibrary();
+  const isChoosing = use(ChoosingContext) !== null;
+  const has = useMemo(() => videosOf(target, library).length > 0, [target, library]);
+  if (isChoosing || !has) return null;
+  return (
+    <button className="correct-button" onClick={() => startCorrecting(target, library)}>
+      Change what this is…
+    </button>
+  );
+}
+
+/** A box for one video, or for all of a season. Shown only while choosing. */
+export function Choose({ files, name }: { files: { id: string }[]; name: string }) {
+  const choosing = use(ChoosingContext);
+  const box = useRef<HTMLInputElement>(null);
+  const count = choosing ? files.filter(({ id }) => choosing.chosen.has(id)).length : 0;
+  const isPartly = count > 0 && count < files.length;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = isPartly;
+  });
+  if (!choosing || files.length === 0) return null;
+  return (
+    <label className="choose">
+      <input
+        ref={box}
+        type="checkbox"
+        aria-label={`Choose ${name}`}
+        checked={count === files.length}
+        onChange={() =>
+          choosing.set(
+            files.map(({ id }) => id),
+            count < files.length,
+          )
+        }
+      />
+    </label>
+  );
+}

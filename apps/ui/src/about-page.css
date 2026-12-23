@@ -8,7 +8,11 @@
 .about-hero {
   margin-top: 1.25rem;
   overflow: hidden;
-  background: linear-gradient(160deg, hsl(222 38% 27%), var(--panel) 70%);
+  background: linear-gradient(
+    160deg,
+    light-dark(hsl(222 70% 92%), hsl(222 38% 27%)),
+    var(--panel) 70%
+  );
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -38,7 +42,7 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 0;
   margin: 0;
-  background: rgb(10 12 18 / 0.35);
+  background: var(--well);
 }
 .about-versions > div {
   padding: 1.1rem 2rem 1.25rem;
@@ -66,7 +70,7 @@
   align-items: center;
   gap: 0.75rem 1.25rem;
   padding: 1rem 2rem;
-  background: rgb(10 12 18 / 0.35);
+  background: var(--well);
   border-top: 1px solid var(--line);
 }
 .about-update p {
@@ -116,7 +120,7 @@
   border-radius: 18px;
 }
 .notes-header [aria-pressed="true"] {
-  color: #1b1404;
+  color: var(--on-accent);
   background: var(--accent);
   border-color: transparent;
 }
@@ -140,7 +144,7 @@
   font-variant-numeric: tabular-nums;
 }
 .notes > li:first-child h3 {
-  color: var(--accent);
+  color: var(--link);
 }
 .notes .bullet {
   list-style: disc;
