@@ -27,6 +27,10 @@ export interface Item {
   year: number | null;
   language: string | null;
   genres: string[];
+  /** Empty where nothing is known. */
+  directors: string[];
+  writers: string[];
+  actors: string[];
   minimumAge: number | null;
   posterPath: string | null;
   /** The movies it belongs with, also when no others are in the library. */
@@ -105,6 +109,9 @@ function fileItem(file: CatalogFile): Item {
     year: null,
     language: null,
     genres: [],
+    directors: [],
+    writers: [],
+    actors: [],
     minimumAge: null,
     posterPath: null,
     filmSeries: null,
@@ -138,6 +145,9 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     year: title.year,
     language: title.language,
     genres: title.genres,
+    directors: title.people?.directors ?? [],
+    writers: title.people?.writers ?? [],
+    actors: title.people?.actors ?? [],
     minimumAge: title.minimumAge,
     posterPath: title.posterPath,
     filmSeries: title.filmSeries

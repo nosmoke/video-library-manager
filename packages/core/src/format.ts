@@ -225,6 +225,16 @@ export const episodeInfoSchema = z.looseObject({
 });
 export type EpisodeInfo = z.infer<typeof episodeInfoSchema>;
 
+/** The people who made a title, by name and the most important first. */
+export const peopleSchema = z.looseObject({
+  /** Empty for a series, because they differ between its episodes. */
+  directors: z.array(z.string()).default([]),
+  /** For a series, those who created it. */
+  writers: z.array(z.string()).default([]),
+  actors: z.array(z.string()).default([]),
+});
+export type People = z.infer<typeof peopleSchema>;
+
 /**
  * titles/{titleId}: a movie, a series or anything else with its own page. A
  * title without files is either on a wishlist or known only from an extra.
@@ -280,6 +290,8 @@ export const titleSchema = z.looseObject({
     })
     .nullable()
     .default(null),
+  /** Null when nobody has looked yet. */
+  people: peopleSchema.nullable().default(null),
   /** All its regular episodes in short; see episodeOutline. Null when nobody has looked yet. */
   outline: z.array(z.string()).nullable().default(null),
   /** For a series: no more episodes will come. */

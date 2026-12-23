@@ -19,6 +19,7 @@
     { "collectionGroup": "episodes", "fieldPath": "episodes", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "overview", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "outline", "indexes": [] },
+    { "collectionGroup": "titles", "fieldPath": "people", "indexes": [] },
     { "collectionGroup": "items", "fieldPath": "watched", "indexes": [] }
   ]
 }

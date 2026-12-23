@@ -15,6 +15,7 @@ import {
   TITLE_KINDS,
   VIDEO_TYPES,
   type FileRole,
+  type People,
   type Title,
   type TitleKind,
   REVIEW_REASONS,
@@ -69,6 +70,8 @@ export interface TitleEntry {
   filmSeriesId: number | null;
   /** The episodes of a series; see episodeOutline. Null when nobody looked. */
   outline: string[] | null;
+  /** Null when nobody looked. */
+  people: Pick<People, "directors" | "writers" | "actors"> | null;
 }
 
 export interface FileEntry {
@@ -138,6 +141,9 @@ export function packTitle(title: Title): string {
     title.filmSeries?.posterPath ?? null,
     title.filmSeries?.name ? (title.filmSeries.tmdbId ?? 0) : null,
     title.outline,
+    title.people && title.people.directors,
+    title.people?.writers.length ? title.people.writers : null,
+    title.people?.actors.length ? title.people.actors : null,
   ]);
 }
 
@@ -162,6 +168,11 @@ export function unpackTitle(packed: string): TitleEntry {
     filmSeriesPoster: text(at(14)),
     filmSeriesId: number(at(15)),
     outline: list(at(16)),
+    people: list(at(17)) && {
+      directors: names(at(17)),
+      writers: names(at(18)),
+      actors: names(at(19)),
+    },
   };
 }
 

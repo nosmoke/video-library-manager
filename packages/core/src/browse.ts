@@ -54,6 +54,8 @@ export interface Facet {
   values: (item: Item) => string[];
   /** The order of its values. Without it, the most common comes first. */
   order?: string[] | "descending";
+  /** Has too many values to list them all, so a person types a part of one. */
+  typed?: boolean;
 }
 
 const one = (value: string | null): string[] => (value === null ? [] : [value]);
@@ -80,6 +82,9 @@ export const FACETS: Facet[] = [
     values: (item) => (item.year === null ? [] : [`${Math.floor(item.year / 10)}0s`]),
     order: "descending",
   },
+  { id: "director", label: "Director", values: (item) => item.directors, typed: true },
+  { id: "writer", label: "Writer or creator", values: (item) => item.writers, typed: true },
+  { id: "actor", label: "Actor", values: (item) => item.actors, typed: true },
   {
     id: "quality",
     label: "Quality",

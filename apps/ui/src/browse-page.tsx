@@ -1,6 +1,14 @@
 /** A section such as Movies, and the search results. */
-import { SORTS, isFilmSeries, type Shown, type SortId } from "@vlm/core";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  SORTS,
+  isFilmSeries,
+  searchable,
+  type Facet,
+  type FacetOption,
+  type Shown,
+  type SortId,
+} from "@vlm/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useActions } from "./actions.ts";
 import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
@@ -134,7 +142,7 @@ export function BrowsePage({ route }: { route: Route }) {
               aria-label={`Remove the filter ${facet.label}: ${value}`}
               onClick={() => change(toggled(route, browsing, facet.id, value))}
             >
-              {facet.id === "library" ? `${facet.label}: ${value}` : value}
+              {facet.id === "library" || facet.typed ? `${facet.label}: ${value}` : value}
               <Icon path="M7 7l10 10M17 7L7 17" />
             </button>
           ))}
@@ -160,7 +168,7 @@ export function BrowsePage({ route }: { route: Route }) {
                 ? `There are no ${info.plural ?? `${info.noun}s`} in your library yet.`
                 : typed
                   ? `Nothing in your library matches “${typed}”.`
-                  : "Type a title, a performer, a year or part of a file name."
+                  : "Type a title, a person, a year or part of a file name."
           }
         />
       )}
@@ -172,19 +180,12 @@ export function BrowsePage({ route }: { route: Route }) {
         <Dialog label="Filters" className="sheet drawer" onClose={() => showOverlay(null)}>
           <h2>Filters</h2>
           {optionsFor(browsing).map(({ facet, options }) => (
-            <fieldset key={facet.id}>
-              <legend>{facet.label}</legend>
-              {options.map(({ value, count, chosen }) => (
-                <label key={value} className="option">
-                  <input
-                    type="checkbox"
-                    checked={chosen}
-                    onChange={() => change(toggled(route, browsing, facet.id, value))}
-                  />
-                  {value} <small>{formatNumber(count)}</small>
-                </label>
-              ))}
-            </fieldset>
+            <Filter
+              key={facet.id}
+              facet={facet}
+              options={options}
+              onToggle={(value) => change(toggled(route, browsing, facet.id, value))}
+            />
           ))}
           <div className="dialog-buttons">
             <button onClick={() => change(cleared(route, browsing))}>Clear all</button>
@@ -195,6 +196,59 @@ export function BrowsePage({ route }: { route: Route }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+/** How many values of a long filter are listed at once. */
+const MOST_LISTED = 8;
+
+function Filter({
+  facet,
+  options,
+  onToggle,
+}: {
+  facet: Facet;
+  options: FacetOption[];
+  onToggle: (value: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const words = searchable(text).split(" ").filter(Boolean);
+  const matching = facet.typed
+    ? options.filter(({ value, count }) => {
+        if (words.length === 0) return count > 0;
+        const name = ` ${searchable(value)}`;
+        return words.every((word) => name.includes(` ${word}`));
+      })
+    : options;
+  const listed = facet.typed
+    ? [
+        ...options.filter(({ chosen }) => chosen),
+        ...matching.filter(({ chosen }) => !chosen).slice(0, MOST_LISTED),
+      ]
+    : options;
+  return (
+    <fieldset>
+      <legend>{facet.label}</legend>
+      {facet.typed && options.length > MOST_LISTED && (
+        <input
+          type="search"
+          aria-label={`Find: ${facet.label}`}
+          placeholder={`Find one of ${formatNumber(options.length)} names`}
+          autoComplete="off"
+          spellCheck={false}
+          dir="auto"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      )}
+      {listed.map(({ value, count, chosen }) => (
+        <label key={value} className="option">
+          <input type="checkbox" checked={chosen} onChange={() => onToggle(value)} />
+          <bdi>{value}</bdi> <small>{formatNumber(count)}</small>
+        </label>
+      ))}
+      {words.length > 0 && matching.length === 0 && <p>Nobody here has this name.</p>}
+    </fieldset>
   );
 }
 

@@ -58,6 +58,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   there yet, and the runner then does so once.
 - `filmSeries` works the same way for movies: null when nobody looked, and a null `name` when the movie
   is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
+- `people` is null when nobody looked, and the runner then does so once. A title without known people
+  has empty lists. For a series, `writers` are its creators and `directors` is empty.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
@@ -129,7 +131,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   can then change different entries at once.
 - `updatedAt` here is Firestore's `serverTimestamp()`, unlike elsewhere. PC clocks differ, and a
   device with a slow clock would otherwise hide its changes from the others.
-- With 20,000 files, a record is expected to stay below 300 KB of the 1 MiB limit. A test checks it.
+- With 20,000 files, a record is expected to stay below 350 KB of the 1 MiB limit. A test checks it.
 - A device reads only what is newer than the last change it received from the server, so every write
   sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
 - `films` is a map from the number of a film series in TMDB to its movies; see `packFilms`. Only the

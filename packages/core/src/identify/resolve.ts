@@ -135,6 +135,7 @@ export function titleFrom(
   });
 }
 
+const NO_PEOPLE = { directors: [], writers: [], actors: [] };
 const NO_FILM_SERIES = { name: null, tmdbId: null, posterPath: null };
 
 function sourceFields(
@@ -156,6 +157,7 @@ function sourceFields(
     minimumAge: details.minimumAge,
     ratingLabel: details.ratingLabel,
     isEnded,
+    people: details.people ?? NO_PEOPLE,
     tmdb: ref && { ...ref, posterPath, fetchedAt: now, refreshAt },
     filmSeries: ref?.type === "movie" ? (details.filmSeries ?? filmSeries) : null,
     tvmaze:
@@ -195,6 +197,7 @@ export function withoutDetails(title: Title, now: number): Title {
     tvmaze: null,
     filmSeries: title.filmSeries?.tmdbId ? null : title.filmSeries,
     outline: null,
+    people: null,
     isEnded: false,
     updatedAt: now,
   };
