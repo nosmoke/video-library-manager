@@ -40,8 +40,14 @@ export function startApp(from: "VLM_WINDOWS_APP" | "VLM_WINDOWS_TEST_APP" = "VLM
     await expect(async () => {
       expect(running.exitCode, "the app must keep running").toBeNull();
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-      page = browser.contexts()[0]!.pages()[0]!;
-      expect(page).toBeTruthy();
+      const [first] = browser.contexts()[0]?.pages() ?? [];
+      if (!first) {
+        // Playwright would record a connection that is left open, and fail the last test when the
+        // app closes under it.
+        await browser.close();
+        throw new Error("The app has no page yet");
+      }
+      page = first;
     }).toPass({ timeout: 25_000 });
     browser.once("disconnected", () => tell("The web view was disconnected"));
     page.once("crash", () => tell("The page crashed"));
