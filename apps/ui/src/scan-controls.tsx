@@ -37,6 +37,12 @@ function describe(status: ScanStatus): string {
     case "removing":
       return `Removing from the library: ${progress}`;
     case "paused":
+      if (status.yields)
+        return (
+          `Paused, because new videos are being identified first within today’s free Firebase limit. ` +
+          `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +
+          `It continues by itself after that, or else ${formatMoment(new Date(status.until))}.`
+        );
       return (
         `Paused to stay within today’s free Firebase limit. ` +
         `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +

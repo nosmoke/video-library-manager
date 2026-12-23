@@ -17,9 +17,12 @@ import {
   type FileRole,
   type Title,
   type TitleKind,
+  REVIEW_REASONS,
+  type ReviewReason,
   type VideoFile,
   type VideoType,
 } from "./format.ts";
+import { tmdbKeyOf } from "./identify/tmdb.ts";
 import { shortAudio, shortSubtitles } from "./tracks.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
@@ -53,6 +56,8 @@ export interface TitleEntry {
   minimumAge: number | null;
   posterPath: string | null;
   addedAt: number;
+  /** "m603" for a movie and "t1399" for a series in TMDB; see tmdbKeyOf. */
+  tmdb: string | null;
 }
 
 export interface FileEntry {
@@ -73,6 +78,7 @@ export interface FileEntry {
   /** Here so that a title page can name its files without reading each one. */
   label: string | null;
   edition: string | null;
+  reviewReason: ReviewReason | null;
   /** One text for each track, such as "en 5.1" or "und". Null when not known. */
   audio: string[] | null;
   /** The languages, with "+" for one that is only in a separate file: "he", "en+". */
@@ -115,6 +121,7 @@ export function packTitle(title: Title): string {
     title.minimumAge,
     title.tmdb?.posterPath ?? null,
     Math.floor(title.createdAt / 1000),
+    title.tmdb && tmdbKeyOf(title.tmdb),
   ]);
 }
 
@@ -133,6 +140,7 @@ export function unpackTitle(packed: string): TitleEntry {
     minimumAge: number(at(8)),
     posterPath: text(at(9)),
     addedAt: (number(at(10)) ?? 0) * 1000,
+    tmdb: text(at(11)),
   };
 }
 
@@ -160,7 +168,7 @@ export function packFileEntry(entry: FileEntry): string {
     flags || null,
     entry.label,
     entry.edition,
-    null, // 14 is taken by version 0.3
+    entry.reviewReason && REVIEW_REASONS.indexOf(entry.reviewReason),
     entry.audio,
     entry.subtitles,
   ]);
@@ -208,6 +216,7 @@ export function unpackFile(packed: string): FileEntry {
     hasThumbnail: (flags & HAS_THUMBNAIL) !== 0,
     label: text(at(12)),
     edition: text(at(13)),
+    reviewReason: REVIEW_REASONS[number(at(14)) ?? -1] ?? null,
     audio: list(at(15)),
     subtitles: list(at(16)),
   };

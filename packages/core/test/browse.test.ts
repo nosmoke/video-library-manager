@@ -32,6 +32,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   genres: [],
   minimumAge: null,
   posterPath: null,
+  tmdb: null,
   addedAt: 1,
   ...change,
 });

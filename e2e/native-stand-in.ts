@@ -20,7 +20,11 @@ const TRACKS = {
  * so that scanning can be tested against the emulators without Windows. The
  * real native part has its own tests, in apps/windows/src-tauri and windows.spec.ts.
  */
-export async function standInForNative(page: Page, nextFolder: () => string | null) {
+export async function standInForNative(
+  page: Page,
+  nextFolder: () => string | null,
+  more: Record<string, (args: never) => unknown> = {},
+) {
   const marker = (folder: string) => join(folder, ".video-library-manager.json");
   const facts = async (path: string) => {
     const { size, mtimeMs } = await stat(path);
@@ -72,6 +76,7 @@ export async function standInForNative(page: Page, nextFolder: () => string | nu
       return existsSync(marker(folder)) ? readFile(marker(folder), "utf8") : null;
     },
     write_marker: ({ folder, contents }) => writeFile(marker(folder), contents, { flag: "wx" }),
+    ...(more as Record<string, (args: Arguments) => unknown>),
   };
   await page.exposeFunction("callNative", async (command: string, args: Arguments) => {
     if (!commands[command]) throw new Error(`No stand-in for ${command}`);

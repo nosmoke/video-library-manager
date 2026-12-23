@@ -84,6 +84,8 @@ export const sharedSettingsSchema = z.looseObject({
     .string()
     .regex(/^[A-Z]{2}$/)
     .default("US"),
+  /** The person's own TMDB key. Only their library holds it, never a build. */
+  tmdbKey: z.string().nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
@@ -99,6 +101,19 @@ export const rootSchema = z.looseObject({
   lastScanAt: timestamp.nullable().default(null),
 });
 export type LibraryRoot = z.infer<typeof rootSchema>;
+
+/** Why a person should look at a file. The index stores the position, so only append. */
+export const REVIEW_REASONS = [
+  "unsure",
+  "not-found",
+  "several",
+  "year",
+  "length",
+  "episodes",
+  "second-guess",
+  "no-number",
+] as const;
+export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
 /** One audio track inside a video. */
 export const audioTrackSchema = z.looseObject({
@@ -170,6 +185,8 @@ export const fileSchema = z.looseObject({
   /** 0 to 1. Only meaningful when identifiedBy is not `user`. */
   confidence: z.number().min(0).max(1).nullable().default(null),
   needsReview: z.boolean().default(false),
+  /** Unknown reasons come from a newer app, and are shown without a text. */
+  reviewReason: z.enum(REVIEW_REASONS).nullable().default(null).catch(null),
   /** True when a thumbnails/{fileId} record exists. */
   hasThumbnail: z.boolean().default(false),
 });
@@ -213,6 +230,8 @@ export const titleSchema = z.looseObject({
       posterPath: z.string().nullable().default(null),
       /** TMDB data must be refreshed within six months. */
       fetchedAt: timestamp,
+      /** When to fetch it again. */
+      refreshAt: timestamp.default(0),
     })
     .nullable()
     .default(null),
@@ -354,6 +373,9 @@ export const usageSchema = z.object({
 });
 export type Usage = z.infer<typeof usageSchema>;
 
+/** Claude Code's names for the newest model of each kind. */
+export const CLAUDE_MODELS = ["haiku", "sonnet", "opus"] as const;
+
 /**
  * Kept on each PC and never uploaded: folder locations and the media player
  * differ from one PC to the next.
@@ -369,6 +391,13 @@ export const localSettingsSchema = z.looseObject({
       arguments: z.array(z.string()).default([]),
     })
     .default({ preset: "mpc", path: "", arguments: [] }),
+  identification: z
+    .looseObject({
+      /** Set by the first start by hand, because it uses the person's Claude plan. */
+      on: z.boolean().default(false),
+      model: z.enum(CLAUDE_MODELS).default("sonnet"),
+    })
+    .default({ on: false, model: "sonnet" }),
 });
 export type LocalSettings = z.infer<typeof localSettingsSchema>;
 

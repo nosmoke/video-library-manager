@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 import versions from "../versions.json" with { type: "json" };
 import {
   OWNER,
@@ -12,7 +12,13 @@ import {
 
 test.beforeEach(clearDatabase);
 
-test("the owner signs in, and an empty database is prepared", async ({ page }) => {
+/** On a phone, pages that do not fit in the bar are under More. */
+async function openPage(page: Page, name: string, isMobile: boolean) {
+  if (isMobile) await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("link", { name }).click();
+}
+
+test("the owner signs in, and an empty database is prepared", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toHaveText(
@@ -28,7 +34,7 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  await page.goto("/#/settings");
+  await openPage(page, "Settings", isMobile);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
 });
@@ -98,18 +104,31 @@ test("an app older than the database asks for an update and changes nothing", as
   expect(await list("libraries")).toEqual(before);
 });
 
-test("About shows versions, credits and release notes", async ({ page }) => {
+test("About shows versions, credits and release notes", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
-  await page.goto("/#/about");
+  await openPage(page, "About", isMobile);
   await expect(page.getByTestId("app-version")).toHaveText(versions.web);
   await expect(page.getByTestId("database-version")).toHaveText(String(versions.database));
   await expect(page.getByText("Guy Harel-Eilam and Claude")).toBeVisible();
   await expect(page.getByRole("heading", { name: versions.web, exact: true })).toBeVisible();
 });
 
-test("the website shows no Windows-only features", async ({ page }) => {
+test("the website shows no Windows-only features", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
-  await expect(page.getByRole("link", { name: "Movies", exact: true })).toBeVisible();
+  const bar = page.getByRole("navigation").getByRole("link");
+  const first = ["Home", "Movies", "TV series"];
+  const others =
+    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Files,Review,Usage,Settings,About".split(
+      ",",
+    );
+  if (isMobile) {
+    await expect(bar).toHaveText(first);
+    await page.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("dialog").getByRole("link")).toHaveText(others);
+    await page.keyboard.press("Escape");
+  } else await expect(bar).toHaveText([...first, ...others]);
+  await page.goto("/#/identification");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await page.goto("/#/this-pc");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByText("This PC")).toHaveCount(0);
@@ -117,7 +136,7 @@ test("the website shows no Windows-only features", async ({ page }) => {
 
 test("the layout fits the screen", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
-  await page.goto("/#/about");
+  await openPage(page, "About", isMobile);
   const viewport = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 

@@ -16,17 +16,17 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testMatch: /(website|about|browsing)\.spec\.ts/,
+      testMatch: /(website|about|browsing|review)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
-      testMatch: /(website|about|browsing)\.spec\.ts/,
+      testMatch: /(website|about|browsing|review)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {
       name: "scan",
-      testMatch: "scan.spec.ts",
+      testMatch: ["scan.spec.ts", "identify.spec.ts"],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },
     { name: "windows", testMatch: "windows.spec.ts" },
