@@ -35,6 +35,7 @@ import { formatDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
+import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { fileName, itemName, localDay } from "./watching.ts";
@@ -309,6 +310,9 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   );
 }
 
+/** Extras count too, because they would otherwise be hidden with their episode. */
+const isHere = ({ files, extras }: SeriesEpisode) => files.length > 0 || extras.length > 0;
+
 const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
 
 function Series({
@@ -338,17 +342,31 @@ function Series({
       .map((id) => [id, library.files.get(id)!] as const);
     return heldEpisodes(new Map(all)).get(titleId) ?? new Set<string>();
   }, [library, titleId]);
+  const episodes = view.seasons.flatMap((each) => each.episodes);
+  // With all of them or none, there is nothing to choose.
+  const isPartial = episodes.some(isHere) && !episodes.every(isHere);
+  const onlyOwned = useOnlyOwned() && isPartial;
+  const seasons = onlyOwned
+    ? view.seasons.filter((each) => each.extras.length > 0 || each.episodes.some(isHere))
+    : view.seasons;
   const chosen = route.query.get("season");
   const season =
-    view.seasons.find((each) => String(each.season) === chosen) ??
+    seasons.find((each) => String(each.season) === chosen) ??
     // Without a choice, the first season there is something of.
-    view.seasons.find((each) => each.episodes.some((episode) => episode.files.length > 0)) ??
-    view.seasons[0];
+    seasons.find((each) => each.episodes.some((episode) => episode.files.length > 0)) ??
+    seasons[0];
   return (
     <>
-      {view.seasons.length > 1 && (
+      {isPartial && (
+        <div className="chips seasons">
+          <button aria-pressed={onlyOwned} onClick={toggleOnlyOwned}>
+            Only episodes I have
+          </button>
+        </div>
+      )}
+      {seasons.length > 1 && (
         <div className="chips seasons" role="group" aria-label="Seasons" data-arrows>
-          {view.seasons.map((each) => (
+          {seasons.map((each) => (
             <button
               key={each.season}
               aria-pressed={each === season}
@@ -363,7 +381,7 @@ function Series({
           ))}
         </div>
       )}
-      {season && <Season season={season} notOut={notOut} ignored={ignored} />}
+      {season && <Season season={season} notOut={notOut} ignored={ignored} onlyOwned={onlyOwned} />}
       {view.unplaced.length > 0 && (
         <FileList title="Episode not known">
           {view.unplaced.map((file) => (
@@ -380,11 +398,13 @@ function Season({
   season,
   notOut,
   ignored,
+  onlyOwned,
 }: {
   season: SeriesSeason;
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
+  onlyOwned: boolean;
 }) {
   const today = localDay();
   /** Null for one that is here. */
@@ -417,9 +437,11 @@ function Season({
         </small>
       </h2>
       <ol className="episodes">
-        {season.episodes.map((episode) => (
-          <Episode key={episode.episode} episode={episode} absence={absence(episode)} />
-        ))}
+        {season.episodes
+          .filter((each) => !onlyOwned || isHere(each))
+          .map((episode) => (
+            <Episode key={episode.episode} episode={episode} absence={absence(episode)} />
+          ))}
       </ol>
       <Extras files={season.extras} about={seasonName(season.season)} />
     </section>

@@ -20,6 +20,7 @@ import { go, goBack, href, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { toggleTheme } from "./theme.ts";
+import { toggleOnlyOwned } from "./only-owned.ts";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
 import { ShortcutHelp } from "./shortcut-list.tsx";
@@ -94,6 +95,14 @@ export function App() {
       available: isOpen && library.ready,
       onItem: true,
       run: (target) => toggleIgnored(library, target),
+    },
+    {
+      id: "only-owned",
+      label: "Show only the episodes you have, or all",
+      group: "Title",
+      keys: ["o"],
+      available: page.id === "title",
+      run: toggleOnlyOwned,
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
     {
