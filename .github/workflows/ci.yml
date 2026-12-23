@@ -140,6 +140,11 @@ jobs:
           npx firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth "npx playwright test --project=windows"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: windows-test-results
+          path: test-results
+      - uses: actions/upload-artifact@v7
         with:
           name: installer
           path: apps/windows/src-tauri/target/release/bundle/nsis/*-setup.exe

@@ -35,7 +35,10 @@ export async function write(records: Record<string, object>): Promise<void> {
 /** Signs in as the owner and returns the name of the empty library. */
 export async function openLibrary(page: Page, open = signIn): Promise<string> {
   await open(page, OWNER);
-  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  // The first use of a database that has just started can be slow, above all on Windows.
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible({
+    timeout: 20_000,
+  });
   return `libraries/${await ownerId()}`;
 }
 
