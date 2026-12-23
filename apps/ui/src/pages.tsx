@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { LibraryFolders } from "./library-folders.tsx";
 import type { Account } from "./navigation.tsx";
 import { native } from "./platform.ts";
+import { RatingCountry } from "./rating.tsx";
 import { ShortcutSettings } from "./shortcut-list.tsx";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
 import { PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
@@ -17,6 +18,7 @@ export function SettingsPage({ account }: { account: Account }) {
       <button onClick={account.signOut}>Sign out</button>
       <ThemeSettings />
       <WatchedSetting />
+      <RatingCountry />
       <ShortcutSettings />
     </>
   );

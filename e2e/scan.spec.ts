@@ -173,6 +173,23 @@ test("a scan pauses at 80% of the daily writes", async ({ page }) => {
   await expect(page.getByText("Paused to stay within")).toBeVisible();
 });
 
+test("a folder is kept when the app closes right after adding it", async ({ page }) => {
+  await putVideos(folder, ["Up.mkv"]);
+  await openThisPc(page);
+  // Closes the app at the very moment that it remembers where the folder is.
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      save.call(this, key, value);
+      const { rootLocations = {} } = JSON.parse(value) as { rootLocations?: object };
+      if (Object.keys(rootLocations).length > 0) location.reload();
+    };
+  });
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await page.waitForEvent("load");
+  await scan(page, "1 new.");
+});
+
 test("a used-up limit is explained on every page", async ({ page }) => {
   await openThisPc(page);
   await setUsedWrites(page, 20_000);

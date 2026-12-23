@@ -8,7 +8,7 @@ import {
   recognizeFolder,
   useFinderStatus,
 } from "./folder-finder.ts";
-import { useLibrary } from "./library-index.ts";
+import { useWholeLibrary } from "./library-index.ts";
 import { getLocalSettings, updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { native } from "./platform.ts";
 import {
@@ -35,7 +35,7 @@ const REFRESH_CHOICES = [
 export function LibraryFolders() {
   const { rootLocations, refreshHours } = useLocalSettings();
   const roots = useRoots();
-  const { files } = useLibrary();
+  const { files } = useWholeLibrary();
   const status = useScanStatus();
   const finder = useFinderStatus();
   const [error, setError] = useState<string | null>(null);

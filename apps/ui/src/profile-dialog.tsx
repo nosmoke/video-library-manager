@@ -1,6 +1,7 @@
 /** Choosing, adding, changing and deleting profiles. */
 import { useState, type FormEvent } from "react";
 import { Dialog } from "./dialog.tsx";
+import { EditLimits, describeLimits } from "./limits.tsx";
 import { notify, reportFailure } from "./notices.tsx";
 import {
   PROFILE_COLORS,
@@ -41,11 +42,16 @@ export function ProfileButton() {
   );
 }
 
-type View = { name: "choose" } | { name: "edit"; profile: NamedProfile | null };
+type View =
+  | { name: "choose" }
+  | { name: "edit"; profile: NamedProfile | null }
+  | { name: "limits"; profileId: string };
 
 export function ProfileDialog({ library, onClose }: { library: Library; onClose: () => void }) {
   const [view, setView] = useState<View>({ name: "choose" });
   const { profile: current, profiles, choose } = useWatching();
+  const limited =
+    view.name === "limits" ? profiles.find(({ id }) => id === view.profileId) : undefined;
   return (
     <Dialog label="Profiles" className="profiles" onClose={onClose}>
       {view.name === "choose" ? (
@@ -80,6 +86,14 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
             <button onClick={onClose}>Close</button>
           </div>
         </>
+      ) : view.name === "limits" ? (
+        limited && (
+          <EditLimits
+            library={library}
+            profile={limited}
+            back={() => setView({ name: "choose" })}
+          />
+        )
       ) : (
         <EditProfile
           key={view.profile?.id ?? "new"}
@@ -91,6 +105,7 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
             PROFILE_COLORS[0]
           }
           back={() => setView({ name: "choose" })}
+          openLimits={(profileId) => setView({ name: "limits", profileId })}
         />
       )}
     </Dialog>
@@ -105,12 +120,14 @@ function EditProfile({
   isOnly,
   unusedColor,
   back,
+  openLimits,
 }: {
   library: Library;
   profile: NamedProfile | null;
   isOnly: boolean;
   unusedColor: string;
   back: () => void;
+  openLimits: (profileId: string) => void;
 }) {
   const [name, setName] = useState(profile?.name ?? "");
   const [color, setColor] = useState(profile?.color ?? unusedColor);
@@ -119,14 +136,19 @@ function EditProfile({
 
   function save(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim()) return;
+    if (saveName()) back();
+  }
+
+  /** Returns the ID of the profile, or null without a name. */
+  function saveName(): string | null {
+    if (!name.trim()) return null;
     const change = { name: name.trim(), color };
     // Shown at once and sent when possible, so there is nothing to wait for.
-    (profile
-      ? changeProfile(library, profile.id, change)
-      : createProfile(library, change).saved
-    ).catch(reportFailure(NOT_SAVED));
-    back();
+    const { id, saved } = profile
+      ? { id: profile.id, saved: changeProfile(library, profile.id, change) }
+      : createProfile(library, change);
+    saved.catch(reportFailure(NOT_SAVED));
+    return id;
   }
 
   async function remove(gone: NamedProfile) {
@@ -189,6 +211,18 @@ function EditProfile({
           </label>
         ))}
       </fieldset>
+      <p>
+        Can see: {describeLimits(profile?.limits ?? null)}{" "}
+        <button
+          type="button"
+          onClick={() => {
+            const id = saveName();
+            if (id) openLimits(id);
+          }}
+        >
+          Change…
+        </button>
+      </p>
       <div className="row">
         <button className="primary">Save</button>
         <button type="button" onClick={back}>

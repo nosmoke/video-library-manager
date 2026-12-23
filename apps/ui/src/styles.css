@@ -851,6 +851,22 @@ dialog::backdrop {
   border-radius: 22px;
   cursor: pointer;
 }
+.rate-titles .field {
+  margin: 1rem 0;
+}
+/* Names can be long, so each has a line of its own. */
+.rate-titles fieldset {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  margin: 0.75rem 0;
+}
+.rate-titles .option {
+  padding: 0.4rem 0.9rem;
+}
+.rate-titles .option small {
+  margin-left: auto;
+  white-space: nowrap;
+}
 .option small {
   color: var(--quiet);
 }
@@ -1226,7 +1242,7 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-:is(.field, .profiles) :is(input:not([type="radio"]), select, textarea) {
+:is(.field, .profiles) :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
   padding: 0.5rem 0.75rem;
 }
 .avatar {
@@ -1327,6 +1343,69 @@ textarea {
 .color input:focus-visible + span {
   outline: 2px solid var(--link);
   outline-offset: 6px;
+}
+/* Limits of a profile. */
+.profiles:has(.profile-limits) {
+  width: min(36rem, calc(100% - 2rem));
+}
+.profiles .dialog-buttons {
+  bottom: -1.5rem;
+  margin: 1.25rem -1.5rem -1.5rem;
+  padding: 0.9rem 1.5rem max(0.9rem, env(safe-area-inset-bottom));
+}
+.profile-limits details {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.profile-limits summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+}
+.profile-limits summary small,
+.check small {
+  color: var(--quiet);
+}
+.profile-limits fieldset {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.profile-limits details select {
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+.profile-limits ul:empty {
+  display: none;
+}
+.profile-limits li {
+  align-items: center;
+  justify-content: space-between;
+}
+.profile-limits li bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profiles form > .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 44px;
+  margin: 0.75rem 0;
+}
+.check input {
+  accent-color: var(--link);
+}
+.check span {
+  display: grid;
+}
+.profile-limits .dialog-buttons span {
+  align-self: center;
+  flex: 1;
+  color: var(--quiet);
 }
 .rows li {
   display: flex;

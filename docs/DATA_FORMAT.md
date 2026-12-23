@@ -53,6 +53,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
 - `tmdb.refreshAt` says when TMDB's content is fetched again. The runner queries it once a day.
+- `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
+  `ratingCountryChangedAt` makes every title that was fetched earlier due once.
+- A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that
+  there is no rating.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager.
 - Only one file of a title without a poster gets a still image.
@@ -66,7 +70,7 @@ allowed account can read these counts, so the rules refuse any field that is not
   the film. `size` is that of all its files, and `modifiedAt` that of the newest. `fingerprint` is made
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
-  which versions before 0.6.3 listed one by one.
+  which versions before 0.7.1 listed one by one.
 - Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
@@ -104,6 +108,17 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - A device reads only what is newer than the last change it received from the server, so every write
   sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
+
+## Limits of a profile
+
+- `limits` in a profile says what it may see, and null means everything. `packages/core/src/limits.ts`
+  has the rules: "always hide" wins over "always show", which wins over the filter and the age limit.
+- The limits are applied once, to the index in memory, so no screen receives a hidden title. Managing
+  the library, as on This PC and Usage, works with all of it.
+- They keep things tidy and lock nothing: anyone can switch profiles, and all profiles are read with
+  the same account.
+- Single titles are added to and removed from the lists with `arrayUnion` and `arrayRemove`, so that two
+  devices do not undo each other's changes.
 
 ## Marks and history
 

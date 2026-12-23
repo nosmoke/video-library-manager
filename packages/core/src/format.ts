@@ -84,6 +84,8 @@ export const sharedSettingsSchema = z.looseObject({
     .string()
     .regex(/^[A-Z]{2}$/)
     .default("US"),
+  /** Ratings that were fetched before this moment may be those of another country. */
+  ratingCountryChangedAt: timestamp.default(0),
   /** The person's own TMDB key. Only their library holds it, never a build. */
   tmdbKey: z.string().nullable().default(null),
 });

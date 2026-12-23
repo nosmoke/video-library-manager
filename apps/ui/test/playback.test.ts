@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { localSettingsSchema, unpackFile, type PlaybackReport } from "@vlm/core";
+import {
+  localSettingsSchema,
+  sharedSettingsSchema,
+  unpackFile,
+  type PlaybackReport,
+} from "@vlm/core";
 import { beforeEach, expect, test, vi } from "vitest";
 
 vi.stubGlobal("__PLATFORM__", "windows");
@@ -56,7 +61,7 @@ test("a video is found in this PC's own folder, and its viewing is saved", async
 
 test("the shared threshold decides", async () => {
   native.playbackReport.mockResolvedValue(report(500));
-  const shared = { watchedThreshold: 0.5, ratingCountry: "US", tmdbKey: null };
+  const shared = sharedSettingsSchema.parse({ watchedThreshold: 0.5 });
   expect(await (await play({ profile, file, local, shared })).ended).toBe("watched");
   expect(await (await play({ profile, file, local })).ended).toBe("partly");
 });

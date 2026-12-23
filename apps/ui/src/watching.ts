@@ -14,6 +14,7 @@ import {
   targetKey,
   watchKey,
   watchedAt,
+  type Catalog,
   type FileEntry,
   type ItemTarget,
   type NextEpisode,
@@ -42,6 +43,8 @@ export interface Watching {
   profiles: NamedProfile[];
   choose: (profileId: string) => void;
   items: ProfileItems;
+  /** Everything in the library, for managing what each profile may see. */
+  whole: Catalog;
   /** False until the marks of the profile are loaded. */
   ready: boolean;
   shared: SharedSettings;
