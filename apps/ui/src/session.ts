@@ -51,13 +51,13 @@ export function useSession() {
         return;
       }
       setSession({ state: "loading" });
-      const connection = await connect(db);
+      const connection = await connect(db, user.uid);
       if (mine !== latest) return; // the account changed while connecting
       setSession({ ...connection, user });
       if (connection.state === "ready") {
         // Only informative, so a failure must not disturb the person.
         thisDevice()
-          .then((device) => registerDevice(db, device))
+          .then((device) => registerDevice(db, user.uid, device))
           .catch((error: unknown) => console.warn("Could not record this device", error));
       }
     });

@@ -8,20 +8,25 @@ const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
 
 const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
 
-async function setFormatVersion(version: number) {
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/meta/database`, {
+async function setFormatVersion(uid: string, version: number) {
+  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/libraries/${uid}`, {
     method: "PATCH",
     headers: asAdmin,
     body: JSON.stringify({
-      fields: { formatVersion: { integerValue: version }, updatedAt: { integerValue: 1 } },
+      fields: { formatVersion: { integerValue: version }, createdAt: { integerValue: 1 } },
     }),
   });
   expect(response.ok).toBe(true);
 }
 
-async function list(collection: string): Promise<{ fields: Record<string, object> }[]> {
+interface StoredRecord {
+  name: string;
+  fields: Record<string, object>;
+}
+
+async function list(collection: string): Promise<StoredRecord[]> {
   const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/${collection}`, { headers: asAdmin });
-  const body = (await response.json()) as { documents?: { fields: Record<string, object> }[] };
+  const body = (await response.json()) as { documents?: StoredRecord[] };
   return body.documents ?? [];
 }
 
@@ -46,10 +51,13 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
   await expect(page.getByRole("contentinfo")).toHaveText(
     `Website ${versions.web}Database ${versions.database}`,
   );
-  expect((await list("meta"))[0]?.fields.formatVersion).toEqual({
+  const [library, ...others] = await list("libraries");
+  expect(others).toEqual([]);
+  expect(library?.fields.formatVersion).toEqual({
     integerValue: String(versions.database),
   });
-  await expect.poll(async () => (await list("devices")).length).toBe(1);
+  const uid = library!.name.split("/").at(-1)!;
+  await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
@@ -60,16 +68,21 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
 test("another account is refused and can be changed", async ({ page }) => {
   await signIn(page, "other@example.com");
   await expect(page.getByText("other@example.com cannot open this library")).toBeVisible();
-  expect(await list("meta")).toEqual([]);
+  expect(await list("libraries")).toEqual([]);
   await page.getByRole("button", { name: "Use another account" }).click();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
 });
 
 test("an app older than the database asks for an update and changes nothing", async ({ page }) => {
-  await setFormatVersion(versions.database + 1);
   await signIn(page, OWNER);
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  await setFormatVersion(uid, versions.database + 1);
+  const before = await list("libraries");
+
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Update needed" })).toBeVisible();
-  expect(await list("devices")).toEqual([]);
+  expect(await list("libraries")).toEqual(before);
 });
 
 test("About shows versions, credits and release notes", async ({ page }) => {

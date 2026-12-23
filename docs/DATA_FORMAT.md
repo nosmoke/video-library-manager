@@ -6,7 +6,7 @@ are milliseconds since 1970, UTC, except where noted.
 
 | Record                         | Holds                                                                                               |
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `meta/database`                | The format version                                                                                  |
+| `libraries/{uid}`              | The format version. Everything below, except `usage`, is inside this record                         |
 | `settings/shared`              | Settings for every device, such as the watched threshold                                            |
 | `roots/{rootId}`               | A library folder's name and last scan                                                               |
 | `files/{fileId}`               | One video file: where it is, what it is, and which title it belongs to                              |
@@ -19,6 +19,17 @@ are milliseconds since 1970, UTC, except where noted.
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
+
+## Accounts and access
+
+Each Google account has its own library, `libraries/{uid}`, named by its Firebase user ID. The table
+leaves that beginning out, and `libraryPath` adds it. No account can see another's library.
+
+For now the access rules let in one address. Letting in more only changes `isAllowed` in the
+[rules](../firebase/firestore.rules); no records move.
+
+`usage/` is outside the libraries because all accounts share the project's free limits. Every
+allowed account can read these counts, so the rules refuse any field that is not one of them.
 
 ## Titles and files
 

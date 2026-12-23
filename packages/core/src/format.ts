@@ -59,12 +59,21 @@ export const isExtra = (role: FileRole): boolean => role !== "main";
 /** Who decided something. A `user` value is never overwritten by the others. */
 export const sourceSchema = z.enum(["file-name", "claude", "tmdb", "user"]);
 
-/** meta/database */
-export const databaseMetaSchema = z.looseObject({
+/**
+ * libraries/{uid}: the complete library of one Google account, named by its
+ * Firebase user ID. All its records are below it, and no other account can see
+ * them.
+ */
+export const librarySchema = z.looseObject({
   formatVersion: z.number().int().positive(),
-  updatedAt: timestamp,
+  createdAt: timestamp,
 });
-export type DatabaseMeta = z.infer<typeof databaseMetaSchema>;
+export type Library = z.infer<typeof librarySchema>;
+
+/** The full path of a record; the comments below leave out this beginning. */
+export function libraryPath(uid: string, ...segments: string[]): string {
+  return ["libraries", uid, ...segments].join("/");
+}
 
 /** settings/shared: choices that apply on every device. */
 export const sharedSettingsSchema = z.looseObject({
@@ -292,9 +301,15 @@ export const deviceSchema = z.looseObject({
 });
 export type Device = z.infer<typeof deviceSchema>;
 
-/** usage/{day}_{deviceId}: what one device used on one Pacific day. */
-export const usageSchema = z.looseObject({
+/**
+ * usage/{day}_{deviceId}, outside any library: what one device used on one
+ * Pacific day. All accounts share the project's free limits, so each may read
+ * these counts to add them up. The rules allow no other fields, which keeps
+ * anything about a library out.
+ */
+export const usageSchema = z.object({
   day,
+  uid: id,
   deviceId: id,
   reads: count,
   writes: count,
@@ -329,9 +344,8 @@ export const markerFileSchema = z.looseObject({
   rootId: id,
 });
 
-/** Every top-level collection. The security rules refuse any other. */
+/** Every collection inside a library. The security rules refuse any other. */
 export const COLLECTIONS = [
-  "meta",
   "settings",
   "roots",
   "files",
@@ -341,5 +355,4 @@ export const COLLECTIONS = [
   "thumbnails",
   "profiles",
   "devices",
-  "usage",
 ] as const;

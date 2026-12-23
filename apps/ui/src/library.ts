@@ -1,8 +1,9 @@
 import {
   FORMAT_VERSION,
   checkCompatibility,
-  databaseMetaSchema,
   deviceSchema,
+  libraryPath,
+  librarySchema,
   type Platform,
 } from "@vlm/core";
 import { doc, getDoc, runTransaction, setDoc, type Firestore } from "firebase/firestore";
@@ -21,22 +22,20 @@ const codeOf = (error: unknown): string =>
  * Opens the database for a signed-in account: checks that the account may use
  * it and that this app understands its format, and prepares an empty database.
  */
-export async function connect(db: Firestore): Promise<Connection> {
-  const metaRef = doc(db, "meta/database");
+export async function connect(db: Firestore, uid: string): Promise<Connection> {
+  const libraryRef = doc(db, libraryPath(uid));
   try {
-    const snapshot = await getDoc(metaRef);
+    const snapshot = await getDoc(libraryRef);
     if (!snapshot.exists() && snapshot.metadata.fromCache) return { state: "offline" };
 
-    let version = snapshot.exists()
-      ? databaseMetaSchema.parse(snapshot.data()).formatVersion
-      : null;
+    let version = snapshot.exists() ? librarySchema.parse(snapshot.data()).formatVersion : null;
 
     if (version === null) {
       // Another device may be doing the same thing right now.
       version = await runTransaction(db, async (transaction) => {
-        const current = await transaction.get(metaRef);
-        if (current.exists()) return databaseMetaSchema.parse(current.data()).formatVersion;
-        transaction.set(metaRef, { formatVersion: FORMAT_VERSION, updatedAt: Date.now() });
+        const current = await transaction.get(libraryRef);
+        if (current.exists()) return librarySchema.parse(current.data()).formatVersion;
+        transaction.set(libraryRef, { formatVersion: FORMAT_VERSION, createdAt: Date.now() });
         return FORMAT_VERSION;
       });
     }
@@ -63,10 +62,11 @@ const ONE_DAY = 24 * 60 * 60 * 1000;
 /** Records this app or browser, at most once a day to save writes. */
 export async function registerDevice(
   db: Firestore,
+  uid: string,
   device: { id: string; name: string; platform: Platform; appVersion: string },
   now = Date.now(),
 ): Promise<void> {
-  const ref = doc(db, "devices", device.id);
+  const ref = doc(db, libraryPath(uid, "devices", device.id));
   const snapshot = await getDoc(ref);
   const known = snapshot.exists() ? deviceSchema.safeParse(snapshot.data()).data : undefined;
   if (known?.appVersion === device.appVersion && now - known.lastSeenAt < ONE_DAY) return;

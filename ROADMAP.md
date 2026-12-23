@@ -13,8 +13,9 @@ Each change updates this file and the notes in `release-notes/`.
 | 0.6 Several PCs    | Automatic folder matching, scheduled refresh, syncing between PCs                                                                                           | Two simulated PCs with different drive letters; both scanning at once; a PC that can only read the folders                                                                                                          | Planned     |
 | 0.7 Profile limits | A filter per profile, age limit, kid-friendly mode, always show and always hide lists                                                                       | Hidden titles never appear on any screen or in search; list priority; unrated titles stay hidden in kid-friendly mode                                                                                               | Planned     |
 | 1.0 Polish         | Automatic updates, backup and restore, first-run guide                                                                                                      | Upgrade from every earlier version; restore from a backup; full run on a clean Windows machine                                                                                                                      | Planned     |
+| 1.1 More accounts  | Other Google addresses can be let in, each with its own separate library                                                                                    | No account can read or change another's library                                                                                                                                                                     | Planned     |
 
-Ideas for after 1.0: finding duplicates, subtitles, viewing statistics, resuming from the exact
+Ideas for later: finding duplicates, subtitles, viewing statistics, resuming from the exact
 position, and streaming to the website.
 
 ## Settled choices
@@ -25,4 +26,5 @@ position, and streaming to the website.
 - The default player is MPC, and a video counts as watched after 85% of its running time. Both can be
   changed.
 - Profiles have no PIN.
+- Each Google account has its own library. Nothing is shared between accounts.
 - The TMDB notice joins the About page in 0.3, when TMDB is first used.
