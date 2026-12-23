@@ -124,7 +124,7 @@ export function titleFrom(
   return titleSchema.parse({
     ...sourceFields(details, now, filmSeries),
     kind,
-    // Also for TVmaze: apps before 0.5.1 know no other word for "looked up".
+    // Also for TVmaze: apps before 0.6.1 know no other word for "looked up".
     source: "tmdb",
     createdAt: now,
     updatedAt: now,
