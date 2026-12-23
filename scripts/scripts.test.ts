@@ -53,8 +53,6 @@ test("Firebase settings are read from JSON and from the console's snippet", () =
   expect(parseFirebaseConfig("")).toBeNull();
   expect(() => parseFirebaseConfig("{}")).toThrow("no apiKey");
 });
-  expect(() => parseFirebaseConfig(hidden)).toThrow("copy the full key");
-});
 
 // 0.1.0 was published with the dots that the Firebase console shows instead of the key, so nobody
 // could sign in.
