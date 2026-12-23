@@ -16,6 +16,14 @@ A failure at any step stops the ones after it, so nothing is tagged. Fix the cau
 or re-run the failed jobs. A version that has a tag is never released again, and a number lower than
 a released one fails the tests.
 
+## How the apps notice a release
+
+- The website reads `version.json`, which its own build publishes, and offers to load again.
+- The Windows app asks GitHub for the latest release, so only a Windows release may be marked as
+  latest. It downloads the file ending in `-setup.exe`, compares it with the SHA-256 checksum that
+  GitHub shows for it, and runs it. No signing key is involved: whoever can publish a release here
+  can update the app.
+
 ## Rehearse a release
 
 Push a branch whose name starts with `release-trial/`. It does the same without step 3, and its tags

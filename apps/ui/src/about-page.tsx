@@ -1,0 +1,158 @@
+import { useState, type ReactNode } from "react";
+import "./about-page.css";
+import { appVersion, platform } from "./platform.ts";
+import { UpdateCheck } from "./update-button.tsx";
+import { releaseNotes, type Component } from "./release-notes.ts";
+
+const REPOSITORY = "https://github.com/nosmoke/video-library-manager";
+
+const NAMES: Record<Component, string> = {
+  windows: "Windows app",
+  web: "Website",
+  database: "Database",
+};
+
+/** Where to get the app that is not running. */
+const OTHER_APP = {
+  windows: { component: "web", link: "https://video-library-manager.web.app", label: "Open it" },
+  web: { component: "windows", link: `${REPOSITORY}/releases/latest`, label: "Get the app" },
+} as const;
+
+/** Older notes stay behind a button. */
+const NOTES_SHOWN = 3;
+
+export function AboutPage({ databaseVersion }: { databaseVersion: number | null }) {
+  const other = OTHER_APP[platform];
+  return (
+    <div className="about">
+      <h1>About</h1>
+
+      <section className="about-hero" aria-label="Versions">
+        <div className="about-name">
+          <img src="/icon.svg" alt="" width="88" height="88" />
+          <div>
+            <p className="about-title">Video Library Manager</p>
+            <p>Everything you can watch at home, in one place.</p>
+          </div>
+        </div>
+        <dl className="about-versions">
+          <Version name={NAMES[platform]} running note="You are using this">
+            <span data-testid="app-version">{appVersion}</span>
+          </Version>
+          {/* This app only knows what the other one was when it was built. */}
+          <Version
+            name={NAMES[other.component]}
+            note={
+              <>
+                As of this release · <Outside href={other.link}>{other.label}</Outside>
+              </>
+            }
+          >
+            {releaseNotes(other.component)[0]?.version}
+          </Version>
+          <Version
+            name={NAMES.database}
+            note={databaseVersion === null ? "Sign in to see it" : "The format of your library"}
+          >
+            <span data-testid="database-version">{databaseVersion ?? "–"}</span>
+          </Version>
+        </dl>
+        <UpdateCheck />
+      </section>
+
+      <section>
+        <h2>Credits</h2>
+        <dl className="credits">
+          <Credit role="Made by">Guy Harel-Eilam and Claude</Credit>
+          <Credit role="Source code">
+            <Outside href={REPOSITORY}>GitHub</Outside>
+          </Credit>
+          <Credit role="Movie details">
+            <span className="tmdb">
+              <Outside href="https://www.themoviedb.org">
+                <img src="/tmdb.svg" alt="The Movie Database (TMDB)" width="56" height="56" />
+              </Outside>
+              This product uses the TMDB API but is not endorsed or certified by TMDB.
+            </span>
+          </Credit>
+        </dl>
+      </section>
+
+      <ReleaseNotes />
+    </div>
+  );
+}
+
+function Version(props: { name: string; note: ReactNode; running?: boolean; children: ReactNode }) {
+  return (
+    <div className={props.running ? "running" : undefined}>
+      <dt>{props.name}</dt>
+      <dd className="number">{props.children}</dd>
+      <dd className="version-note">{props.note}</dd>
+    </div>
+  );
+}
+
+/** One line of the credits. A data source with a logo or a required notice gets a line too. */
+function Credit({ role, children }: { role: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{role}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Outside({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  );
+}
+
+function ReleaseNotes() {
+  const [component, setComponent] = useState<Component>(platform);
+  const [all, setAll] = useState(false);
+  const notes = releaseNotes(component);
+  const shown = all ? notes : notes.slice(0, NOTES_SHOWN);
+  const choices: Component[] = [platform, OTHER_APP[platform].component, "database"];
+  return (
+    <section>
+      <header className="notes-header">
+        <h2>Release notes</h2>
+        <div role="group" aria-label="Show release notes of">
+          {choices.map((choice) => (
+            <button
+              key={choice}
+              aria-pressed={choice === component}
+              onClick={() => {
+                setComponent(choice);
+                setAll(false);
+              }}
+            >
+              {NAMES[choice]}
+            </button>
+          ))}
+        </div>
+      </header>
+      <ol className="notes">
+        {shown.map((note) => (
+          <li key={note.version}>
+            <h3>{note.version}</h3>
+            <div>
+              {note.lines.map((line, index) => (
+                <p key={index} className={line.bullet ? "bullet" : undefined}>
+                  {line.text}
+                </p>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {shown.length < notes.length && (
+        <button onClick={() => setAll(true)}>Show older versions</button>
+      )}
+    </section>
+  );
+}

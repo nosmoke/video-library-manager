@@ -19,6 +19,7 @@ rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "rustls"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 tauri = { version = "2", features = [] }

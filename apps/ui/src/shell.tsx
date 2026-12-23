@@ -2,6 +2,7 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { PAGES, phoneBar, type Page } from "./navigation.tsx";
 import { appVersion, platform } from "./platform.ts";
+import { UpdateButton } from "./update-button.tsx";
 import { LimitNotice } from "./usage-page.tsx";
 
 const phone = window.matchMedia("(max-width: 720px)");
@@ -121,6 +122,7 @@ export function Versions({
 }) {
   return (
     <footer>
+      <UpdateButton />
       <span>
         {platform === "windows" ? "Windows app" : "Website"} {appVersion}
       </span>
