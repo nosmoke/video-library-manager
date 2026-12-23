@@ -517,6 +517,21 @@ test("a folder that another PC removes is left alone", async () => {
   expect(await world.scan()).toMatchObject({ added: 1, problems: [] });
 });
 
+test("videos that are not saved because their folder has left the library are reported", async () => {
+  for (let i = 0; i < 500; i++) world.disks["D:\\V"]![`${i}.mkv`] = `content ${i}`;
+  let release = () => {};
+  world.hold = new Promise((resolve) => (release = resolve));
+  const scan = world.scan();
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("saving"));
+  world.scanner.setRoots(new Map());
+  release();
+  const reason = "It was taken out of the library, so this PC no longer scans it.";
+  expect(await scan).toMatchObject({
+    added: 400,
+    problems: [{ rootId: "r", path: null, reason }],
+  });
+});
+
 test("two scans never run at once", async () => {
   const [first, second] = await Promise.all([world.scanner.scan(), world.scanner.scan()]);
   expect([first, second]).toEqual([true, false]);

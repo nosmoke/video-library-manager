@@ -396,6 +396,13 @@ export class Scanner {
       const batch = next.filter(
         (change) => change.kind === "missing" || this.blocked(change.rootId) === null,
       );
+      // Say so, or the result would look as if nothing had changed there.
+      for (const change of next) {
+        if (change.kind === "missing") continue;
+        const reason = this.blocked(change.rootId);
+        const told = problems.some(({ rootId, path }) => rootId === change.rootId && path === null);
+        if (reason && !told) problems.push({ rootId: change.rootId, path: null, reason });
+      }
       const progress = { state: "saving", done, total: changes.length } as const;
       const outcomes = await this.confirmed(progress, () => writer.save(batch, known));
       for (const change of batch) {
