@@ -22,9 +22,12 @@ export function parseFirebaseConfig(text: string | undefined): FirebaseConfig | 
 }
 
 /** Asks Google whether the key works, so that a release cannot go out with a wrong one. */
-async function checkOnline({ apiKey }: FirebaseConfig): Promise<void> {
+export async function checkOnline(
+  { apiKey }: FirebaseConfig,
+  request: typeof fetch = fetch,
+): Promise<void> {
   const url = `https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(url);
+  const response = await request(url);
   if (!response.ok) {
     const { error } = (await response.json()) as { error?: { message?: string } };
     throw new Error(`Google refused FIREBASE_WEB_CONFIG: ${error?.message ?? response.status}`);
