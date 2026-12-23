@@ -1,7 +1,8 @@
 /** The pages of the app. Add one here, and the menu, its shortcut and the command box follow. */
 import type { Capability } from "@vlm/core";
 import type { ReactNode } from "react";
-import { AboutPage, HomePage, SettingsPage, ThisPcPage } from "./pages.tsx";
+import { AboutPage } from "./about-page.tsx";
+import { HomePage, SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
 import type { Route } from "./route.ts";
 

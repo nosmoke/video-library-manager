@@ -183,12 +183,6 @@ dd {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.note {
-  margin-bottom: 1.5rem;
-}
-.note h4 {
-  margin: 0;
-}
 .bullet {
   display: list-item;
   margin-inline-start: 1.25rem;
