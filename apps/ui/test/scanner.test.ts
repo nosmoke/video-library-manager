@@ -1,0 +1,338 @@
+// @vitest-environment jsdom
+import {
+  NO_COUNTS,
+  backgroundRoom,
+  placeKey,
+  unpackFile,
+  type Change,
+  type Content,
+  type FileEntry,
+  type FileFacts,
+} from "@vlm/core";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.stubGlobal("__PLATFORM__", "windows");
+vi.stubGlobal("__APP_VERSION__", "0.0.0");
+const { Scanner, markerFor, rootInMarker } = await import("../src/scanner.ts");
+const { applyChange } = await import("../src/library-files.ts");
+
+/** Some disks, a database and a scanner between them. */
+class World {
+  /** Folder → path → contents. A folder that is not here is offline. */
+  disks: Record<string, Record<string, string>> = { "D:\\V": {} };
+  markers: Record<string, string> = {};
+  readOnly = false;
+  unreadable: string[] = [];
+  locked = new Set<string>();
+  opened: string[] = [];
+
+  database = new Map<string, FileEntry>();
+  contents = new Map<string, Content>();
+  batches: number[] = [];
+  contentReads = 0;
+  scanned: string[] = [];
+  used = { ...NO_COUNTS };
+  resetsAt = new Date("2026-12-24T08:00:00Z");
+  hold: Promise<void> | null = null;
+
+  locations: Record<string, string> = { r: "D:\\V" };
+  memory = new Map<string, { facts: Map<string, FileFacts>; saved: Map<string, Content> }>();
+  storage = new Map<string, string>();
+  scanner = this.start();
+
+  start() {
+    const scanner = new Scanner({
+      folders: {
+        listVideos: async (folder) => {
+          const files = this.disk(folder);
+          return {
+            files: Object.entries(files)
+              .filter(([path]) => !this.unreadable.some((f) => path.startsWith(`${f}/`)))
+              .map(([path, text]) => ({ path, size: text.length, modifiedAt: this.time(text) })),
+            unreadable: this.unreadable,
+            unusableNames: [],
+          };
+        },
+        inspectVideos: async (folder, paths) =>
+          paths.map((path) => {
+            this.opened.push(path);
+            const text = this.disk(folder)[path];
+            if (text === undefined || this.locked.has(path)) return { error: "in use" };
+            return {
+              size: text.length,
+              modifiedAt: this.time(text),
+              fingerprint: text,
+              durationSeconds: 60,
+              width: 640,
+              height: 480,
+            };
+          }),
+        readMarker: async (folder) => {
+          this.disk(folder);
+          return this.markers[folder] ?? null;
+        },
+        writeMarker: async (folder, text) => {
+          if (this.readOnly) throw new Error("read-only");
+          this.markers[folder] = text;
+        },
+      },
+      store: {
+        load: async (uid) =>
+          structuredClone(this.memory.get(uid)) ?? { facts: new Map(), saved: new Map() },
+        save: async (uid, memory) => void this.memory.set(uid, structuredClone(memory)),
+      },
+      locations: () => this.locations,
+      room: () => ({ ...backgroundRoom(this.used), resetsAt: this.resetsAt }),
+      storage: {
+        getItem: (key) => this.storage.get(key) ?? null,
+        setItem: (key, value) => void this.storage.set(key, value),
+        removeItem: (key) => void this.storage.delete(key),
+      },
+    });
+    scanner.connect({
+      uid: "u",
+      writer: {
+        loadContents: async (ids) => {
+          this.contentReads += ids.length;
+          return new Map(ids.map((id) => [id, this.contents.get(id)!]));
+        },
+        save: async (changes, library) => {
+          await this.hold;
+          this.batches.push(changes.length);
+          this.used.writes += changes.length + 1;
+          for (const change of changes) this.apply(change, library);
+          scanner.setLibrary(new Map(this.database));
+        },
+        remove: async (ids) => {
+          for (const id of ids) this.database.delete(id);
+          this.used.deletes += ids.length;
+          scanner.setLibrary(new Map(this.database));
+        },
+        markScanned: async (ids) => void (this.scanned = ids),
+      },
+    });
+    scanner.setLibrary(new Map(this.database));
+    return scanner;
+  }
+
+  private disk(folder: string) {
+    const files = this.disks[folder];
+    if (!files) throw new Error("The drive is offline");
+    return files;
+  }
+  /** Another content also has another time. */
+  private time = (text: string) => [...text].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+
+  private apply(change: Change, library: ReadonlyMap<string, FileEntry>) {
+    this.database.set(change.id, applyChange(change, library.get(change.id), 1000)!.entry);
+    if (change.kind !== "missing") this.contents.set(change.id, change.facts);
+  }
+
+  async scan() {
+    await this.scanner.scan();
+    const status = this.scanner.get();
+    return status.state === "idle" ? status.result : null;
+  }
+  /** Path → present or missing. */
+  get files() {
+    return Object.fromEntries(
+      [...this.database.values()]
+        .map((file) => [file.path, file.missing ? "missing" : "present"])
+        .toSorted(),
+    );
+  }
+}
+
+let world: World;
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z") });
+  world = new World();
+});
+afterEach(() => void vi.useRealTimers());
+
+test("a first scan adds everything and marks the folder", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "סרטים/ב.mkv": "yy" };
+  expect(await world.scan()).toMatchObject({ added: 2, missing: 0, problems: [] });
+  expect(world.files).toEqual({ "a.mkv": "present", "סרטים/ב.mkv": "present" });
+  expect(rootInMarker(world.markers["D:\\V"]!)).toBe("r");
+  expect(world.scanned).toEqual(["r"]);
+});
+
+test("a second scan opens nothing and writes no files, also after a restart", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  await world.scan();
+  world.opened = [];
+  world.scanner = world.start();
+  await world.scan();
+  expect([world.opened, world.batches, world.contentReads]).toEqual([[], [1], 0]);
+});
+
+test("changes, moves and deletions reach the database", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy", "c.mkv": "zzz" };
+  await world.scan();
+  const id = [...world.database].find(([, file]) => file.path === "b.mkv")![0];
+  world.disks["D:\\V"] = { "a.mkv": "better", "New/b.mkv": "yy", "d.mkv": "d" };
+  expect(await world.scan()).toMatchObject({ added: 1, moved: 1, replaced: 1, missing: 1 });
+  expect(world.database.get(id)?.path).toBe("New/b.mkv");
+  expect(world.files["c.mkv"]).toBe("missing");
+});
+
+test("an offline drive changes nothing, and other folders are still scanned", async () => {
+  world.locations = { r: "D:\\V", s: "E:\\V" };
+  world.disks = { "D:\\V": { "a.mkv": "x" }, "E:\\V": { "b.mkv": "y" } };
+  await world.scan();
+  world.disks = { "E:\\V": { "b.mkv": "y", "c.mkv": "z" } };
+  const result = await world.scan();
+  expect(result).toMatchObject({ added: 1, missing: 0 });
+  expect(result!.problems).toEqual([{ rootId: "r", path: null, reason: "The drive is offline" }]);
+  expect(world.scanned).toEqual(["s"]);
+
+  // Back again, and nothing has to be opened a second time.
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  world.opened = [];
+  expect(await world.scan()).toMatchObject({ added: 0, returned: 0, problems: [] });
+  expect(world.opened).toEqual([]);
+});
+
+test("another disk with the same drive letter changes nothing", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  await world.scan();
+  world.disks["D:\\V"] = { "holiday.mp4": "h" };
+  world.markers["D:\\V"] = markerFor("someone-else");
+  expect((await world.scan())!.problems).toHaveLength(1);
+
+  delete world.markers["D:\\V"];
+  expect((await world.scan())!.problems).toHaveLength(1);
+  expect(world.files).toEqual({ "a.mkv": "present" });
+  expect(world.markers).toEqual({});
+});
+
+test("a PC that may not write in the folder scans it all the same", async () => {
+  world.readOnly = true;
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  expect(await world.scan()).toMatchObject({ added: 1, problems: [] });
+});
+
+test("a locked subfolder and a file in use are reported and not treated as deleted", async () => {
+  world.disks["D:\\V"] = { "Locked/a.mkv": "x", "b.mkv": "y" };
+  await world.scan();
+  world.unreadable = ["Locked"];
+  world.disks["D:\\V"]!["b.mkv"] = "being written";
+  world.locked.add("b.mkv");
+  const result = await world.scan();
+  expect(result).toMatchObject({ missing: 0, replaced: 0 });
+  expect(result!.problems.map(({ path }) => path)).toEqual(["Locked", "b.mkv"]);
+  world.locked.clear();
+  expect(await world.scan()).toMatchObject({ replaced: 1 });
+});
+
+test("a PC without a memory recognises the library without reading its records", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy" };
+  await world.scan();
+  world.memory.clear();
+  world.batches = [];
+  await world.scan();
+  expect([world.contentReads, world.batches]).toEqual([0, []]);
+
+  // It has to look up only what moved.
+  world.memory.clear();
+  world.disks["D:\\V"] = { "a.mkv": "x", "New/b.mkv": "yy" };
+  expect(await world.scan()).toMatchObject({ added: 0, moved: 1, missing: 0 });
+  expect(world.contentReads).toBe(1);
+});
+
+test("a scan pauses at 80% of the daily writes and continues after the reset", async () => {
+  const names = Array.from({ length: 1000 }, (_, n) => `${n}.mkv`);
+  world.disks["D:\\V"] = Object.fromEntries(names.map((name, n) => [name, `content ${n}`]));
+  world.used.writes = 15_500;
+  await world.scan();
+  const status = world.scanner.get();
+  expect(status).toMatchObject({ state: "paused" });
+  expect(world.used.writes).toBeLessThanOrEqual(16_000);
+  expect(world.used.writes).toBeGreaterThan(15_900);
+  const savedFirst = world.database.size;
+  expect(status).toMatchObject({ left: 1000 - savedFirst });
+  world.opened = [];
+
+  // The app is closed in between.
+  world.scanner.connect(null);
+  world.scanner = world.start();
+  expect(world.scanner.get()).toMatchObject({ state: "paused", left: null });
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(world.database.size).toBe(savedFirst);
+
+  world.used.writes = 0;
+  vi.setSystemTime(new Date("2026-12-24T08:09:00Z"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("idle"));
+  expect(world.database.size).toBe(1000);
+  expect(world.opened).toEqual([]);
+});
+
+test("a scan says when the server does not answer, and can be stopped", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  world.hold = new Promise(() => {});
+  const scan = world.scanner.scan();
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("saving"));
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(world.scanner.get()).toMatchObject({ state: "saving", stalled: true });
+  world.scanner.stop();
+  await scan;
+  expect(world.scanner.get().state).toBe("idle");
+  expect(world.storage.size).toBe(0);
+});
+
+test("two scans never run at once", async () => {
+  const [first, second] = await Promise.all([world.scanner.scan(), world.scanner.scan()]);
+  expect([first, second]).toEqual([true, false]);
+});
+
+test("others learn when a scan has finished", async () => {
+  const heard = vi.fn();
+  world.scanner.onFinished(heard);
+  await world.scan();
+  expect(heard).toHaveBeenCalledOnce();
+});
+
+test("a folder's files can be taken out of the library", async () => {
+  world.locations = { r: "D:\\V", s: "E:\\V" };
+  world.disks = { "D:\\V": { "a.mkv": "x" }, "E:\\V": { "b.mkv": "y" } };
+  await world.scan();
+  expect(await world.scanner.removeFiles("r")).toBe(true);
+  expect(world.files).toEqual({ "b.mkv": "present" });
+  world.used.deletes = 16_000;
+  expect(await world.scanner.removeFiles("s")).toBe(false);
+  expect(world.scanner.get()).toMatchObject({ state: "failed" });
+});
+
+test("a rescan keeps what identification and the person decided", () => {
+  const before = {
+    ...unpackFile(JSON.stringify(["r", "a.mkv", 1, "title", 0, null, 1, 2, null, 60, 480, 6])),
+    label: "Pilot",
+  };
+  const facts = {
+    size: 1,
+    modifiedAt: 1,
+    fingerprint: "x",
+    durationSeconds: null,
+    width: null,
+    height: null,
+  };
+  const change = { kind: "updated", id: "i", rootId: "r", path: "b.mkv", facts } as const;
+  const how = { moved: true, returned: false };
+  const moved = applyChange({ ...change, ...how, replaced: false }, before, 9)!;
+  expect(moved.entry).toEqual({ ...before, path: "b.mkv" });
+  expect(moved.record).not.toHaveProperty("durationSeconds");
+  expect(moved.record).not.toHaveProperty("titleId");
+  // Another video in the same place has another running time.
+  const replaced = applyChange({ ...change, ...how, replaced: true }, before, 9)!;
+  expect(replaced.record).toMatchObject({ durationSeconds: null });
+  expect(replaced.entry).toMatchObject({ titleId: "title", durationSeconds: null });
+});
+
+test("only our own marker files count", () => {
+  expect(rootInMarker(markerFor("r"))).toBe("r");
+  for (const text of [null, "", "{", '{"app":"other","rootId":"r"}'])
+    expect(rootInMarker(text)).toBeNull();
+  expect(placeKey("r", "A.mkv")).toBe("r/a.mkv");
+});

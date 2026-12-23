@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { PAGES, phoneBar, type Page } from "./navigation.tsx";
 import { appVersion, platform } from "./platform.ts";
 import { UpdateButton } from "./update-button.tsx";
+import { LimitNotice } from "./usage-page.tsx";
 
 const phone = window.matchMedia("(max-width: 720px)");
 
@@ -69,6 +70,7 @@ export function Shell({
         </nav>
       )}
       <main ref={main} tabIndex={-1}>
+        <LimitNotice />
         {children}
       </main>
       <Versions databaseVersion={databaseVersion} />

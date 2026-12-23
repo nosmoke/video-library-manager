@@ -1,0 +1,510 @@
+/**
+ * Scans the library folders of this PC: lists them, opens new and changed
+ * files, and saves the differences in batches. It stops before the daily limit
+ * and goes on after the reset. packages/core/src/scan.ts decides what changed.
+ */
+import {
+  MARKER_FILE_NAME,
+  findGone,
+  filesByPlace,
+  isInFolder,
+  isUnchanged,
+  markerFileSchema,
+  newFileId,
+  placeKey,
+  planScan,
+  shardOf,
+  type Change,
+  type FileEntry,
+  type ListedRoot,
+} from "@vlm/core";
+import { useEffect, useSyncExternalStore } from "react";
+import { fileWriter, type FileWriter } from "./library-files.ts";
+import type { LibraryIndex } from "./library-index.ts";
+import { getLocalSettings } from "./local-settings.ts";
+import type { Firestore } from "./metered.ts";
+import { can, native, type FolderAccess } from "./platform.ts";
+import { scanStore, type ScanMemory, type ScanStore } from "./scan-store.ts";
+import { usageMeter } from "./usage-meter.ts";
+
+const FILES_PER_READ = 40;
+const FILES_PER_BATCH = 400;
+/** Not worth a batch; also leaves room for the index records and the usage counts. */
+const SMALLEST_ROOM = 50;
+const REMEMBER_EVERY = 15_000;
+const STALLED_AFTER = 30_000;
+/** Google resets "around" midnight. */
+const AFTER_RESET = 10 * 60_000;
+const CONTINUE_KEY = "vlm.scanContinuesAt";
+
+export interface ScanProblem {
+  rootId: string;
+  /** Null when it concerns the whole folder. */
+  path: string | null;
+  reason: string;
+}
+
+export interface ScanResult {
+  finishedAt: number;
+  added: number;
+  moved: number;
+  replaced: number;
+  returned: number;
+  missing: number;
+  problems: ScanProblem[];
+}
+
+export type ScanStatus =
+  | { state: "idle"; result: ScanResult | null }
+  | { state: "listing" }
+  | { state: "reading"; done: number; total: number }
+  /** `stalled`: Firebase has not confirmed a batch for a while. */
+  | { state: "saving"; done: number; total: number; stalled: boolean }
+  | { state: "removing"; done: number; total: number; stalled: boolean }
+  /** The daily limit is near. How many videos are left is not known after a restart. */
+  | { state: "paused"; until: number; left: number | null }
+  | { state: "failed"; message: string };
+
+type Room = Pick<ReturnType<typeof usageMeter.room>, "reads" | "writes" | "deletes" | "resetsAt">;
+
+export interface ScannerParts {
+  folders: FolderAccess;
+  store: ScanStore;
+  locations: () => Record<string, string>;
+  room: () => Room;
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+}
+
+interface Connection {
+  uid: string;
+  writer: FileWriter;
+}
+
+const NOTHING: Omit<ScanResult, "finishedAt" | "problems"> = {
+  added: 0,
+  moved: 0,
+  replaced: 0,
+  returned: 0,
+  missing: 0,
+};
+
+class Stopped extends Error {}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The library folder a marker file names, or null if it is not one of ours. */
+export function rootInMarker(text: string | null): string | null {
+  if (text === null) return null;
+  try {
+    return markerFileSchema.parse(JSON.parse(text)).rootId;
+  } catch {
+    return null;
+  }
+}
+
+export const markerFor = (rootId: string): string =>
+  JSON.stringify({ app: "video-library-manager", rootId }, null, 2);
+
+export class Scanner {
+  private readonly parts: ScannerParts;
+  private readonly listeners = new Set<() => void>();
+  private readonly finished = new Set<(result: ScanResult) => void>();
+  private status: ScanStatus = { state: "idle", result: null };
+  private connection: Connection | null = null;
+  private library: ReadonlyMap<string, FileEntry> | null = null;
+  private busy = false;
+  private stopping = false;
+  /** Ends a wait for the server. */
+  private stopWaiting = () => {};
+  private lastRemembered = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(parts: ScannerParts) {
+    this.parts = parts;
+  }
+
+  connect(connection: Connection | null): void {
+    if (connection?.uid !== this.connection?.uid) {
+      // A paused scan still continues when the same person is back.
+      this.interrupt();
+      this.library = null;
+      this.show({ state: "idle", result: null });
+    }
+    this.connection = connection;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    // A clock that is checked, because a long timer does not survive a sleeping PC.
+    if (connection) this.timer = setInterval(() => this.continueIfDue(), 60_000);
+  }
+
+  /** The files as the compact index has them now; null until it is loaded. */
+  setLibrary(files: ReadonlyMap<string, FileEntry> | null): void {
+    const first = this.library === null && files !== null;
+    this.library = files;
+    if (first) this.continueIfDue();
+  }
+
+  private continueIfDue(): void {
+    const at = Number(this.parts.storage.getItem(CONTINUE_KEY));
+    if (at === 0) return;
+    if (Date.now() >= at) void this.scan();
+    else if (!this.busy && this.status.state === "idle")
+      this.show({ state: "paused", until: at, left: null });
+  }
+
+  get = (): ScanStatus => this.status;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  onFinished(listener: (result: ScanResult) => void): () => void {
+    this.finished.add(listener);
+    return () => this.finished.delete(listener);
+  }
+
+  private show(status: ScanStatus): void {
+    this.status = status;
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Stops after the current step. What is saved stays saved. */
+  stop(): void {
+    this.parts.storage.removeItem(CONTINUE_KEY);
+    if (this.busy) this.interrupt();
+    else if (this.status.state === "paused") this.show({ state: "idle", result: null });
+  }
+
+  private interrupt(): void {
+    if (!this.busy) return;
+    this.stopping = true;
+    this.stopWaiting();
+  }
+
+  private checkStopped(): void {
+    if (this.stopping) throw new Stopped();
+  }
+
+  private pause(left: number | null): void {
+    const until = this.parts.room().resetsAt.getTime() + AFTER_RESET;
+    this.parts.storage.setItem(CONTINUE_KEY, String(until));
+    this.show({ state: "paused", until, left });
+  }
+
+  /** Runs one job at a time. False when it could not start. */
+  private async run(work: (connection: Connection) => Promise<void>): Promise<boolean> {
+    if (this.busy || !this.connection || !this.library) return false;
+    this.busy = true;
+    this.stopping = false;
+    this.parts.storage.removeItem(CONTINUE_KEY);
+    try {
+      await work(this.connection);
+    } catch (error) {
+      if (error instanceof Stopped) this.show({ state: "idle", result: null });
+      else {
+        console.error("The scan stopped", error);
+        this.show({ state: "failed", message: messageOf(error) });
+      }
+    } finally {
+      this.busy = false;
+    }
+    return true;
+  }
+
+  scan(): Promise<boolean> {
+    return this.run(async (connection) => {
+      this.show({ state: "listing" });
+      const memory = await this.parts.store.load(connection.uid);
+      try {
+        await this.scanWith(connection, memory);
+      } finally {
+        await this.parts.store.save(connection.uid, memory);
+      }
+    });
+  }
+
+  private async scanWith({ uid, writer }: Connection, memory: ScanMemory): Promise<void> {
+    const problems: ScanProblem[] = [];
+    const roots: ListedRoot[] = [];
+    const locations = this.parts.locations();
+    for (const [rootId, location] of Object.entries(locations)) {
+      this.checkStopped();
+      try {
+        roots.push(await this.list(rootId, location, problems));
+      } catch (error) {
+        problems.push({ rootId, path: null, reason: messageOf(error) });
+      }
+    }
+    await this.inspect(uid, roots, locations, memory, problems);
+
+    const known = this.library!;
+    if (!(await this.learnContents(writer, roots, known, memory))) {
+      this.pause(null);
+      return;
+    }
+    const plan = await planScan({ roots, known, ...memory });
+    // Files that share an index record are saved together, which saves writes.
+    const changes = plan
+      .map((change) => ({ change, shard: shardOf(change.id) }))
+      .toSorted((a, b) => a.shard.localeCompare(b.shard))
+      .map(({ change }) => change);
+
+    const counts = { ...NOTHING };
+    for (let done = 0; done < changes.length;) {
+      this.checkStopped();
+      const room = Math.min(this.parts.room().writes, this.parts.room().reads);
+      if (room < SMALLEST_ROOM) {
+        this.pause(changes.length - done);
+        return;
+      }
+      const batch = changes.slice(done, done + Math.min(FILES_PER_BATCH, room - 40));
+      const progress = { state: "saving", done, total: changes.length } as const;
+      await this.confirmed(progress, writer.save(batch, this.library ?? known));
+      for (const change of batch) {
+        count(counts, change);
+        if (change.kind === "missing") continue;
+        const { size, fingerprint } = change.facts;
+        memory.saved.set(change.id, { size, fingerprint });
+      }
+      await this.remember(uid, memory);
+      done += batch.length;
+    }
+    const current = new Set([...known.keys(), ...changes.map(({ id }) => id)]);
+    for (const id of memory.saved.keys()) if (!current.has(id)) memory.saved.delete(id);
+
+    if (roots.length > 0) {
+      const last = { state: "saving", done: changes.length, total: changes.length } as const;
+      await this.confirmed(last, writer.markScanned(roots.map(({ rootId }) => rootId)));
+    }
+    const result = { finishedAt: Date.now(), ...counts, problems };
+    this.show({ state: "idle", result });
+    for (const listener of this.finished) listener(result);
+  }
+
+  /** Lists one folder, after making sure that it is the right one. */
+  private async list(
+    rootId: string,
+    location: string,
+    problems: ScanProblem[],
+  ): Promise<ListedRoot> {
+    const { folders } = this.parts;
+    const marker = await folders.readMarker(location);
+    const found = rootInMarker(marker);
+    if (found !== null && found !== rootId)
+      throw new Error("This is now a different library folder. Nothing in it was changed.");
+    const { files, unreadable, unusableNames } = await folders.listVideos(location);
+
+    if (found === null) {
+      // Without a marker, another disk may have taken this drive letter.
+      const listed = new Set(files.map(({ path }) => placeKey(rootId, path)));
+      const expected = [...this.library!.values()].filter(
+        (file) => file.rootId === rootId && !file.missing,
+      );
+      if (expected.length > 0 && !expected.some((file) => listed.has(placeKey(rootId, file.path))))
+        throw new Error(
+          "None of its known videos are there, so this looks like another disk or an empty " +
+            "folder. Nothing was changed.",
+        );
+      // Only the PC that holds the folder may be allowed to write there.
+      if (marker === null)
+        await folders
+          .writeMarker(location, markerFor(rootId))
+          .catch((error: unknown) => console.info(`No ${MARKER_FILE_NAME} was written`, error));
+    }
+    for (const path of unreadable)
+      problems.push({ rootId, path, reason: "This folder could not be opened." });
+    for (const path of unusableNames)
+      problems.push({ rootId, path, reason: "This name contains characters that are not text." });
+    return { rootId, files, unreadable };
+  }
+
+  /** Opens the files that are new or changed, and forgets those that are gone. */
+  private async inspect(
+    uid: string,
+    roots: ListedRoot[],
+    locations: Record<string, string>,
+    { facts, saved }: ScanMemory,
+    problems: ScanProblem[],
+  ): Promise<void> {
+    const listed = new Set<string>();
+    const unknown = roots.map(({ rootId, files }) => ({
+      rootId,
+      files: files.filter((file) => {
+        const place = placeKey(rootId, file.path);
+        listed.add(place);
+        return !isUnchanged(file, facts.get(place));
+      }),
+    }));
+    for (const place of facts.keys()) {
+      const root = roots.find(({ rootId }) => place.startsWith(`${rootId}/`));
+      const path = root && place.slice(root.rootId.length + 1);
+      if (
+        path !== undefined &&
+        !listed.has(place) &&
+        !root!.unreadable.some((folder) => isInFolder(path, folder))
+      )
+        facts.delete(place);
+    }
+
+    const total = unknown.reduce((sum, { files }) => sum + files.length, 0);
+    let done = 0;
+    for (const { rootId, files } of unknown)
+      for (let start = 0; start < files.length; start += FILES_PER_READ) {
+        this.checkStopped();
+        this.show({ state: "reading", done, total });
+        const some = files.slice(start, start + FILES_PER_READ).map(({ path }) => path);
+        const answers = await this.parts.folders.inspectVideos(locations[rootId]!, some);
+        some.forEach((path, index) => {
+          const answer = answers[index]!;
+          const place = placeKey(rootId, path);
+          if ("error" in answer) {
+            facts.delete(place);
+            problems.push({ rootId, path, reason: answer.error });
+          } else facts.set(place, answer);
+        });
+        done += some.length;
+        await this.remember(uid, { facts, saved });
+      }
+  }
+
+  /**
+   * Fills in what the database holds for files that this PC has not saved
+   * itself. Most need no read, because an ID proves the content it was made
+   * from. False when there are not enough reads left today.
+   */
+  private async learnContents(
+    writer: FileWriter,
+    roots: ListedRoot[],
+    known: ReadonlyMap<string, FileEntry>,
+    { facts, saved }: ScanMemory,
+  ): Promise<boolean> {
+    const places = filesByPlace(known);
+    const unsure: string[] = [];
+    let unmatched = false;
+    for (const { rootId, files } of roots)
+      for (const { path } of files) {
+        const now = facts.get(placeKey(rootId, path));
+        if (!now) continue;
+        const id = places.get(placeKey(rootId, path));
+        if (id === undefined) {
+          unmatched = true;
+          continue;
+        }
+        const before = saved.get(id);
+        if (before) {
+          if (before.size !== now.size || before.fingerprint !== now.fingerprint) unmatched = true;
+          continue;
+        }
+        const { rootId: root, path: original } = known.get(id)!;
+        if ((await newFileId(root, original, now.size, now.fingerprint)) === id)
+          saved.set(id, { size: now.size, fingerprint: now.fingerprint });
+        else unsure.push(id);
+      }
+    // Files that are gone matter only if they may be the ones that turned up elsewhere.
+    if (unmatched || unsure.length > 0)
+      unsure.push(...findGone(roots, known).filter((id) => !saved.has(id)));
+    const ids = [...new Set(unsure)];
+    if (ids.length === 0) return true;
+    if (ids.length > this.parts.room().reads) return false;
+    for (const [id, content] of await writer.loadContents(ids)) saved.set(id, content);
+    return true;
+  }
+
+  /** Waits for the server, and says so when that takes long. */
+  private async confirmed(
+    progress: { state: "saving" | "removing"; done: number; total: number },
+    saving: Promise<void>,
+  ): Promise<void> {
+    this.show({ ...progress, stalled: false });
+    const timer = setTimeout(() => this.show({ ...progress, stalled: true }), STALLED_AFTER);
+    // Firestore keeps a batch and sends it later, so stopping here loses nothing.
+    const stopped = new Promise<never>((_, reject) => {
+      this.stopWaiting = () => reject(new Stopped());
+    });
+    try {
+      await Promise.race([saving, stopped]);
+    } finally {
+      this.stopWaiting = () => {};
+      clearTimeout(timer);
+    }
+  }
+
+  private async remember(uid: string, memory: ScanMemory): Promise<void> {
+    if (Date.now() - this.lastRemembered < REMEMBER_EVERY) return;
+    await this.parts.store.save(uid, memory);
+    this.lastRemembered = Date.now();
+  }
+
+  /**
+   * Takes the files of one library folder out of the library; nothing on disk
+   * changes. Resolves to true when none are left, so that the folder itself
+   * can go, and to false when it was stopped or today's limit came near.
+   */
+  async removeFiles(rootId: string): Promise<boolean> {
+    let complete = false;
+    await this.run(async ({ writer }) => {
+      const library = this.library!;
+      const ids = [...library]
+        .filter(([, file]) => file.rootId === rootId)
+        .map(([id]) => ({ id, shard: shardOf(id) }))
+        .toSorted((a, b) => a.shard.localeCompare(b.shard))
+        .map(({ id }) => id);
+      for (let done = 0; done < ids.length;) {
+        this.checkStopped();
+        const { deletes, writes, resetsAt } = this.parts.room();
+        // A file with a still image takes two deletes.
+        const size = Math.min(FILES_PER_BATCH, Math.floor(deletes / 2));
+        if (size === 0 || writes < SMALLEST_ROOM)
+          throw new Error(
+            `Today’s free limit is nearly used up. ${ids.length - done} videos are left; ` +
+              `remove the folder again after ${resetsAt.toLocaleString()}.`,
+          );
+        const batch = ids.slice(done, done + size);
+        const progress = { state: "removing", done, total: ids.length } as const;
+        await this.confirmed(progress, writer.remove(batch, library));
+        done += batch.length;
+      }
+      complete = true;
+      this.show({ state: "idle", result: null });
+    });
+    return complete;
+  }
+}
+
+function count(counts: Omit<ScanResult, "finishedAt" | "problems">, change: Change): void {
+  if (change.kind !== "updated") counts[change.kind]++;
+  else if (change.returned) counts.returned++;
+  else if (change.replaced) counts.replaced++;
+  else counts.moved++;
+}
+
+export const scanner = new Scanner({
+  folders: native,
+  store: scanStore,
+  locations: () => getLocalSettings().rootLocations,
+  room: () => usageMeter.room(),
+  storage: localStorage,
+});
+
+export const useScanStatus = (): ScanStatus => useSyncExternalStore(scanner.subscribe, scanner.get);
+
+/** Calls the listener after every scan that ran to its end. Returns how to stop that. */
+export const onScanFinished = (listener: (result: ScanResult) => void): (() => void) =>
+  scanner.onFinished(listener);
+
+/** Lets the scanner work on the open library. Used once, by App. */
+export function useScanner(
+  db: Firestore | null,
+  uid: string | null,
+  { ready, files }: LibraryIndex,
+): void {
+  useEffect(() => {
+    if (!can("scan") || !db || !uid) return;
+    scanner.connect({ uid, writer: fileWriter(db, uid) });
+    return () => scanner.connect(null);
+  }, [db, uid]);
+  useEffect(() => {
+    if (can("scan")) scanner.setLibrary(ready ? files : null);
+  }, [ready, files]);
+}

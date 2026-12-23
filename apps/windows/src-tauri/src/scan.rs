@@ -1,0 +1,426 @@
+//! Lists and reads the videos in a library folder. Deciding what changed is
+//! done in packages/core/src/scan.ts. Nothing here changes a video.
+
+use crate::media;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, Metadata},
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf, MAIN_SEPARATOR_STR},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::UNIX_EPOCH,
+};
+
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m1v", "m2t", "m2ts", "m2v", "m4v", "mkv",
+    "mov", "mp4", "mpe", "mpeg", "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob",
+    "webm", "wmv", "wtv",
+];
+/// Windows keeps deleted files and its own data here.
+const SYSTEM_FOLDERS: &[&str] = &["$recycle.bin", "system volume information"];
+const MARKER: &str = ".video-library-manager.json";
+/// Must equal FINGERPRINT_CHUNK in packages/core/src/ids.ts.
+const CHUNK: usize = 65_536;
+/// Files opened at once. Mostly helps with folders on another PC.
+const WORKERS: usize = 4;
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    files: Vec<ListedFile>,
+    /// Folders that could not be opened, as stored paths.
+    unreadable: Vec<String>,
+    /// Names that cannot be stored because they are not valid text.
+    unusable_names: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedFile {
+    path: String,
+    size: u64,
+    modified_at: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inspected {
+    size: u64,
+    modified_at: u64,
+    fingerprint: String,
+    duration_seconds: Option<f64>,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+/// Either the facts about a file or why it could not be read.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Inspection {
+    Read(Inspected),
+    Failed { error: String },
+}
+
+fn modified_at(metadata: &Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_millis() as u64)
+}
+
+fn is_video(name: &str) -> bool {
+    // macOS puts "._" files with the same extension next to the real ones.
+    !name.starts_with("._")
+        && Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                VIDEO_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+            })
+}
+
+fn list(root: &Path) -> io::Result<Listing> {
+    let mut listing = Listing::default();
+    // A failure here means that the whole folder is unreachable.
+    fs::read_dir(root)?;
+    let mut folders = vec![(root.to_path_buf(), String::new())];
+    while let Some((folder, stored)) = folders.pop() {
+        if let Err(error) = list_folder(&folder, &stored, &mut folders, &mut listing) {
+            if stored.is_empty() {
+                return Err(error);
+            }
+            // Files already listed from it stay; the others must not count as deleted.
+            listing.unreadable.push(stored);
+        }
+    }
+    listing.files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(listing)
+}
+
+fn list_folder(
+    folder: &Path,
+    stored: &str,
+    folders: &mut Vec<(PathBuf, String)>,
+    listing: &mut Listing,
+) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            let shown = format!("{stored}/{}", name.to_string_lossy());
+            listing
+                .unusable_names
+                .push(shown.trim_start_matches('/').into());
+            continue;
+        };
+        let path = if stored.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{stored}/{name}")
+        };
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if !SYSTEM_FOLDERS.contains(&name.to_ascii_lowercase().as_str()) {
+                folders.push((entry.path(), path));
+            }
+        } else if kind.is_file() && is_video(name) {
+            let metadata = entry.metadata()?;
+            if metadata.len() > 0 {
+                listing.files.push(ListedFile {
+                    path,
+                    size: metadata.len(),
+                    modified_at: modified_at(&metadata),
+                });
+            }
+        }
+        // Links to other folders are not followed, because they can form a circle.
+    }
+    Ok(())
+}
+
+/// The same as `fingerprint` in packages/core/src/ids.ts.
+fn fingerprint(file: &mut File, size: u64) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; CHUNK];
+    if size <= 2 * CHUNK as u64 {
+        buffer.clear();
+        file.read_to_end(&mut buffer)?;
+        hash.update(&buffer);
+    } else {
+        file.read_exact(&mut buffer)?;
+        hash.update(&buffer);
+        file.seek(SeekFrom::Start(size - CHUNK as u64))?;
+        file.read_exact(&mut buffer)?;
+        hash.update(&buffer);
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+fn inspect(path: &Path) -> io::Result<Inspected> {
+    let mut file = File::open(path)?;
+    let before = file.metadata()?;
+    let fingerprint = fingerprint(&mut file, before.len())?;
+    let after = fs::metadata(path)?;
+    if before.len() != after.len() || modified_at(&before) != modified_at(&after) {
+        return Err(io::Error::other("the file is still being written"));
+    }
+    drop(file);
+    let info = media::read(path);
+    Ok(Inspected {
+        size: after.len(),
+        modified_at: modified_at(&after),
+        fingerprint,
+        duration_seconds: info.duration_seconds,
+        width: info.width,
+        height: info.height,
+    })
+}
+
+/// Answers in the order of `paths`.
+fn inspect_all(root: &Path, paths: &[String]) -> Vec<Inspection> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        while let Some((index, path)) = {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            paths.get(index).map(|path| (index, path))
+        } {
+            let local = root.join(path.replace('/', MAIN_SEPARATOR_STR));
+            let result = match inspect(&local) {
+                Ok(facts) => Inspection::Read(facts),
+                Err(error) => Inspection::Failed {
+                    error: error.to_string(),
+                },
+            };
+            done.push((index, result));
+        }
+        done
+    };
+    let mut all: Vec<_> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..WORKERS).map(|_| scope.spawn(work)).collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("a worker does not panic"))
+            .collect()
+    });
+    all.sort_by_key(|(index, _)| *index);
+    all.into_iter().map(|(_, result)| result).collect()
+}
+
+fn write_new_marker(root: &Path, contents: &str) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    // Never replaces a marker, because it may belong to a library already.
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
+        options.attributes(FILE_ATTRIBUTE_HIDDEN);
+    }
+    options
+        .open(root.join(MARKER))?
+        .write_all(contents.as_bytes())
+}
+
+/// Runs work that waits for a disk without holding up the window.
+async fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+/// Fails only when the folder itself cannot be read, such as when its drive is offline.
+#[tauri::command]
+pub async fn list_videos(folder: PathBuf) -> Result<Listing, String> {
+    in_background(move || list(&folder)).await
+}
+
+#[tauri::command]
+pub async fn inspect_videos(
+    folder: PathBuf,
+    paths: Vec<String>,
+) -> Result<Vec<Inspection>, String> {
+    in_background(move || Ok(inspect_all(&folder, &paths))).await
+}
+
+/// The text of the marker file, or nothing if there is none.
+#[tauri::command]
+pub async fn read_marker(folder: PathBuf) -> Result<Option<String>, String> {
+    in_background(move || {
+        // Tells a missing marker from a missing folder.
+        fs::read_dir(&folder)?;
+        match fs::read_to_string(folder.join(MARKER)) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn write_marker(folder: PathBuf, contents: String) -> Result<(), String> {
+    in_background(move || write_new_marker(&folder, &contents)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(root: &Path, path: &str, contents: &[u8]) -> PathBuf {
+        let path = root.join(path.replace('/', MAIN_SEPARATOR_STR));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        path
+    }
+
+    fn paths(listing: &Listing) -> Vec<&str> {
+        listing
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn lists_videos_in_any_language_and_nothing_else() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            "Movies/Up (2009)/Up.MKV",
+            "סרטים/הסרט שלי.mp4",
+            "日本語/映画 🎬.avi",
+            "Series/Café/S01E01.ts",
+            "notes.txt",
+            "Movies/._Up.mkv",
+            "$RECYCLE.BIN/old.mkv",
+            "no-extension",
+        ] {
+            put(root.path(), name, b"x");
+        }
+        put(root.path(), "empty.mkv", b"");
+        let listing = list(root.path()).unwrap();
+        assert_eq!(
+            paths(&listing),
+            [
+                "Movies/Up (2009)/Up.MKV",
+                "Series/Café/S01E01.ts",
+                "סרטים/הסרט שלי.mp4",
+                "日本語/映画 🎬.avi",
+            ]
+        );
+        assert_eq!(listing.files[0].size, 1);
+        assert!(listing.files[0].modified_at > 1_600_000_000_000);
+        assert!(listing.unreadable.is_empty());
+    }
+
+    #[test]
+    fn paths_longer_than_260_characters_work() {
+        let root = tempfile::tempdir().unwrap();
+        let path = format!("{}/{}/video.mkv", "a".repeat(150), "ב".repeat(80));
+        put(root.path(), &path, b"video");
+        assert_eq!(paths(&list(root.path()).unwrap()), [path.as_str()]);
+        let results = inspect_all(root.path(), &[path]);
+        assert!(matches!(&results[0], Inspection::Read(facts) if facts.size == 5));
+    }
+
+    #[test]
+    fn an_offline_folder_is_an_error_and_not_an_empty_library() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(list(&root.path().join("gone")).is_err());
+        assert!(list(root.path()).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn fingerprints_match_the_shared_definition() {
+        let root = tempfile::tempdir().unwrap();
+        // The same bytes and results as in packages/core/test/ids-and-paths.test.ts.
+        let bytes = |size: usize| (0..size).map(|n| (n % 251) as u8).collect::<Vec<_>>();
+        for (size, expected) in [
+            (
+                3,
+                "ae4b3280e56e2faf83f414a6e3dabe9d5fbe18976544c05fed121accb85b53fc",
+            ),
+            (
+                131_072,
+                "feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
+            ),
+            (
+                200_000,
+                "88699cfd743d20dbd393392f3456a4901ff114d7d86e768d844070ce4ed93b3c",
+            ),
+        ] {
+            put(root.path(), "a.mkv", &bytes(size));
+            match &inspect_all(root.path(), &["a.mkv".into()])[0] {
+                Inspection::Read(facts) => assert_eq!(facts.fingerprint, expected, "{size}"),
+                Inspection::Failed { error } => panic!("{error}"),
+            }
+        }
+    }
+
+    #[test]
+    fn one_unreadable_file_does_not_stop_the_others() {
+        let root = tempfile::tempdir().unwrap();
+        let mut names: Vec<String> = (0..20).map(|n| format!("{n}.mkv")).collect();
+        for (n, name) in names.iter().enumerate() {
+            put(root.path(), name, &vec![1; n + 1]);
+        }
+        names.insert(7, "gone.mkv".into());
+        let results = inspect_all(root.path(), &names);
+        assert_eq!(results.len(), 21);
+        for (n, result) in results.iter().enumerate() {
+            match result {
+                Inspection::Failed { .. } => assert_eq!(n, 7),
+                Inspection::Read(facts) => {
+                    assert_eq!(facts.size, if n < 7 { n + 1 } else { n } as u64)
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_marker_is_never_replaced() {
+        let root = tempfile::tempdir().unwrap();
+        write_new_marker(root.path(), "first").unwrap();
+        assert!(write_new_marker(root.path(), "second").is_err());
+        let text = fs::read_to_string(root.path().join(MARKER)).unwrap();
+        assert_eq!(text, "first");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_is_reported_and_the_marker_is_hidden() {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let root = tempfile::tempdir().unwrap();
+        let path = put(root.path(), "copying.mkv", b"video");
+        let _in_use = fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        let results = inspect_all(root.path(), &["copying.mkv".into()]);
+        assert!(matches!(results[0], Inspection::Failed { .. }));
+
+        write_new_marker(root.path(), "x").unwrap();
+        let metadata = fs::metadata(root.path().join(MARKER)).unwrap();
+        assert_eq!(metadata.file_attributes() & 2, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        put(root.path(), "a.mkv", b"x");
+        std::os::unix::fs::symlink(root.path(), root.path().join("circle")).unwrap();
+        assert_eq!(paths(&list(root.path()).unwrap()), ["a.mkv"]);
+    }
+}

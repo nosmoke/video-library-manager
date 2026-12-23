@@ -5,6 +5,8 @@ import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES } from "./navigation.tsx";
 import { platform } from "./platform.ts";
 import { go, href, useRoute } from "./route.ts";
+import { RootsContext, useLibraryRoots } from "./roots.ts";
+import { scanner, useScanner } from "./scanner.ts";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
 
@@ -14,7 +16,10 @@ export function App() {
   const page = PAGES.find(({ id }) => id === route.page) ?? PAGES[0]!;
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
-  const library = useLibraryIndex(services?.db ?? null, uid);
+  const db = services?.db ?? null;
+  const library = useLibraryIndex(db, uid);
+  const roots = useLibraryRoots(db, uid);
+  useScanner(db, uid, library);
 
   useShortcutKeys();
   useActions(
@@ -26,6 +31,17 @@ export function App() {
       run: () => go(href(id)),
     })),
   );
+
+  useActions([
+    {
+      id: "rescan",
+      label: "Scan library folders",
+      group: "App",
+      keys: ["f5"],
+      needs: "scan",
+      run: () => void scanner.scan(),
+    },
+  ]);
 
   if (session.state !== "ready" && page.id !== "about") {
     return (
@@ -97,9 +113,11 @@ export function App() {
   };
   return (
     <LibraryContext value={library}>
-      <Shell current={page.id} databaseVersion={databaseVersion}>
-        {page.render({ route, account, databaseVersion })}
-      </Shell>
+      <RootsContext value={roots}>
+        <Shell current={page.id} databaseVersion={databaseVersion}>
+          {page.render({ route, account, databaseVersion })}
+        </Shell>
+      </RootsContext>
     </LibraryContext>
   );
 }
