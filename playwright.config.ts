@@ -14,8 +14,12 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", testMatch: "website.spec.ts", use: { ...devices["Desktop Chrome"] } },
-    { name: "phone", testMatch: "website.spec.ts", use: { ...devices["Pixel 7"] } },
+    {
+      name: "desktop",
+      testMatch: /(website|about)\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    { name: "phone", testMatch: /(website|about)\.spec\.ts/, use: { ...devices["Pixel 7"] } },
     {
       name: "scan",
       testMatch: "scan.spec.ts",

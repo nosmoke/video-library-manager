@@ -3,6 +3,7 @@ mod matroska;
 mod media;
 mod picker;
 mod scan;
+mod updates;
 
 use tauri_plugin_opener::OpenerExt;
 
@@ -53,7 +54,9 @@ pub fn run() {
             scan::list_videos,
             scan::inspect_videos,
             scan::read_marker,
-            scan::write_marker
+            scan::write_marker,
+            updates::check_for_update,
+            updates::install_update
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");

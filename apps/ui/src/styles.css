@@ -154,6 +154,12 @@ footer {
   color: var(--quiet);
   border-top: 1px solid var(--line);
 }
+footer button {
+  min-height: 28px;
+  margin-block: -0.2rem;
+  padding: 0 0.75rem;
+  border-radius: 14px;
+}
 
 .page-header {
   display: flex;
@@ -182,12 +188,6 @@ dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-.note {
-  margin-bottom: 1.5rem;
-}
-.note h4 {
-  margin: 0;
 }
 .bullet {
   display: list-item;
@@ -469,6 +469,12 @@ select {
     padding: 1.25rem 1rem;
   }
   footer {
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
+  }
+  footer button {
+    min-height: 44px;
+    border-radius: 22px;
   }
 }
