@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
   TitleFinder,
+  episodeByTitle,
+  episodeInfoSchema,
+  placeItem,
+  withEpisodeTitle,
+  type ReviewReason,
   SeriesFolders,
   answerFromName,
   betterOf,
@@ -55,6 +60,8 @@ describe("file names", () => {
     ["Show s1 e2.mkv", 1, 2, null],
     ["Show.S01E02-1080p.mkv", 1, 2, null],
     ["Show.S01E02.1080p.mkv", 1, 2, null],
+    ["Show S2013E22 Name.mkv", 2013, 22, null],
+    ["Movie Trailers/Movie Trailers - S01E02.mkv", 1, 2, null],
   ])("%s", (path, season, episode, episodeEnd) => {
     expect(parseEpisode(path)).toMatchObject({ season, episode, episodeEnd });
   });
@@ -83,6 +90,79 @@ describe("file names", () => {
     expect(normalizeName("שטיסל")).toBe("שטיסל");
     expect(normalizeName("M")).toBe("m");
     expect(normalizeName("The")).toBe("the");
+  });
+});
+
+describe("episodes by their title", () => {
+  const episodes = (
+    [
+      [1, 1, "Pilot: Part 1"],
+      [1, 2, "Pilot: Part 2"],
+      [1, 3, "The Big Day"],
+      [1, 4, "Reunion"],
+      [2, 1, "The Big Day 2049"],
+      [2, 2, "Reunion"],
+      [2, 3, "Léon & Co. (feat. Dana)"],
+      [2, 4, "Every Famous Review"],
+      [2, 5, "Episode 5"],
+      [2, 6, null],
+    ] as const
+  ).map(([season, episode, name]) => episodeInfoSchema.parse({ season, episode, name }));
+  const find = (path: string, guess = {}) => {
+    const found = episodeByTitle(path, ["Famous Reviews", null], episodes, guess);
+    return found && [found.season, found.episode];
+  };
+
+  test.each([
+    ["Famous Reviews - The Big Day.mkv", [1, 3]],
+    ["Famous Reviews - The Big Day 2049.mkv", [2, 1]],
+    ["Famous.Reviews.The.Big.Day.1080p.WEB-DL.x264-GRP.mkv", [1, 3]],
+    ["Famous Reviews/Big Day.mkv", [1, 3]],
+    ["Big Day Famous Review [abc123].mp4", [1, 3]],
+    ["Famous Reviews - 2013-10-01 - The Big Day (2013).mkv", [1, 3]],
+    ["Famous Reviews - Leon and Co.mkv", [2, 3]],
+    ["Famous Reviews - Pilot Pt 2.mkv", [1, 2]],
+    ["Famous Reviews - Every Famous Review.mkv", [2, 4]],
+    ["Famous Reviews/Season 2/Reunion.mkv", [2, 2]],
+    ["Famous Reviews - Reunion.mkv", null],
+    ["Famous Reviews - Pilot.mkv", null],
+    ["Famous Reviews - Episode 5.mkv", null],
+    ["Famous Reviews - Something else.mkv", null],
+    ["Famous Reviews.mkv", null],
+  ])("%s", (path, expected) => expect(find(path)).toEqual(expected));
+
+  test("Claude's numbers choose only between equal titles", () => {
+    expect(find("Famous Reviews - Reunion.mkv", { season: 1 })).toEqual([1, 4]);
+    expect(find("Famous Reviews - The Big Day.mkv", { season: 2, episode: 2 })).toEqual([1, 3]);
+  });
+
+  test("the title settles the numbers, but not a doubt about the show", async () => {
+    const [one, two] = [show(5, "Famous Reviews", null), show(6, "Famous Reviews", null)];
+    one.episodes = episodes;
+    const sources = { tmdb: tmdbWith(), tvmaze: tvmazeWith(one, two), tmdbForClaude: true };
+    const place = async (path: string, doubt: ReviewReason | null) => {
+      const guess = answer({
+        kind: "series", title: "Famous Reviews", confidence: 0.4, season: 9, episode: 9,
+      }); // prettier-ignore
+      const looked = await withEpisodeTitle(sources, {
+        item: groupItems([file(path)])[0]!,
+        answer: guess,
+        found: { details: one, doubt, confirmed: false },
+      });
+      const placed = await placeItem(
+        looked.item,
+        looked.answer,
+        looked.found,
+        new TitleFinder(),
+        1,
+      );
+      const { season, episode, reviewReason } = placed.links[0]!.link;
+      return [season, episode, reviewReason];
+    };
+    expect(await place("Famous Reviews - The Big Day.mkv", "episodes")).toEqual([1, 3, null]);
+    expect(await place("Famous Reviews - The Big Day.mkv", "several")).toEqual([1, 3, "several"]);
+    expect(await place("Famous Reviews - Other.mkv", null)).toEqual([9, 9, "unsure"]);
+    expect(await place("Famous Reviews S01E04 The Big Day.mkv", null)).toEqual([1, 4, "unsure"]);
   });
 });
 

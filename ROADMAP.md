@@ -7,7 +7,7 @@ Each change updates this file and the notes in `release-notes/`.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | 0.1 Foundation           | Windows app and website that both sign in; About page with versions, credits and release notes; automatic tags and releases; the data format                                                                                                                                                                                                                                                                                                      | Only the allowed account can read or write; both apps start and show the right versions; the website works at phone size and shows no Windows-only features; a trial release is published, and a failing one is not                | Released |
 | 0.2 Scanning             | Choose folders, scan and refresh by hand, see the file list in both apps; Usage page for the Firebase limits; since 0.2.1, a new About page and updates from inside both apps                                                                                                                                                                                                                                                                     | Added, changed, moved and deleted files; offline drive; long and non-English names; usage counts match the test database, reset at the right time and pause a scan before the limit                                                | Released |
-| 0.3 Identification       | Claude identifies videos and links trailers and extras to their movie or series; posters and details; still images for videos without a poster; review list; audio tracks and subtitles of each video; since 0.7.1, series from TVmaze, and the film series of a movie; since 0.8.1, directors, writers and actors; since 0.8.4, details of songs                                                                                                 | 222 difficult file names, 22 of them with a file name that says nothing, at least 95% right and at most 2% wrong without asking; corrections survive a rescan; a still from common video formats, and a damaged file stops nothing | Released |
+| 0.3 Identification       | Claude identifies videos and links trailers and extras to their movie or series; posters and details; still images for videos without a poster; review list; audio tracks and subtitles of each video; since 0.7.1, series from TVmaze, and the film series of a movie; since 0.8.1, directors, writers and actors; since 0.8.3, episodes by their title; since 0.8.4, details of songs                                                           | 222 difficult file names, 22 of them with a file name that says nothing, at least 95% right and at most 2% wrong without asking; corrections survive a rescan; a still from common video formats, and a damaged file stops nothing | Released |
 | 0.4 Browsing             | Poster grid, search, filters, sorting, movie and series pages with their extras, audio and subtitle languages on those pages and in the filters, phone layout, keyboard shortcuts and command box; since 0.4.1, a light theme, and any title can be corrected from its page; since 0.7.5, the movies of a film series share one poster and page; since 0.8.1, filters and search by person; since 0.8.5, pages take their colors from the posters | Search and filter results; every screen usable by keyboard alone and by touch at phone and tablet sizes; speed and database reads with 20,000 sample videos                                                                        | Released |
 | 0.5 Watching             | Play in your player, profiles, favorites, history, wishlist, next episode, and their shortcuts                                                                                                                                                                                                                                                                                                                                                    | Next episode across seasons and gaps; profiles stay separate; MPC launch with unusual paths; watched percentage, also when MPC is set to reuse its window                                                                          | Released |
 | 0.6 Several PCs          | Library folders are found on other PCs, scans run by themselves while the app is open, and several PCs can scan at once; since 0.7.6, a DVD or Blu-ray folder is one video                                                                                                                                                                                                                                                                        | Two simulated PCs with different drive letters; both scanning at once; a PC that can only read the folders                                                                                                                         | Released |
@@ -18,6 +18,32 @@ Each change updates this file and the notes in `release-notes/`.
 
 Ideas for later: albums and dates of songs that Wikipedia lacks (from MusicBrainz), finding duplicates, subtitles, viewing statistics, resuming from the exact
 position, and streaming to the website.
+
+## Open question: more sources for series
+
+TVmaze lacks many web series, and TMDB often has only their older seasons. After the first full
+identification, count the series with files outside the known episodes, and then choose. Looked up in
+December 2026:
+
+- **TheTVDB** is the strongest for ordinary series and also has web series, with the year as the season.
+  Two ways to get access: each user [subscribes for $11.99 a year](https://thetvdb.com/subscribe) and
+  enters a PIN, with a project key that is approved by itself; or a
+  [contract](https://thetvdb.com/api-information), with discounts for free and open-source projects but no
+  published prices. It must be credited with a link. Its [terms](https://www.thetvdb.com/tos), last changed in
+  2020, allow personal, non-commercial use and say nothing about AI. Open: is it worth a yearly fee, may
+  Claude see its titles, and what happens to seasons that TMDB numbers differently?
+- **YouTube** has the fullest list of a web series that is a channel or a playlist. It is free, up to
+  [10,000 units a day](https://developers.google.com/youtube/v3/determine_quota_cost), with a Google API key.
+  There are no seasons, so the year would be the season. Its
+  [rules](https://developers.google.com/youtube/terms/developer-policies) require stored data to be refreshed or
+  deleted within 30 days, and forbid combining data of different channel owners. Open: does a library
+  that shows several channels count as combining, and how does the app find the right playlist?
+- **Simkl** looks weaker. It credits TheTVDB for its data, and its [rules](https://api.simkl.org/api-rules) say that
+  it is not a general source of metadata.
+- **IMDb** looks weaker too. Its [free files](https://data.imdb.com/non-commercial-datasets) have seasons and
+  episode numbers but no exact dates, and its
+  [terms](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX)
+  are strict about movie databases.
 
 ## Settled choices
 
@@ -33,8 +59,9 @@ position, and streaming to the website.
 - Shortcuts can be changed, for each device separately.
 - The theme is the same as the system until a person chooses light or dark, on each device separately.
 - A page takes its colors from the posters or still images on it, worked out on the device and never
-  saved. One in black and white, or that cannot be read, gets a color from its name. The sections of the menu have
-  fixed colors, and the pages for managing the library stay gray there. Text always keeps enough contrast.
+  saved. One in black and white, or that cannot be read, gets a color from its name. The sections of
+  the menu have fixed colors, and the pages for managing the library stay gray there. Text always
+  keeps enough contrast.
 - MPC tells the app its real position, so pauses do not count and finishing a video another day does.
   Other players are measured by how long they were open.
 - Closing the app during a video only hides it until the player closes, so the viewing is saved.
@@ -47,6 +74,8 @@ position, and streaming to the website.
 - The app itself checks what is found: other titles, the year, the running time, and the seasons and
   episodes. If nothing fits, Claude reads the path once more. That second answer needs a fitting
   length or episodes, or else a review.
+- An episode without numbers in its file name is found by its title in the show's list. Such a match wins
+  over numbers from Claude, never over the file name's or a person's, and equal titles go to review.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
