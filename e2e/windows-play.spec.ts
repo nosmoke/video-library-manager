@@ -1,26 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import { emptyDatabase, openLibrary, signInHere, write } from "./library.ts";
 import { closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
 import { appPage, startApp } from "./windows-app.ts";
 
-/**
- * Presses the Play buttons in the real app, with a real MPC. The installed app
- * holds the real Firebase settings, so its window gets the same interface built
- * for the emulators instead (see docs/SETUP.md). The native part is unchanged.
- */
-const INTERFACE = "apps/ui/dist/windows-test";
-const TYPES: Record<string, string> = {
-  ".html": "text/html",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-};
-
-startApp();
+/** Presses the Play buttons in the app built for the test database, with a real MPC. */
+startApp("VLM_WINDOWS_TEST_APP");
 useMpc();
 test.setTimeout(120_000);
 
@@ -34,20 +21,13 @@ test("the Play buttons play in MPC and save what was watched", async () => {
   page.on("console", (message) => {
     if (message.type() === "error") console.log("In the app:", message.text());
   });
-  await page.route("http://tauri.localhost/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const file = join(INTERFACE, path === "/" ? "index.html" : path);
-    return existsSync(file)
-      ? route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "" })
-      : route.fulfill({ status: 404 });
-  });
   await page.evaluate((location) => {
     localStorage.setItem(
       "vlm.localSettings",
       JSON.stringify({ rootLocations: { root: location } }),
     );
   }, folder);
-  await page.goto("http://tauri.localhost/");
+  await page.reload();
   const library = await openLibrary(page, signInHere);
 
   mkdirSync(join(folder, "Show"));

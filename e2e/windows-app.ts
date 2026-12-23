@@ -7,14 +7,18 @@ let page: Page;
 /** The web view inside the window of the running app. */
 export const appPage = (): Page => page;
 
-/** Starts the real app for the tests of one file, and connects to its web view. */
-export function startApp(): void {
+/**
+ * Starts the real app for the tests of one file, and connects to its web view.
+ * VLM_WINDOWS_APP is the installed app, and VLM_WINDOWS_TEST_APP the same app
+ * built for the test database, which a test can sign in to.
+ */
+export function startApp(from: "VLM_WINDOWS_APP" | "VLM_WINDOWS_TEST_APP" = "VLM_WINDOWS_APP") {
   let running: ChildProcess;
   let browser: Browser;
 
   test.beforeAll(async () => {
-    const app = process.env.VLM_WINDOWS_APP;
-    if (!app) throw new Error("Set VLM_WINDOWS_APP to the path of the built app");
+    const app = process.env[from];
+    if (!app) throw new Error(`Set ${from} to the path of the built app`);
     running = spawn(app, {
       env: {
         ...process.env,
