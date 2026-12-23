@@ -149,8 +149,10 @@ unsafe fn pixels(bitmap: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<RgbIm
         return None;
     }
     let rgb = bgra
-        .chunks_exact(4)
-        .flat_map(|pixel| [pixel[2], pixel[1], pixel[0]])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|[blue, green, red, _]| [*red, *green, *blue])
         .collect();
     RgbImage::from_raw(width as u32, height as u32, rgb)
 }
