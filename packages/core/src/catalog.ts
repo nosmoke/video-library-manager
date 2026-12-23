@@ -149,13 +149,20 @@ export function range(from: number, to: number): number[] {
   return Array.from({ length }, (_, i) => from + i);
 }
 
+/** Leaves out the ignored files, and each title that has no others. */
 export function buildCatalog(
   titles: ReadonlyMap<string, TitleEntry>,
   files: ReadonlyMap<string, FileEntry>,
+  ignored: ReadonlySet<string> = new Set(),
 ): Catalog {
+  const ignoredTitles = new Set<string>();
   const filesOf = new Map<string, CatalogFile[]>();
   const items: Item[] = [];
   for (const [id, entry] of files) {
+    if (ignored.has(id)) {
+      if (entry.titleId !== null) ignoredTitles.add(entry.titleId);
+      continue;
+    }
     if (entry.missing) continue;
     const file = { ...entry, id };
     // A title may arrive a moment after its files. Until then they stand alone.
@@ -168,7 +175,10 @@ export function buildCatalog(
   }
   for (const siblings of filesOf.values())
     siblings.sort((a, b) => alphabetical.compare(a.path, b.path));
-  for (const [id, title] of titles) items.push(titleItem(id, title, filesOf.get(id) ?? []));
+  for (const [id, title] of titles) {
+    const own = filesOf.get(id);
+    if (own || !ignoredTitles.has(id)) items.push(titleItem(id, title, own ?? []));
+  }
 
   const sorted = items
     .map((item) => ({ item, name: withoutArticle(item.name) }))

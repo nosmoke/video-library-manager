@@ -3,6 +3,7 @@ import {
   KIND_LABELS,
   KID_FRIENDLY_AGE,
   TITLE_KINDS,
+  buildCatalog,
   foldersOf,
   isLimited,
   languageName,
@@ -99,9 +100,8 @@ export function EditLimits({
 
   const latest = useDeferredValue(limits);
   const count = useMemo(() => {
-    const { titles, files } = limitLibrary(whole, latest);
-    const alone = [...files.values()].filter(({ titleId, missing }) => !missing && !titleId);
-    return titles.size + alone.length;
+    const { titles, files, ignored } = limitLibrary(whole, latest);
+    return buildCatalog(titles, files, ignored).items.length;
   }, [whole, latest]);
 
   const nameOf = (target: Target): string => {

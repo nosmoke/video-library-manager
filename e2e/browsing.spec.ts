@@ -246,14 +246,14 @@ test("a shortcut can be changed and reset", async ({ page, isMobile }) => {
   await page.getByRole("button", { name: "Change the keys for “Surprise me”" }).click();
   await keyboard.press("f");
   await expect(page.getByText("already used for “Show filters”")).toBeVisible();
-  await keyboard.press("x");
+  await keyboard.press("z");
   await expect(page.getByText("Saved on this device")).toBeVisible();
   await page.reload();
   await page.getByRole("link", { name: "Movies", exact: true }).click();
   await expect(cards(page).first()).toBeVisible();
   await keyboard.press("r");
   await expect(heading(page, "Movies")).toBeVisible();
-  await keyboard.press("x");
+  await keyboard.press("z");
   await expect(page.locator(".title-page")).toBeVisible();
 
   await page.goto("/#/settings");

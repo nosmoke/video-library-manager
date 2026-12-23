@@ -37,13 +37,19 @@ const title = (name: string, fields: object = {}) =>
       titleSchema.parse({ kind: "movie", name, source: "claude", createdAt: 1, updatedAt: 1, ...fields }),
     ),
   ); // prettier-ignore
-const library = (files: Record<string, object>, titles: Record<string, object> = {}) =>
+const library = (
+  files: Record<string, object>,
+  titles: Record<string, object> = {},
+  ignored: string[] = [],
+) =>
   ({
     uid: "owner",
     ready: true,
     problem: null,
     files: new Map(Object.entries(files)),
     titles: new Map(Object.entries(titles)),
+    ignored: new Set(ignored),
+    ignoredMarks: { files: {}, folders: [] },
   }) as LibraryIndex;
 
 const movie = (name: string): Answer => ({
@@ -112,6 +118,26 @@ test("everything not identified is asked about once, and known series are not as
   expect(runner.getState()).toMatchObject({ working: null, problem: null });
   await runner.start();
   expect(asked).toHaveLength(1);
+});
+
+test("ignored videos are not identified, get no still and are not reviewed", async () => {
+  const { backend, saved, asked } = fakeBackend();
+  const still = vi.fn(backend.still);
+  const runner = new Runner();
+  runner.connect({ ...backend, still });
+  const all = {
+    good: file("Movies/Good.mkv"),
+    junk: file("Movies/Junk.mkv"),
+    clip: file("Home/clip.mkv", { titleId: "home", type: "home-video", needsReview: true }),
+  };
+  const known = library(all, { home: title("Clip") }, ["junk", "clip"]);
+  expect(reviewItems(known)).toEqual([]);
+  runner.update(known, false);
+  await runner.start();
+  expect(asked.flat()).toEqual(["Movies/Good.mkv"]);
+  expect(saved).toHaveLength(1);
+  expect(still).not.toHaveBeenCalled();
+  expect(runner.waits()).toBe(false);
 });
 
 test("tracks that are not known yet are saved together with the identification", async () => {

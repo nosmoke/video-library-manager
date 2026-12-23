@@ -47,7 +47,7 @@ const choices = () => [
   ...document.querySelectorAll<HTMLElement>("main [data-arrows] :is(a, button, summary)"),
 ];
 
-function focus(element: HTMLElement): void {
+export function focus(element: HTMLElement): void {
   element.focus({ preventScroll: true });
   element.scrollIntoView({ block: "nearest", inline: "nearest" });
   // The browser reports scrolling a moment later. The grid needs to know now, to have the

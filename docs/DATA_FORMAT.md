@@ -8,6 +8,7 @@ are milliseconds since 1970, UTC, except where noted.
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `libraries/{uid}`              | The format version. Everything below, except `usage`, is inside this record                         |
 | `settings/shared`              | Settings for every device, such as the watched threshold                                            |
+| `settings/ignored`             | The videos and folders that are ignored                                                             |
 | `roots/{rootId}`               | A library folder's name and last scan                                                               |
 | `files/{fileId}`               | One video file: where it is, what it is, and which title it belongs to                              |
 | `titles/{titleId}`             | One page: a movie, a series, or a video that stands alone                                           |
@@ -68,6 +69,19 @@ allowed account can read these counts, so the rules refuse any field that is not
   Claude API key, if any, stays in Windows Credential Manager.
 - Only one file of a title without a poster gets a still image.
 
+## Ignored videos
+
+- `settings/ignored` holds all marks in one record, so ignoring thousands of videos is one write.
+  `files/` and the index do not change, and `ignored.ts` works out which files are ignored.
+- A file's own mark wins over its folder: `false` shows one video of an ignored folder.
+- Marks go by file ID, so they survive moves and renames. A PC that scans also marks the new videos of
+  ignored folders by ID, or renaming the folder would bring them back.
+- Write marks with `merge`, and leave `files` out when there is nothing to change: an empty map would
+  replace all marks.
+- `library.files` in the app has the ignored files too. Skip `library.ignored` wherever videos are
+  shown, counted or identified. The catalog does so already.
+- One mark takes about 22 bytes, so the 1 MiB limit is reached at about 45,000 ignored videos.
+
 ## Folders and paths
 
 - `path` is relative to the library folder, with forward slashes and otherwise exactly as on disk.
@@ -77,7 +91,7 @@ allowed account can read these counts, so the rules refuse any field that is not
   the film. `size` is that of all its files, and `modifiedAt` that of the newest. `fingerprint` is made
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
-  which versions before 0.7.2 listed one by one.
+  which versions before 0.7.4 listed one by one.
 - Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.

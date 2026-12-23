@@ -3,7 +3,7 @@
  * docs/DATA_FORMAT.md explains why it is read this way.
  */
 import { indexShardSchema, libraryPath, unpackFile, unpackTitle } from "@vlm/core";
-import type { FileEntry, TitleEntry } from "@vlm/core";
+import type { FileEntry, IgnoredMarks, TitleEntry } from "@vlm/core";
 import {
   Timestamp,
   collection,
@@ -24,7 +24,11 @@ export interface LibraryIndex {
   /** Why the library may be out of date, or null. */
   problem: "offline" | "limit" | "failed" | null;
   titles: ReadonlyMap<string, TitleEntry>;
+  /** Every file, also the missing and the ignored ones. */
   files: ReadonlyMap<string, FileEntry>;
+  /** The IDs of the files that are ignored, themselves or with their folder. See ignored.ts. */
+  ignored: ReadonlySet<string>;
+  ignoredMarks: IgnoredMarks;
 }
 
 export const EMPTY_INDEX: LibraryIndex = {
@@ -33,6 +37,8 @@ export const EMPTY_INDEX: LibraryIndex = {
   problem: null,
   titles: new Map(),
   files: new Map(),
+  ignored: new Set(),
+  ignoredMarks: { files: {}, folders: [] },
 };
 
 interface Shard {
