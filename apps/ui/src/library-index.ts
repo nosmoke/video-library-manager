@@ -13,7 +13,7 @@ import {
   where,
   type DocumentData,
   type Firestore,
-} from "firebase/firestore";
+} from "./metered.ts";
 import { createContext, useContext, useEffect, useState } from "react";
 
 export interface LibraryIndex {

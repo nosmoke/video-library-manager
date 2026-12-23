@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useActions, useShortcutKeys } from "./actions.ts";
 import { services } from "./firebase.ts";
+import { useIdentifier } from "./identify/identifier.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES } from "./navigation.tsx";
 import { platform } from "./platform.ts";
@@ -15,6 +16,7 @@ export function App() {
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
   const library = useLibraryIndex(services?.db ?? null, uid);
+  useIdentifier(library, uid);
 
   useShortcutKeys();
   useActions(

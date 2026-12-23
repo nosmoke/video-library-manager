@@ -1,0 +1,171 @@
+import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, type Firestore } from "firebase/firestore";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import {
+  libraryPath,
+  shardOf,
+  titleSchema,
+  unpackFile,
+  unpackTitle,
+  type FileLink,
+  type TmdbDetails,
+} from "../packages/core/src/index.ts";
+import { renderRules } from "../scripts/render-rules.ts";
+
+// save.ts counts usage in the browser's storage and knows its platform from the build.
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+vi.stubGlobal("__PLATFORM__", "web");
+vi.stubGlobal("__APP_VERSION__", "0.0.0");
+const save = await import("../apps/ui/src/identify/save.ts");
+
+const uid = "owner-id";
+let env: RulesTestEnvironment;
+let store: { db: Firestore; uid: string };
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-vlm-identify",
+    firestore: {
+      rules: renderRules(readFileSync("firebase/firestore.rules", "utf8"), "owner@example.com"),
+    },
+  });
+  const token = {
+    email: "owner@example.com",
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" as const },
+  };
+  const db = env.authenticatedContext(uid, token).firestore();
+  store = { db: db as unknown as Firestore, uid };
+});
+beforeEach(() => env.clearFirestore());
+afterAll(() => env.cleanup());
+
+const ref = (...path: string[]) => doc(store.db, libraryPath(uid, ...path));
+const read = async (...path: string[]) => (await getDoc(ref(...path))).data();
+const addFile = (id: string, fields: object = {}) =>
+  setDoc(ref("files", id), {
+    rootId: "r", path: `${id}.mkv`, size: 1, modifiedAt: 1, fingerprint: "x", addedAt: 1, updatedAt: 1,
+    fromNewerApp: "kept", ...fields,
+  }); // prettier-ignore
+const fileEntry = async (id: string) => unpackFile((await read("index", shardOf(id)))!.files[id]);
+const titleEntry = async (id: string) => (await read("index", shardOf(id)))?.titles?.[id];
+
+const link: FileLink = {
+  titleId: "t", type: "movie", role: "main", edition: null, season: null, episode: null, episodeEnd: null,
+  label: null, identifiedBy: "claude", confidence: 0.9, needsReview: true,
+}; // prettier-ignore
+const title = titleSchema.parse({
+  kind: "movie",
+  name: "The Matrix",
+  tmdb: { type: "movie", id: 603, posterPath: "/old.jpg", fetchedAt: 1, refreshAt: 5 },
+  source: "tmdb",
+  createdAt: 1,
+  updatedAt: 1,
+});
+const found = (...fileIds: string[]) => [
+  {
+    titleId: "t",
+    newTitle: title,
+    episodes: null,
+    links: fileIds.map((fileId) => ({ fileId, link })),
+  },
+];
+
+test("a file, its title and both index entries are saved together", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a", "deleted-meanwhile"), 9);
+  expect(await read("files", "a")).toMatchObject({
+    titleId: "t",
+    fromNewerApp: "kept",
+    updatedAt: 9,
+  });
+  expect(await read("files", "deleted-meanwhile")).toBeUndefined();
+  expect(await fileEntry("a")).toMatchObject({ titleId: "t", needsReview: true, path: "a.mkv" });
+  expect(unpackTitle(await titleEntry("t"))).toMatchObject({ name: "The Matrix", tmdb: "m603" });
+});
+
+test("a correction is never overwritten, by identification or by its title's refresh", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a"));
+  const mine = titleSchema.parse({ ...title, name: "Mine", tmdb: null, source: "user" });
+  await save.correctFiles(
+    store,
+    ["a"],
+    { titleId: "mine", newTitle: mine, episodes: null },
+    () => ({
+      role: "trailer",
+    }),
+  );
+  await save.saveIdentified(store, found("a"));
+  expect(await read("files", "a")).toMatchObject({
+    titleId: "mine", role: "trailer", identifiedBy: "user", needsReview: false,
+  }); // prettier-ignore
+  expect(await fileEntry("a")).toMatchObject({ titleId: "mine", needsReview: false });
+});
+
+test("a title edited on another device is not replaced", async () => {
+  await addFile("a");
+  await setDoc(ref("titles", "t"), { ...title, name: "Edited" });
+  await save.saveIdentified(store, found("a"));
+  expect(await read("titles", "t")).toMatchObject({ name: "Edited" });
+});
+
+test("more files than fit in one transaction are all saved", async () => {
+  const ids = Array.from({ length: 230 }, (_, i) => `f${i}`);
+  await Promise.all(ids.map((id) => addFile(id)));
+  await save.saveIdentified(store, found(...ids));
+  expect(await fileEntry("f229")).toMatchObject({ titleId: "t" });
+  expect(await fileEntry("f0")).toMatchObject({ titleId: "t" });
+});
+
+test("a title without files goes away, unless a profile has marked it", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a"));
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_t"), { wishlistAt: 1, updatedAt: 1 });
+  await save.removeIfUnused(store, "t");
+  expect(await read("titles", "t")).toBeDefined();
+  await setDoc(ref("profiles", "p", "items", "title_other"), { updatedAt: 1 });
+  await env.withSecurityRulesDisabled((admin) =>
+    admin
+      .firestore()
+      .doc(libraryPath(uid, "profiles", "p", "items", "title_t"))
+      .delete(),
+  );
+  await save.removeIfUnused(store, "t");
+  expect(await read("titles", "t")).toBeUndefined();
+  expect(await titleEntry("t")).toBeUndefined();
+  expect(await fileEntry("a")).toBeDefined();
+});
+
+test("a still image is saved with its flag", async () => {
+  await addFile("a");
+  const jpegBase64 = Buffer.from("picture").toString("base64");
+  await save.saveStills(store, [{ fileId: "a", width: 4, height: 3, jpegBase64 }]);
+  const saved = await read("thumbnails", "a");
+  expect(saved).toMatchObject({ mime: "image/jpeg", width: 4, height: 3 });
+  expect(Buffer.from(saved!.image.toUint8Array()).toString()).toBe("picture");
+  expect(await fileEntry("a")).toMatchObject({ hasThumbnail: true });
+});
+
+test("only old TMDB content is refreshed, and removed when TMDB no longer has it", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a"));
+  expect(await save.titlesToRefresh(store, 10, 4)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 6)).toMatchObject([{ id: "t", tmdb: { id: 603 } }]);
+  const details: TmdbDetails = {
+    ref: { type: "movie", id: 603 },
+    name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
+    overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [],
+  }; // prettier-ignore
+  await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
+  expect(await save.titlesToRefresh(store, 10, 7)).toEqual([]);
+  expect(unpackTitle(await titleEntry("t"))).toMatchObject({ posterPath: "/new.jpg", year: 1999 });
+  await save.saveRefreshed(store, [{ id: "t", details: null, episodes: null }], 8);
+  expect(await read("titles", "t")).toMatchObject({
+    name: "The Matrix",
+    tmdb: null,
+    overview: null,
+  });
+});

@@ -318,10 +318,16 @@ export const usageSchema = z.object({
   reads: count,
   writes: count,
   deletes: count,
+  /** Database records received. */
   downloadedBytes: count,
+  /** Files of the website itself that were received. */
+  siteBytes: count.default(0),
   updatedAt: timestamp,
 });
 export type Usage = z.infer<typeof usageSchema>;
+
+/** Claude Code's names for the newest model of each kind. */
+export const CLAUDE_MODELS = ["haiku", "sonnet", "opus"] as const;
 
 /**
  * Kept on each PC and never uploaded: folder locations and the media player
@@ -338,6 +344,13 @@ export const localSettingsSchema = z.looseObject({
       arguments: z.array(z.string()).default([]),
     })
     .default({ preset: "mpc", path: "", arguments: [] }),
+  identification: z
+    .looseObject({
+      /** Set by the first start by hand, because it uses the person's Claude plan. */
+      on: z.boolean().default(false),
+      model: z.enum(CLAUDE_MODELS).default("sonnet"),
+    })
+    .default({ on: false, model: "sonnet" }),
 });
 export type LocalSettings = z.infer<typeof localSettingsSchema>;
 

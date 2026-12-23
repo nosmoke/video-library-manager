@@ -107,7 +107,7 @@ test("an account that is let in still reaches only its own library", async () =>
 
 test("usage counts are shared, but hold nothing else and belong to their writer", async () => {
   const path = "usage/2026-12-23_d";
-  const usage = { day: "2026-12-23", uid: OWNER_ID, deviceId: "d", reads: 1 };
+  const usage = { day: "2026-12-23", uid: OWNER_ID, deviceId: "d", reads: 1, siteBytes: 1 };
   await assertSucceeds(setDoc(doc(owner(), path), usage));
   await assertSucceeds(getDocs(collection(owner(), "usage")));
   await assertFails(setDoc(doc(owner(), path), { ...usage, title: "x" }));

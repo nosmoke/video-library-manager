@@ -1,0 +1,81 @@
+/** The one runner of this app, connected to Claude Code, TMDB and the database. */
+import { createTmdb, libraryPath, rootSchema, toLocalPath } from "@vlm/core";
+import { useEffect, useSyncExternalStore } from "react";
+import { services } from "../firebase.ts";
+import type { LibraryIndex } from "../library-index.ts";
+import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
+import { collection, getDocs } from "../metered.ts";
+import { can, native } from "../platform.ts";
+import { usageMeter } from "../usage-meter.ts";
+import { askClaude } from "./ask-claude.ts";
+import { IdentifyError } from "./problem.ts";
+import { Runner, type Backend } from "./runner.ts";
+import { saveIdentified, saveRefreshed, saveStills, titlesToRefresh, type Store } from "./save.ts";
+import { readSharedSettings } from "./shared-settings.ts";
+
+export const identifier = new Runner();
+
+const NO_STILL_KEY = "vlm.noStill";
+
+function noStillList(): Backend["noStill"] {
+  let ids: Set<string>;
+  try {
+    ids = new Set(JSON.parse(localStorage.getItem(NO_STILL_KEY) ?? "[]") as string[]);
+  } catch {
+    ids = new Set();
+  }
+  return {
+    has: (id) => ids.has(id),
+    add: (id) => {
+      ids.add(id);
+      localStorage.setItem(NO_STILL_KEY, JSON.stringify([...ids]));
+    },
+  };
+}
+
+function backendFor(store: Store): Backend {
+  return {
+    async settings() {
+      const { tmdbKey, ratingCountry } = await readSharedSettings(store);
+      if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
+      return { tmdb: createTmdb(tmdbKey), country: ratingCountry };
+    },
+    async rootNames() {
+      const roots = await getDocs(collection(store.db, libraryPath(store.uid, "roots")));
+      return new Map(
+        roots.docs.flatMap((record): [string, string][] => {
+          const root = rootSchema.safeParse(record.data()).data;
+          return root ? [[record.id, root.name]] : [];
+        }),
+      );
+    },
+    ask: askClaude,
+    save: (found) => saveIdentified(store, found),
+    async still(file) {
+      const location = getLocalSettings().rootLocations[file.rootId];
+      if (!location) throw new Error("This folder is not on this PC");
+      const still = await native.stillImage(toLocalPath(location, file.path));
+      return still && { width: still.width, height: still.height, jpegBase64: still.image };
+    },
+    saveStills: (stills) => saveStills(store, stills),
+    noStill: noStillList(),
+    toRefresh: () => titlesToRefresh(store, 50),
+    saveRefreshed: (fresh) => saveRefreshed(store, fresh),
+    room: () => usageMeter.room(),
+  };
+}
+
+/** Keeps the runner supplied with the library. Used once, by App. */
+export function useIdentifier(library: LibraryIndex, uid: string | null): void {
+  const { on } = useLocalSettings().identification;
+  useEffect(() => {
+    if (!can("identify") || !services || !uid) return;
+    identifier.connect(backendFor({ db: services.db, uid }));
+    return () => identifier.connect(null);
+  }, [uid]);
+  useEffect(() => {
+    if (can("identify") && uid) identifier.update(library, on);
+  }, [library, on, uid]);
+}
+
+export const useRunnerState = () => useSyncExternalStore(identifier.subscribe, identifier.getState);

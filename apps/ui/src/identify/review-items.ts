@@ -1,0 +1,25 @@
+import type { FileEntry } from "@vlm/core";
+import type { LibraryIndex } from "../library-index.ts";
+
+export interface ReviewItem {
+  key: string;
+  titleId: string;
+  files: [string, FileEntry][];
+}
+
+/** The episodes of one series are decided together; everything else one by one. */
+export function reviewItems(library: LibraryIndex): ReviewItem[] {
+  const items = new Map<string, ReviewItem>();
+  for (const entry of library.files) {
+    const [id, file] = entry;
+    if (!file.needsReview || file.missing || file.titleId === null) continue;
+    const isNumbered = file.type === "episode" && file.episode !== null;
+    const key = isNumbered ? `series ${file.titleId}` : id;
+    const item = items.get(key);
+    if (item) item.files.push(entry);
+    else items.set(key, { key, titleId: file.titleId, files: [entry] });
+  }
+  for (const item of items.values()) item.files.sort(([, a], [, b]) => compare(a.path, b.path));
+  return [...items.values()].toSorted((a, b) => compare(a.files[0]![1].path, b.files[0]![1].path));
+}
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

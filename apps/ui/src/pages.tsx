@@ -92,6 +92,12 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
       </dl>
       <h2>Credits</h2>
       <p>Made by Guy Harel-Eilam and Claude.</p>
+      <p className="tmdb">
+        <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+          <img src="/tmdb.svg" alt="The Movie Database (TMDB)" width="56" height="56" />
+        </a>
+        This product uses the TMDB API but is not endorsed or certified by TMDB.
+      </p>
       <h2>Release notes</h2>
       {components.map((component) => (
         <section key={component}>

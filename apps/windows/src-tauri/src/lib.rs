@@ -1,5 +1,6 @@
 mod claude;
 mod google;
+mod picker;
 mod still;
 
 use tauri_plugin_opener::OpenerExt;
@@ -28,6 +29,7 @@ fn computer_name() -> String {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(google::Attempts::default())
         .invoke_handler(tauri::generate_handler![
@@ -37,6 +39,8 @@ pub fn run() {
             claude::has_claude_api_key,
             claude::set_claude_api_key,
             still::still_image,
+            picker::pick_folder,
+            picker::pick_program,
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");

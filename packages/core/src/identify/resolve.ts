@@ -188,6 +188,23 @@ export function withoutTmdb(title: Title, now: number): Title {
   };
 }
 
+/** A title known only by its name: the one in the library, or else a new one. */
+export async function namedTitle(
+  fields: Pick<Title, "kind" | "name" | "year" | "performer" | "source"> & Partial<Title>,
+  role: FileRole,
+  fileId: string,
+  catalog: Catalog,
+  now: number,
+): Promise<{ titleId: string; newTitle: Title | null }> {
+  const alone = standsAlone(fields.kind, role);
+  const known = alone ? undefined : catalog.withName(fields, fields.name);
+  if (known) return { titleId: known, newTitle: null };
+  return {
+    titleId: alone ? await ownTitleId(fileId) : await namedTitleId(fields, fields.name),
+    newTitle: titleSchema.parse({ ...fields, createdAt: now, updatedAt: now }),
+  };
+}
+
 export async function resolveItem(
   item: Item,
   answer: Answer,
@@ -225,20 +242,16 @@ export async function resolveItem(
   }
   if (!titleId) {
     const alone = standsAlone(kind, answer.role);
-    const named = { kind, year: answer.year ?? null, performer };
-    titleId = alone ? await ownTitleId(first.id) : catalog.withName(named, answer.title);
-    if (!titleId || alone) {
-      titleId ??= await namedTitleId(named, answer.title);
-      newTitle = titleSchema.parse({
-        ...named,
-        name: (alone && answer.label) || answer.title,
-        originalName: answer.originalTitle ?? null,
-        language: answer.language ?? null,
-        source: answer.confidence === 0 ? "file-name" : "claude",
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
+    const fields = {
+      kind,
+      name: (alone && answer.label) || answer.title,
+      year: answer.year ?? null,
+      performer,
+      originalName: answer.originalTitle ?? null,
+      language: answer.language ?? null,
+      source: answer.confidence === 0 ? "file-name" : "claude",
+    } as const;
+    ({ titleId, newTitle } = await namedTitle(fields, answer.role, first.id, catalog, now));
   }
   if (newTitle)
     catalog.add(titleId, { ...newTitle, tmdb: newTitle.tmdb && tmdbKeyOf(newTitle.tmdb) });
