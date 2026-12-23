@@ -47,9 +47,18 @@ export async function fingerprint(contents: Uint8Array): Promise<string> {
   return Array.from(await sha256(input), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** What has a page and a poster of its own. */
+export type ItemTarget = Exclude<Target, { type: "folder" }>;
+
 /** Document ID under profiles/{profileId}/items. */
-export function targetKey(target: Exclude<Target, { type: "folder" }>): string {
+export function targetKey(target: ItemTarget): string {
   return `${target.type}_${target.id}`;
+}
+
+/** The reverse of targetKey, or null for anything else. */
+export function parseTargetKey(key: string): ItemTarget | null {
+  const match = /^(title|file)_(.+)$/s.exec(key);
+  return match ? { type: match[1] as ItemTarget["type"], id: match[2]! } : null;
 }
 
 export type Watchable =

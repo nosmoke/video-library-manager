@@ -30,6 +30,21 @@ async function list(collection: string): Promise<StoredRecord[]> {
   return body.documents ?? [];
 }
 
+async function writeIndex(uid: string, shard: string, files: Record<string, string>) {
+  const packed = Object.entries(files).map(([id, stringValue]) => [id, { stringValue }]);
+  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/libraries/${uid}/index/${shard}`, {
+    method: "PATCH",
+    headers: asAdmin,
+    body: JSON.stringify({
+      fields: {
+        files: { mapValue: { fields: Object.fromEntries(packed) } },
+        updatedAt: { timestampValue: new Date().toISOString() },
+      },
+    }),
+  });
+  expect(response.ok).toBe(true);
+}
+
 async function signIn(page: Page, email: string) {
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
@@ -61,8 +76,29 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+});
+
+test("the library index is loaded and followed, also by keyboard", async ({ page }) => {
+  await signIn(page, OWNER);
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const video = (id: string) => ({ [id]: JSON.stringify(["root", `${id}.mkv`, 1]) });
+
+  await writeIndex(uid, "00", { ...video("a"), ...video("b"), damaged: "{" });
+  await expect(page.getByText("2 videos")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("2 videos")).toBeVisible();
+  await writeIndex(uid, "01", video("c"));
+  await expect(page.getByText("3 videos")).toBeVisible();
+  await writeIndex(uid, "00", video("a"));
+  await expect(page.getByText("2 videos")).toBeVisible();
+
+  await page.keyboard.press("g");
+  await page.keyboard.press("a");
+  await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
 });
 
 test("another account is refused and can be changed", async ({ page }) => {
@@ -96,7 +132,11 @@ test("About shows versions, credits and release notes", async ({ page }) => {
 
 test("the website shows no Windows-only features", async ({ page }) => {
   await signIn(page, OWNER);
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Home", "About"]);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
+    "Home",
+    "Settings",
+    "About",
+  ]);
   await page.goto("/#/this-pc");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByText("This PC")).toHaveCount(0);

@@ -90,6 +90,7 @@ button.primary:hover {
   flex-direction: column;
   gap: 4px;
   padding: 1rem 0.75rem;
+  overflow-y: auto;
   background: var(--panel);
   border-inline-end: 1px solid var(--line);
 }
@@ -100,24 +101,33 @@ button.primary:hover {
   padding: 0 0.5rem 1rem;
   font-weight: 600;
 }
-.shell > nav a {
+.shell > nav .new-group {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.shell > nav :is(a, button),
+.menu-sheet a {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-height: 44px;
   padding: 0 0.75rem;
   color: var(--quiet);
+  background: none;
+  border: 0;
   text-decoration: none;
   border-radius: 8px;
 }
-.shell > nav a:hover {
+.shell > nav :is(a, button):hover {
   color: var(--text);
 }
-.shell > nav a[aria-current] {
+:is(.shell > nav, .menu-sheet) :is([aria-current], .current) {
   color: var(--text);
   background: var(--line);
 }
-nav svg {
+.icon {
+  flex: none;
   width: 22px;
   height: 22px;
   fill: none;
@@ -130,6 +140,9 @@ nav svg {
   grid-area: main;
   overflow: auto;
   padding: 2rem;
+}
+.shell > main:focus {
+  outline: none;
 }
 footer {
   grid-area: footer;
@@ -181,6 +194,30 @@ dd {
   margin-inline-start: 1.25rem;
 }
 
+/* A panel that opens over the page: from the bottom on a phone. */
+dialog {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.sheet {
+  width: 100%;
+  max-width: none;
+  max-height: 80dvh;
+  margin: auto 0 0;
+  padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+}
+.menu-sheet[open] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
 /* Everything before the library is open. */
 .gate {
   display: grid;
@@ -212,10 +249,7 @@ dd {
     border-inline-end: 0;
     border-top: 1px solid var(--line);
   }
-  .brand {
-    display: none;
-  }
-  .shell > nav a {
+  .shell > nav :is(a, button) {
     flex: 1;
     flex-direction: column;
     justify-content: center;
