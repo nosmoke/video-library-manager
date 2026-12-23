@@ -88,13 +88,15 @@ fn frame(path: &std::path::Path) -> Option<RgbImage> {
         },
     };
     let side = LONGEST_SIDE as i32;
+    // The shell takes backslashes only. Going through the parts of the path writes them.
+    let path: PathBuf = path.components().collect();
     // SAFETY: COM is started and ended on this thread, which belongs to this
     // call, and the bitmap is freed exactly once.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
         let frame = (|| {
             let item: IShellItemImageFactory =
-                SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+                SHCreateItemFromParsingName(&HSTRING::from(path.as_path()), None).ok()?;
             let bitmap = item
                 .GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY)
                 .ok()?;
