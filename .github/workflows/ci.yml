@@ -137,7 +137,7 @@ jobs:
           Set-ItemProperty $policy "video-library-manager.exe" "--remote-debugging-port=9222 --disable-features=LocalNetworkAccessChecks"
           $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
           $env:VLM_WINDOWS_TEST_APP = "$PWD\apps\windows\src-tauri\target\release\video-library-manager.exe"
-          npx firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth "npx playwright test --project=windows"
+          npx firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth "npx playwright test --project=windows --repeat-each=5"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: failure()
