@@ -1166,11 +1166,11 @@ details {
   color: var(--quiet);
 }
 button.danger {
-  color: #ff9c92;
+  color: var(--danger-text);
 }
 button[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--link);
+  border-color: var(--link);
 }
 .field {
   display: grid;
@@ -1195,7 +1195,7 @@ textarea {
   width: 32px;
   height: 32px;
   font-weight: 600;
-  color: #10131a;
+  color: var(--on-accent);
   border-radius: 50%;
 }
 .profile-button {
@@ -1246,7 +1246,7 @@ textarea {
   text-align: start;
 }
 .profile-choice[aria-current] {
-  border-color: var(--accent);
+  border-color: var(--link);
 }
 .profiles form > label {
   display: grid;
@@ -1284,7 +1284,7 @@ textarea {
     0 0 0 5px var(--text);
 }
 .color input:focus-visible + span {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 6px;
 }
 .rows li {
@@ -1369,10 +1369,10 @@ textarea {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  box-shadow: 0 8px 24px var(--veil);
 }
 .toast.problem {
-  border-color: #ff9c92;
+  border-color: var(--danger);
 }
 .toast p {
   min-width: 0;

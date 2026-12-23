@@ -24,6 +24,7 @@ test("the native part answers, and Windows-only pages are there", async () => {
 });
 
 test("the title bar follows the theme", async () => {
+  const page = appPage();
   const titleBar = () => call("plugin:window|theme", { label: "main" });
   await page.keyboard.press("t");
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
