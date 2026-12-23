@@ -4,6 +4,7 @@ import {
   episodeListSchema,
   fileTitle,
   isExtra,
+  describeShortTracks,
   quality,
   seriesView,
   targetKey,
@@ -183,6 +184,12 @@ const FilePath = ({ path }: { path: string }) => (
   </span>
 );
 
+/** The audio and subtitles of one file. What is not known is left out. */
+function Tracks({ file }: { file: CatalogFile }) {
+  const parts = describeShortTracks(file);
+  return parts.length > 0 && <span className="tracks">{parts.join(" · ")}</span>;
+}
+
 function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   const facts = [
     file.durationSeconds && formatDuration(file.durationSeconds),
@@ -194,6 +201,7 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
         {name}
       </span>
       <span className="facts">{facts.join(" · ")}</span>
+      <Tracks file={file} />
       <FilePath path={file.path} />
     </li>
   );
@@ -295,7 +303,10 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
       </span>
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
-        <FilePath key={file.id} path={file.path} />
+        <Fragment key={file.id}>
+          <Tracks file={file} />
+          <FilePath path={file.path} />
+        </Fragment>
       ))}
       {extras.length > 0 && (
         <ul>

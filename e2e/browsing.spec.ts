@@ -63,7 +63,10 @@ test("filters and sorting change the address and what is shown", async ({ page }
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   const filters = page.getByRole("dialog", { name: "Filters" });
   await filters.getByRole("checkbox", { name: /^Comedy/ }).check();
-  await filters.getByRole("checkbox", { name: /^Hebrew/ }).check();
+  await filters
+    .getByRole("group", { name: "Original language" })
+    .getByRole("checkbox", { name: /^Hebrew/ })
+    .check();
   await filters.getByRole("button", { name: /^Show/ }).click();
   await expect(filters).toBeHidden();
   const wanted = movies.filter((m) => m.genres.includes("Comedy") && m.language === "he");
@@ -81,6 +84,15 @@ test("filters and sorting change the address and what is shown", async ({ page }
   await expect(cards(page).first()).toContainText(String(oldest));
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
+});
+
+test("filters find audio languages and videos without subtitles", async ({ page }) => {
+  await open(page, "movies?audio=Hebrew&subtitles=No+subtitles");
+  const wanted = movies.filter((m) => m.audio?.includes("he 5.1") && m.subtitles?.length === 0);
+  expect(wanted.length).toBeGreaterThan(0);
+  await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
+  await cards(page).first().click();
+  await expect(page.locator(".tracks").first()).toHaveText("Audio: Hebrew 5.1 · No subtitles");
 });
 
 test("search follows typing, in either language", async ({ page }) => {

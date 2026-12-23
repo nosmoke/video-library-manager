@@ -3,6 +3,7 @@ import {
   FACETS,
   SECTIONS,
   buildCatalog,
+  describeShortTracks,
   facetOptions,
   fileTitle,
   filterItems,
@@ -129,6 +130,40 @@ test("filters: any value within one, all of them together", () => {
   expect(pick({ language: ["Hebrew"] })).toEqual(["הנמל"]);
   expect(pick({ library: ["No"] })).toEqual(["Harbor Wanted"]);
   expect(pick({ genre: [] })).toHaveLength(5);
+});
+
+test("audio and subtitle filters tell none from not read", () => {
+  const movies = buildCatalog(
+    new Map(["Both", "Mixed", "None", "Unread"].map((name) => [name, title({ name })])),
+    new Map([
+      ["a", file("Both", "a.mkv", { audio: ["en 5.1", "en 2.0"], subtitles: ["he+"] })],
+      ["b", file("Both", "b.mkv", { audio: ["he"], subtitles: [] })],
+      ["c", file("Mixed", "c.mkv", { audio: ["und"], subtitles: [] })],
+      ["d", file("Mixed", "d.mkv")],
+      ["e", file("None", "e.mkv", { audio: [], subtitles: [] })],
+      ["f", file("None", "f.mkv", { role: "trailer", audio: ["fr"], subtitles: ["fr"] })],
+      ["g", file("Unread", "g.mkv")],
+    ]),
+  ).items;
+  const pick = (id: string, value: string) =>
+    names(filterItems(movies, FACETS, new Map([[id, new Set([value])]])));
+  expect(pick("audio", "English")).toEqual(["Both"]);
+  expect(pick("audio", "Hebrew")).toEqual(["Both"]);
+  expect(pick("audio", "Unknown language")).toEqual(["Mixed"]);
+  expect(pick("audio", "No audio")).toEqual(["None"]);
+  expect(pick("subtitles", "Hebrew")).toEqual(["Both"]);
+  expect(pick("subtitles", "No subtitles")).toEqual(["None"]);
+  expect(pick("subtitles", "French")).toEqual([]);
+});
+
+test("tracks are described in words", () => {
+  expect(
+    describeShortTracks({ audio: ["en 5.1", "he 2.0", "und", "en 5.1"], subtitles: ["he", "fr+"] }),
+  ).toEqual([
+    "Audio: English 5.1, Hebrew stereo, Unknown language",
+    "Subtitles: Hebrew, French (separate file)",
+  ]);
+  expect(describeShortTracks({ audio: null, subtitles: [] })).toEqual(["No subtitles"]);
 });
 
 test("a filter counts what each value would show", () => {

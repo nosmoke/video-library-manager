@@ -35,6 +35,12 @@ export interface Item {
   durationSeconds: number | null;
   /** Of the best copy. */
   height: number | null;
+  /**
+   * The tracks of all copies and episodes, as in the index. Empty when every
+   * one is known to have none, and null when some have not been read.
+   */
+  audio: string[] | null;
+  subtitles: string[] | null;
   episodes: number;
   seasons: number;
   trailers: number;
@@ -64,6 +70,11 @@ export function fileTitle(path: string): string {
 const largest = (values: (number | null)[]): number | null =>
   values.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
 
+function allTracks(files: (string[] | null)[]): string[] | null {
+  const tracks = [...new Set(files.flatMap((each) => each ?? []))];
+  return tracks.length === 0 && (files.length === 0 || files.includes(null)) ? null : tracks;
+}
+
 function fileItem(file: CatalogFile): Item {
   const target: ItemTarget = { type: "file", id: file.id };
   return {
@@ -83,6 +94,8 @@ function fileItem(file: CatalogFile): Item {
     addedAt: file.addedAt,
     durationSeconds: file.durationSeconds,
     height: file.height,
+    audio: file.audio,
+    subtitles: file.subtitles,
     episodes: 0,
     seasons: 0,
     trailers: 0,
@@ -112,6 +125,8 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
     durationSeconds: isSeries ? null : largest(main.map((file) => file.durationSeconds)),
     height: largest(main.map((file) => file.height)),
+    audio: allTracks(main.map((file) => file.audio)),
+    subtitles: allTracks(main.map((file) => file.subtitles)),
     episodes: new Set(
       placed.flatMap(({ season, episode, episodeEnd }) =>
         episode === null

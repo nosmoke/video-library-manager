@@ -1,4 +1,4 @@
-import { languageName, type FileEntry } from "@vlm/core";
+import { describeShortTracks, type FileEntry } from "@vlm/core";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
@@ -114,16 +114,8 @@ export function FilesPage({ route }: { route: Route }) {
   );
 }
 
-function TrackList({ file: { audio, subtitles } }: { file: FileEntry }) {
-  const spoken = audio?.map((track) => {
-    const [language = "", channels] = track.split(" ");
-    return [languageName(language), channels].filter(Boolean).join(" ");
-  });
-  const written = subtitles?.map((language) => languageName(language.replace("+", "")));
-  const parts = [
-    spoken && (spoken.length > 0 ? `Audio: ${spoken.join(", ")}` : "No audio"),
-    written && (written.length > 0 ? `Subtitles: ${written.join(", ")}` : "No subtitles"),
-  ].filter(Boolean);
+function TrackList({ file }: { file: FileEntry }) {
+  const parts = describeShortTracks(file);
   return parts.length > 0 && <span className="folder">{parts.join(" · ")}</span>;
 }
 

@@ -473,10 +473,11 @@ select {
   flex: 1;
   min-width: 12rem;
 }
-.file-list :is(.path, li > p, li > ul) {
+.file-list :is(.path, .tracks, li > p, li > ul) {
   flex-basis: 100%;
 }
-.path {
+.path,
+.tracks {
   font-size: 0.82rem;
   color: var(--quiet);
 }

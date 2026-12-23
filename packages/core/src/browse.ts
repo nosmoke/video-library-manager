@@ -1,6 +1,7 @@
 /** Sections, filters and sorting for the poster grid. */
 import type { Item } from "./catalog.ts";
 import type { TitleKind } from "./format.ts";
+import { languageName, trackLanguages } from "./tracks.ts";
 
 export const SECTIONS = {
   movies: (item: Item) => item.kind === "movie",
@@ -46,15 +47,6 @@ function ageGroup(age: number | null): string {
   return age <= 17 ? "16 to 17" : "18 and over";
 }
 
-const languageNames = new Intl.DisplayNames("en", { type: "language" });
-function languageName(tag: string): string {
-  try {
-    return languageNames.of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
-}
-
 /** One filter. An item passes when any of its values is chosen. */
 export interface Facet {
   id: string;
@@ -66,6 +58,10 @@ export interface Facet {
 
 const one = (value: string | null): string[] => (value === null ? [] : [value]);
 
+/** What has not been read has no value, so that it never counts as having none. */
+const languagesOr = (none: string, tracks: string[] | null): string[] =>
+  tracks === null ? [] : tracks.length === 0 ? [none] : trackLanguages(tracks);
+
 export const FACETS: Facet[] = [
   {
     id: "type",
@@ -75,7 +71,7 @@ export const FACETS: Facet[] = [
   { id: "genre", label: "Genre", values: (item) => item.genres },
   {
     id: "language",
-    label: "Language",
+    label: "Original language",
     values: (item) => one(item.language && languageName(item.language)),
   },
   {
@@ -89,6 +85,16 @@ export const FACETS: Facet[] = [
     label: "Quality",
     values: (item) => one(quality(item.height)),
     order: ["4K", "1440p", "1080p", "720p", "SD"],
+  },
+  {
+    id: "audio",
+    label: "Audio language",
+    values: (item) => languagesOr("No audio", item.audio),
+  },
+  {
+    id: "subtitles",
+    label: "Subtitles",
+    values: (item) => languagesOr("No subtitles", item.subtitles),
   },
   {
     id: "age",
