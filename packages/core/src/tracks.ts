@@ -65,10 +65,16 @@ function canonical(tag: string): string | null {
   }
 }
 
-/** "he" → "Hebrew". */
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+
+/** "he" → "Hebrew". What is not a tag stays as it is. */
 export function languageName(tag: string): string {
   if (tag === UNKNOWN_LANGUAGE) return "Unknown language";
-  return new Intl.DisplayNames("en", { type: "language" }).of(tag) ?? tag;
+  try {
+    return languageNames.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
 }
 
 const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u);
@@ -218,4 +224,40 @@ export function shortSubtitles(tracks: SubtitleTrack[]): string[] {
   const inside = new Set(full.filter(({ file }) => file === null).map(({ language }) => language));
   const files = new Set(full.filter(({ file }) => file !== null).map(({ language }) => language));
   return [...inside, ...[...files].filter((language) => !inside.has(language)).map((l) => `${l}+`)];
+}
+
+const unique = (values: string[]) => [...new Set(values)];
+
+/** The languages of tracks in their short form, such as "en 5.1" or "he+", each one once. */
+export const trackLanguages = (tracks: string[]): string[] =>
+  unique(tracks.map((track) => languageName(track.split(/[ +]/, 1)[0]!)));
+
+const CHANNEL_NAMES: Record<string, string> = { "1.0": "mono", "2.0": "stereo" };
+
+/**
+ * The short form in words: "Audio: English 5.1" and "Subtitles: Hebrew,
+ * French (separate file)". What is not known is left out.
+ */
+export function describeShortTracks({
+  audio,
+  subtitles,
+}: {
+  audio: string[] | null;
+  subtitles: string[] | null;
+}): string[] {
+  const spoken = audio?.map((track) => {
+    const [tag, channels] = track.split(" ");
+    return [languageName(tag!), channels && (CHANNEL_NAMES[channels] ?? channels)]
+      .filter(Boolean)
+      .join(" ");
+  });
+  const written = subtitles?.map((track) =>
+    track.endsWith("+")
+      ? `${languageName(track.slice(0, -1))} (separate file)`
+      : languageName(track),
+  );
+  return [
+    spoken && (spoken.length > 0 ? `Audio: ${unique(spoken).join(", ")}` : "No audio"),
+    written && (written.length > 0 ? `Subtitles: ${written.join(", ")}` : "No subtitles"),
+  ].filter((part) => part !== undefined);
 }

@@ -7,7 +7,7 @@ import {
   unpackFile,
   unpackTitle,
   type Answer,
-  type Item,
+  type QuestionItem,
   type Tmdb,
 } from "@vlm/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -39,6 +39,7 @@ const title = (name: string, fields: object = {}) =>
   ); // prettier-ignore
 const library = (files: Record<string, object>, titles: Record<string, object> = {}) =>
   ({
+    uid: "owner",
     ready: true,
     problem: null,
     files: new Map(Object.entries(files)),
@@ -62,7 +63,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         tmdb: { search: () => Promise.resolve([]) } as unknown as Tmdb,
       }),
     rootNames: () => Promise.resolve(new Map([["r", "Movies"]])),
-    ask: (items: Item[]) => {
+    ask: (items: QuestionItem[]) => {
       asked.push(items.map((item) => item.files[0]!.path));
       return Promise.resolve(items.map((item) => movie(item.files[0]!.path)));
     },
@@ -134,7 +135,7 @@ test("tracks that are not known yet are saved together with the identification",
 
 test("a missing answer is asked for once more, and then the file name is used", async () => {
   const names: string[] = [];
-  const ask = vi.fn((items: Item[]) =>
+  const ask = vi.fn((items: QuestionItem[]) =>
     Promise.resolve(
       items.map((item) => (item.files[0]!.path === "Bad.mkv" ? null : movie("Good"))),
     ),

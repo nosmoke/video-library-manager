@@ -10,7 +10,7 @@ import {
   type VideoType,
 } from "../format.ts";
 import { hashedId } from "../ids.ts";
-import { seriesGroup, type Answer, type Item, type UnidentifiedFile } from "./claude.ts";
+import { seriesGroup, type Answer, type QuestionItem, type UnidentifiedFile } from "./claude.ts";
 import { findInTmdb, mustMatch, type Found } from "./check.ts";
 import { nameFromPath, normalizeName, parseEpisode } from "./names.ts";
 import { tmdbKeyOf, type Tmdb, type TmdbDetails, type TmdbRef, type TmdbType } from "./tmdb.ts";
@@ -55,7 +55,7 @@ const nameKey = (title: Named, name: string) =>
   ].join("|");
 
 /** Finds titles that are already in the library, so that everything about one shares a page. */
-export class Catalog {
+export class TitleFinder {
   readonly #byTmdb = new Map<string, string>();
   readonly #byName = new Map<string, string>();
 
@@ -153,7 +153,7 @@ export async function namedTitle(
   fields: Pick<Title, "kind" | "name" | "year" | "performer" | "source"> & Partial<Title>,
   role: FileRole,
   fileId: string,
-  catalog: Catalog,
+  catalog: TitleFinder,
   now: number,
 ): Promise<{ titleId: string; newTitle: Title | null }> {
   const alone = standsAlone(fields.kind, role);
@@ -167,9 +167,9 @@ export async function namedTitle(
 
 /** Looks up one answer and places its files. */
 export async function resolveItem(
-  item: Item,
+  item: QuestionItem,
   answer: Answer,
-  catalog: Catalog,
+  catalog: TitleFinder,
   tmdb: Pick<Tmdb, "search" | "details">,
   country: string,
   now: number,
@@ -179,10 +179,10 @@ export async function resolveItem(
 
 /** Links the files of an item to their title, new or already in the library. */
 export async function placeItem(
-  item: Item,
+  item: QuestionItem,
   answer: Answer,
   found: Found,
-  catalog: Catalog,
+  catalog: TitleFinder,
   now: number,
 ): Promise<Resolution> {
   const first = item.files[0]!;

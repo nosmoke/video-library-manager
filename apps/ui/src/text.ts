@@ -43,3 +43,8 @@ export function formatUntil(at: Date, now = new Date()): string {
   if (minutes < 48 * 60) return `in ${plural(Math.round(minutes / 60), "hour")}`;
   return `in ${plural(Math.round(minutes / 1440), "day")}`;
 }
+
+const days = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+
+/** A calendar day such as "2024-03-01", the same in every time zone. */
+export const formatDay = (day: string): string => days.format(new Date(`${day}T00:00:00Z`));

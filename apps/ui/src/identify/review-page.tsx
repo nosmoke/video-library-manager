@@ -96,7 +96,7 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
           loading="lazy"
         />
       ) : (
-        <span className="no-poster" aria-hidden="true" />
+        <span className="no-image" aria-hidden="true" />
       )}
       <div className="guess">
         <h2>

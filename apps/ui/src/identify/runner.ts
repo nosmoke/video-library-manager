@@ -4,7 +4,7 @@
  * the list of work, so stopping at any point loses at most one round.
  */
 import {
-  Catalog,
+  TitleFinder,
   ITEMS_PER_QUESTION,
   SeriesFolders,
   answerFromName,
@@ -17,7 +17,7 @@ import {
   type Answer,
   type FileEntry,
   type Found,
-  type Item,
+  type QuestionItem,
   type Retry,
   type Tmdb,
   type TmdbDetails,
@@ -34,7 +34,7 @@ export interface Backend {
   /** The TMDB key and the country for age ratings. */
   settings(): Promise<{ tmdb: Tmdb; country: string }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
-  ask(items: Item[]): Promise<(Answer | null)[]>;
+  ask(items: QuestionItem[]): Promise<(Answer | null)[]>;
   /** For answers that TMDB did not confirm. */
   askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
@@ -234,7 +234,7 @@ export class Runner {
       path,
       durationSeconds,
     }));
-    const catalog = new Catalog();
+    const catalog = new TitleFinder();
     for (const [id, title] of library.titles) catalog.add(id, title);
     const folders = new SeriesFolders();
     for (const file of library.files.values()) folders.add(file);
@@ -369,7 +369,7 @@ export class Runner {
 }
 
 interface Looked {
-  item: Item;
+  item: QuestionItem;
   answer: Answer;
   found: Found;
 }
@@ -397,7 +397,7 @@ async function lookAgain(
 }
 
 /** Asks again about items without a usable answer, and then falls back to the file name. */
-async function askTwice(backend: Backend, items: Item[]): Promise<Answer[]> {
+async function askTwice(backend: Backend, items: QuestionItem[]): Promise<Answer[]> {
   const answers = await backend.ask(items);
   const open = items.filter((_, n) => !answers[n]);
   const second = open.length > 0 ? await backend.ask(open) : [];

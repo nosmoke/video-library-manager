@@ -3,7 +3,7 @@
  * does this, because TMDB's content must never be sent to Claude.
  */
 import type { ReviewReason, TitleKind } from "../format.ts";
-import type { Answer, Item } from "./claude.ts";
+import type { Answer, QuestionItem } from "./claude.ts";
 import { normalizeName, parseEpisode } from "./names.ts";
 import {
   chooseMatch,
@@ -42,7 +42,7 @@ const PART = /(?:^|[^a-z])(?:cd|dis[ck]|dvd|part|pt)[ ._-]?\d(?!\d)/i;
 type Fit = "good" | "unknown" | "bad";
 
 /** Other cuts and television speed change the length, but not by this much. */
-function lengthFit(item: Item, answer: Answer, details: TmdbDetails): Fit {
+function lengthFit(item: QuestionItem, answer: Answer, details: TmdbDetails): Fit {
   const [file] = item.files;
   const seconds = file?.durationSeconds;
   if (answer.role !== "main" || details.ref.type !== "movie" || !seconds || !details.runtimeMinutes)
@@ -54,7 +54,7 @@ function lengthFit(item: Item, answer: Answer, details: TmdbDetails): Fit {
 }
 
 /** Most of the files must exist; a few may be new or numbered in another way. */
-function episodesFit(item: Item, answer: Answer, details: TmdbDetails): Fit {
+function episodesFit(item: QuestionItem, answer: Answer, details: TmdbDetails): Fit {
   if (answer.role !== "main" || details.ref.type !== "tv" || details.episodeCounts.size === 0)
     return "unknown";
   const numbered = item.files.flatMap((file) => {
@@ -73,7 +73,7 @@ function episodesFit(item: Item, answer: Answer, details: TmdbDetails): Fit {
 /** Looks up an answer in TMDB. The year is only a hint, because Claude can be wrong about it. */
 export async function findInTmdb(
   tmdb: Pick<Tmdb, "search" | "details">,
-  item: Item,
+  item: QuestionItem,
   answer: Answer,
   country: string,
 ): Promise<Found> {
