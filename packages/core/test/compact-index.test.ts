@@ -57,6 +57,7 @@ const tracks = {
 
 test("a title survives packing", () => {
   expect(unpackTitle(packTitle(title))).toEqual({
+    album: null,
     kind: "series",
     name: "שטיסל",
     originalName: null, // same as the shown name

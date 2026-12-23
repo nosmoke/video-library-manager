@@ -11,7 +11,7 @@ import { colorWithoutPoster, filmSeriesPoster } from "./poster.tsx";
 import { colorBrowser } from "./theme.ts";
 
 interface PageColors {
-  /** Null where the posters are in black and white. */
+  /** Null where even that gives no color, such as an all black poster. */
   hue: number | null;
   /** The address of the picture. */
   glow: string;
@@ -60,8 +60,16 @@ async function mix(items: readonly Pictured[], uid: string | null): Promise<Page
       context.fillRect(i * width, 0, width, HEIGHT);
     }
   });
-  const picture = context.getImageData(0, 0, WIDTH, HEIGHT);
-  const hue = mainHue(picture.data);
+  let picture = context.getImageData(0, 0, WIDTH, HEIGHT);
+  let hue = mainHue(picture.data);
+  if (hue === null) {
+    // Black and white would make a gray page, so it gets the color of its name.
+    context.globalCompositeOperation = "color";
+    [context.fillStyle] = colorWithoutPoster(items[0]!.key);
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    picture = context.getImageData(0, 0, WIDTH, HEIGHT);
+    hue = mainHue(picture.data);
+  }
   soften(picture.data);
   context.putImageData(picture, 0, 0);
   return { hue, glow: `url("${canvas.toDataURL()}")` };

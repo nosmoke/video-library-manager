@@ -1,5 +1,14 @@
 /** The one runner of this app, connected to Claude Code, TVmaze, TMDB and the database. */
-import { createTmdb, createTvmaze, libraryPath, rootSchema, toLocalPath } from "@vlm/core";
+import {
+  createTmdb,
+  createTvmaze,
+  createWikipedia,
+  LookupError,
+  libraryPath,
+  noSong,
+  rootSchema,
+  toLocalPath,
+} from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { services } from "../firebase.ts";
 import type { LibraryIndex } from "../library-index.ts";
@@ -16,6 +25,7 @@ import {
   saveFilms,
   saveIdentified,
   saveRefreshed,
+  saveSongs,
   saveStills,
   titlesToRefresh,
   type Store,
@@ -44,6 +54,8 @@ function noStillList(): Backend["noStill"] {
 }
 
 function backendFor(store: Store): Backend {
+  // Remembers performers and albums, which many songs share.
+  const wikipedia = createWikipedia();
   return {
     async settings() {
       const { tmdbKey, tmdbForClaude, ratingCountry } = await readSharedSettings(store);
@@ -74,6 +86,17 @@ function backendFor(store: Store): Backend {
     },
     saveStills: (stills) => saveStills(store, stills),
     noStill: noStillList(),
+    async song(title) {
+      try {
+        return await wikipedia.song(title);
+      } catch (error) {
+        if (error instanceof LookupError) throw error;
+        // One odd answer must not keep all other songs waiting.
+        console.warn("The answer about a song could not be read", error);
+        return noSong(Date.now());
+      }
+    },
+    saveSongs: (songs) => saveSongs(store, songs),
     async toRefresh() {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);

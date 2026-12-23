@@ -57,7 +57,7 @@ const HUES = 24;
 /** Below this much color in a whole poster, it counts as black and white. */
 const LEAST_COLOR = 0.012;
 
-/** The hue that a poster has the most of. Null for one in black and white. */
+/** The hue that a poster has the most of, as `soften` shows it. Null for black and white. */
 export function mainHue(pixels: Uint8ClampedArray): number | null {
   const x = Array.from({ length: HUES }, () => 0);
   const y = Array.from({ length: HUES }, () => 0);
@@ -80,7 +80,7 @@ export function mainHue(pixels: Uint8ClampedArray): number | null {
   for (let slot = 1; slot < HUES; slot++)
     if (around(amounts, slot) > around(amounts, best)) best = slot;
   const angle = Math.atan2(around(y, best), around(x, best));
-  return Math.round((angle * 180) / Math.PI + 360) % 360;
+  return Math.round(withoutMud(((angle * 180) / Math.PI + 360) % 360)) % 360;
 }
 
 /** The size of the picture. It is stretched over the page, so it needs no detail. */

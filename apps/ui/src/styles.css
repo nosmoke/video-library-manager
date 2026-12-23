@@ -619,7 +619,7 @@ select {
 .title-page > header > div > :is(p, .chips) {
   margin: 0;
 }
-.overview {
+.title-page > header > div > p[dir="auto"]:not(.other-name) {
   font-size: 1.05rem;
 }
 .title-page > header .no-poster {
@@ -726,6 +726,8 @@ select {
 .people dd {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  min-height: 36px;
   gap: 0.4rem 0.5rem;
 }
 .people a {
@@ -738,6 +740,13 @@ select {
 }
 .people a:hover {
   text-decoration: underline;
+}
+.about-song {
+  max-width: 70ch;
+}
+.about-song small {
+  font-weight: 400;
+  color: var(--quiet);
 }
 .seasons {
   align-items: center;

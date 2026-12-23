@@ -24,6 +24,8 @@ export interface Item {
   /** Null for a file that has not been identified yet. */
   kind: TitleKind | null;
   performer: string | null;
+  /** The album of a song. */
+  album: string | null;
   year: number | null;
   language: string | null;
   genres: string[];
@@ -106,6 +108,7 @@ function fileItem(file: CatalogFile): Item {
     otherNames: [],
     kind: null,
     performer: null,
+    album: null,
     year: null,
     language: null,
     genres: [],
@@ -142,6 +145,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
     kind: title.kind,
     performer: title.performer,
+    album: title.album || null,
     year: title.year,
     language: title.language,
     genres: title.genres,
