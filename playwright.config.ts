@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const WINDOWS = ["windows.spec.ts", "player.spec.ts"];
+
 /**
  * `desktop` and `phone` test the website against the Firebase emulators.
- * `windows` starts the built Windows app itself; see e2e/windows.spec.ts.
+ * `windows` starts the built Windows app itself; see e2e/windows-app.ts.
  */
 export default defineConfig({
   testDir: "e2e",
@@ -12,9 +14,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", testIgnore: "windows.spec.ts", use: { ...devices["Desktop Chrome"] } },
-    { name: "phone", testIgnore: "windows.spec.ts", use: { ...devices["Pixel 7"] } },
-    { name: "windows", testMatch: "windows.spec.ts" },
+    { name: "desktop", testIgnore: WINDOWS, use: { ...devices["Desktop Chrome"] } },
+    { name: "phone", testIgnore: WINDOWS, use: { ...devices["Pixel 7"] } },
+    { name: "windows", testMatch: WINDOWS },
   ],
   ...(process.env.VLM_WINDOWS_APP
     ? {}

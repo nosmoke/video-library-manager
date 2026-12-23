@@ -108,6 +108,8 @@ jobs:
           cargo fmt --check
           cargo clippy --release --all-targets -- -D warnings
           cargo test --release
+      - name: Install the media player that the tests use
+        run: choco install mpc-hc-clsid2 --yes --no-progress
       - name: Install the app and test it
         shell: pwsh
         run: |

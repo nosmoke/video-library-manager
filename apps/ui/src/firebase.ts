@@ -10,6 +10,7 @@ import {
   type Auth,
 } from "firebase/auth";
 import {
+  CACHE_SIZE_UNLIMITED,
   connectFirestoreEmulator,
   initializeFirestore,
   persistentLocalCache,
@@ -33,7 +34,11 @@ function start(): Services | null {
       : getAuth(app);
   // The local copy keeps the library visible offline and saves reads.
   const db = initializeFirestore(app, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+      // Dropping old records to save space would mean reading them all again.
+      cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+    }),
   });
   if (__EMULATORS__) {
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });

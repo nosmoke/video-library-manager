@@ -274,6 +274,7 @@ export const profileItemSchema = z.looseObject({
    */
   watched: z.record(z.string(), timestamp).default({}),
   updatedAt: timestamp,
+  // Plus `syncedAt`, a Firestore server timestamp, which only queries use.
 });
 export type ProfileItem = z.infer<typeof profileItemSchema>;
 

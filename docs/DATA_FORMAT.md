@@ -68,6 +68,19 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
 
+## Marks and history
+
+- `items/` can grow to thousands of records, so a device reads only the changed ones, as with the
+  index. Every write therefore sets `syncedAt` to `serverTimestamp()`, and a record is emptied, never
+  deleted, unless its whole profile is.
+- Write `watched` marks with `merge`, one key at a time, so that two devices can mark different
+  episodes. A file with several episodes sets a key for each.
+- Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
+- A viewing is added to `history/` when the player starts and completed when it closes. Marking by
+  hand uses a fixed ID, `hand_{target}_{watchKey}`, so that unmarking can remove it.
+- MPC reports its real position, and that decides whether the watched threshold was reached. For
+  other players, the time they were open does.
+
 ## Changing the format
 
 Unknown fields are kept, so adding an optional field with a default needs no new version. Anything
