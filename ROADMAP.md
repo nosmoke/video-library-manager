@@ -19,6 +19,32 @@ Each change updates this file and the notes in `release-notes/`.
 Ideas for later: finding duplicates, subtitles, viewing statistics, resuming from the exact
 position, and streaming to the website.
 
+## Open question: more sources for series
+
+TVmaze lacks many web series, and TMDB often has only their older seasons. After the first full
+identification, count the series with files outside the known episodes, and then choose. Looked up in
+December 2026:
+
+- **TheTVDB** is the strongest for ordinary series and also has web series, with the year as the season.
+  Two ways to get access: each user [subscribes for $11.99 a year](https://thetvdb.com/subscribe) and
+  enters a PIN, with a project key that is approved by itself; or a
+  [contract](https://thetvdb.com/api-information), with discounts for free and open-source projects but no
+  published prices. It must be credited with a link. Its [terms](https://www.thetvdb.com/tos), last changed in
+  2020, allow personal, non-commercial use and say nothing about AI. Open: is it worth a yearly fee, may
+  Claude see its titles, and what happens to seasons that TMDB numbers differently?
+- **YouTube** has the fullest list of a web series that is a channel or a playlist. It is free, up to
+  [10,000 units a day](https://developers.google.com/youtube/v3/determine_quota_cost), with a Google API key.
+  There are no seasons, so the year would be the season. Its
+  [rules](https://developers.google.com/youtube/terms/developer-policies) require stored data to be refreshed or
+  deleted within 30 days, and forbid combining data of different channel owners. Open: does a library
+  that shows several channels count as combining, and how does the app find the right playlist?
+- **Simkl** looks weaker. It credits TheTVDB for its data, and its [rules](https://api.simkl.org/api-rules) say that
+  it is not a general source of metadata.
+- **IMDb** looks weaker too. Its [free files](https://data.imdb.com/non-commercial-datasets) have seasons and
+  episode numbers but no exact dates, and its
+  [terms](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX)
+  are strict about movie databases.
+
 ## Settled choices
 
 - The app never renames, moves or changes video files. It writes one hidden marker file into each
