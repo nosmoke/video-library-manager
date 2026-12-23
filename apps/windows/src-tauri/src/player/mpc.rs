@@ -30,8 +30,12 @@ impl Position {
             return;
         };
         let ours = self.ours.get_or_insert_with(|| file.clone());
-        self.is_ours = ours == file;
-        self.last = None;
+        let is_ours = ours == file;
+        // MPC repeats this message all the time, and only another file starts anew.
+        if is_ours != self.is_ours {
+            self.last = None;
+        }
+        self.is_ours = is_ours;
         if self.is_ours {
             self.duration = duration
                 .parse()
@@ -327,6 +331,16 @@ mod tests {
         assert_eq!(report.furthest_seconds, Some(90.0));
         assert_eq!(report.played_seconds, Some(90.0));
         assert_eq!(report.duration_seconds, Some(100.0));
+    }
+
+    #[test]
+    fn a_repeated_file_does_not_interrupt_watching() {
+        let mut position = Position::default();
+        for second in 0..=20 {
+            position.now_playing(FILE);
+            position.position(&format!("{second}.000"), f64::from(second));
+        }
+        assert_eq!(position.report(20.0).furthest_seconds, Some(20.0));
     }
 
     #[test]

@@ -177,9 +177,10 @@ describe("marks", () => {
   });
 
   test("a misread range does not mark a whole series", () => {
-    const wrong = { role: "main" as const, season: null, episode: 5, episodeEnd: 1080 };
+    const wrong = { role: "main" as const, season: 1, episode: 5, episodeEnd: 1080 };
     expect(episodesOf(wrong)).toEqual([{ season: 1, episode: 5 }]);
     expect(episodesOf({ ...wrong, episodeEnd: 2 })).toHaveLength(1);
+    expect(episodesOf({ ...wrong, season: null })).toEqual([]);
   });
 
   test("marks from before a file was identified still count", () => {

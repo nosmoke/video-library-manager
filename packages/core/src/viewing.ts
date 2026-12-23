@@ -24,17 +24,16 @@ export interface EpisodeNumber {
 const MAX_EPISODES_PER_FILE = 50;
 
 /**
- * The episodes in a file, usually one. Series without seasons count as season
- * 1. Empty for extras and for anything that is not a numbered episode.
+ * The episodes in a file, usually one. Empty for extras, and for anything whose
+ * season or episode is not known.
  */
 export function episodesOf(
   file: Pick<FileEntry, "role" | "season" | "episode" | "episodeEnd">,
 ): EpisodeNumber[] {
-  if (isExtra(file.role) || file.episode === null) return [];
-  const first = file.episode;
+  if (isExtra(file.role) || file.season === null || file.episode === null) return [];
+  const { season, episode: first } = file;
   const last = file.episodeEnd ?? first;
   const count = last >= first && last - first < MAX_EPISODES_PER_FILE ? last - first + 1 : 1;
-  const season = file.season ?? 1;
   return Array.from({ length: count }, (_, index) => ({ season, episode: first + index }));
 }
 
