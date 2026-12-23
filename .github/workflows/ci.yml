@@ -108,6 +108,17 @@ jobs:
           cargo fmt --check
           cargo clippy --release --all-targets -- -D warnings
           cargo test --release
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Build the interface again for the test database
+        env:
+          ALLOWED_EMAIL: owner@example.com # a made-up address for the emulator
+          VLM_EMULATORS: "1"
+        run: |
+          node scripts/render-rules.ts
+          npm run build:windows-test -w @vlm/ui
       - name: Install the media player that the tests use
         run: choco install mpc-hc-clsid2 --yes --no-progress
       - name: Install the app and test it
@@ -117,11 +128,12 @@ jobs:
           Start-Process $installer -ArgumentList /S -Wait
           # The test reaches the app's window through this port. Everything here runs as an
           # administrator, where WebView2 takes such settings only from a machine-wide policy.
+          # The second setting lets the app's window reach the test database on this machine.
           $policy = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
           New-Item $policy -Force | Out-Null
-          Set-ItemProperty $policy "video-library-manager.exe" "--remote-debugging-port=9222"
+          Set-ItemProperty $policy "video-library-manager.exe" "--remote-debugging-port=9222 --disable-features=LocalNetworkAccessChecks"
           $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
-          npx playwright test --project=windows
+          npx firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth "npx playwright test --project=windows"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         with:

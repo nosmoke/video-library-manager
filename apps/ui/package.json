@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --mode web",
     "build:web": "vite build --mode web",
-    "build:windows": "vite build --mode windows"
+    "build:windows": "vite build --mode windows",
+    "build:windows-test": "vite build --mode windows --outDir dist/windows-test"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

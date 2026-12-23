@@ -55,6 +55,11 @@ export async function write(records: Record<string, object>): Promise<void> {
 
 export async function signIn(page: Page, email: string): Promise<void> {
   await page.goto("/");
+  await signInHere(page, email);
+}
+
+/** Signs in on the page that is open. */
+export async function signInHere(page: Page, email: string): Promise<void> {
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   await page.evaluate(
     (address) =>
@@ -64,8 +69,8 @@ export async function signIn(page: Page, email: string): Promise<void> {
 }
 
 /** Signs in as the owner and returns the name of the empty library. */
-export async function openLibrary(page: Page): Promise<string> {
-  await signIn(page, OWNER);
+export async function openLibrary(page: Page, open = signIn): Promise<string> {
+  await open(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
   return `libraries/${(await list("libraries"))[0]!.name.split("/").at(-1)!}`;
 }

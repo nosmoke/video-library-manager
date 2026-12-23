@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const WINDOWS = ["windows.spec.ts", "player.spec.ts"];
+const WINDOWS = ["windows.spec.ts", "player.spec.ts", "windows-play.spec.ts"];
 
 /**
  * `desktop` and `phone` test the website against the Firebase emulators.
