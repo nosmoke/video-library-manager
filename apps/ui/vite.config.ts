@@ -17,7 +17,20 @@ export default defineConfig(({ mode }) => {
 
   return {
     root: import.meta.dirname,
-    plugins: [react()],
+    plugins: [
+      react(),
+      // An open website reads this to notice that a newer one was published.
+      platform === "web" && {
+        name: "version-file",
+        generateBundle() {
+          this.emitFile({
+            type: "asset",
+            fileName: "version.json",
+            source: JSON.stringify({ version: versions.web }),
+          });
+        },
+      },
+    ],
     define: {
       __PLATFORM__: JSON.stringify(platform),
       __APP_VERSION__: JSON.stringify(versions[platform]),

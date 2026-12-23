@@ -16,12 +16,12 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testMatch: ["website.spec.ts", "browsing.spec.ts"],
+      testMatch: /(website|about|browsing)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
-      testMatch: ["website.spec.ts", "browsing.spec.ts"],
+      testMatch: /(website|about|browsing)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {
