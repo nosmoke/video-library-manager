@@ -1,0 +1,135 @@
+/**
+ * The colors of a page, taken from the posters on it: a soft picture behind the top of the page,
+ * and a hue for everything else. styles.css turns the hue into the colors of the interface.
+ */
+import { isFilmSeries, posterAddress, type Item, type Shown } from "@vlm/core";
+import { useLayoutEffect, useMemo } from "react";
+import { loadStill } from "./catalog.ts";
+import { HEIGHT, WIDTH, mainHue, soften } from "./colors.ts";
+import { useLibrary } from "./library-index.ts";
+import { colorWithoutPoster, filmSeriesPoster } from "./poster.tsx";
+import { colorBrowser } from "./theme.ts";
+
+interface PageColors {
+  /** Null where the posters are in black and white. */
+  hue: number | null;
+  /** The address of the picture. */
+  glow: string;
+}
+
+type Pictured = Pick<Item, "key" | "name" | "posterPath" | "stillFrom">;
+
+/** Null for one that does not load, or that its server does not let the page read. */
+async function readable(address: string | null): Promise<HTMLImageElement | null> {
+  if (!address) return null;
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = address;
+  return image.decode().then(
+    () => image,
+    () => null,
+  );
+}
+
+async function mix(items: readonly Pictured[], uid: string | null): Promise<PageColors | null> {
+  const images = await Promise.all(
+    items.map(
+      async ({ posterPath, stillFrom }) =>
+        (await readable(posterAddress(posterPath, "small"))) ??
+        (stillFrom && uid ? readable(await loadStill(uid, stillFrom)) : null),
+    ),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  const width = WIDTH / items.length;
+  items.forEach(({ key }, i) => {
+    const image = images[i];
+    if (image) {
+      // The upper part, where a poster has its picture.
+      const height = Math.min(image.naturalHeight, image.naturalWidth);
+      context.drawImage(image, 0, 0, image.naturalWidth, height, i * width, 0, width, HEIGHT);
+    } else {
+      const fill = context.createLinearGradient(0, 0, width, HEIGHT);
+      const [from, to] = colorWithoutPoster(key);
+      fill.addColorStop(0, from);
+      fill.addColorStop(1, to);
+      context.fillStyle = fill;
+      context.fillRect(i * width, 0, width, HEIGHT);
+    }
+  });
+  const picture = context.getImageData(0, 0, WIDTH, HEIGHT);
+  const hue = mainHue(picture.data);
+  soften(picture.data);
+  context.putImageData(picture, 0, 0);
+  return { hue, glow: `url("${canvas.toDataURL()}")` };
+}
+
+const known = new Map<string, PageColors>();
+const MAX_KNOWN = 200;
+
+function show(name: "--glow" | "--poster-hue" | "--page-hue", value: string | null): void {
+  const { style } = document.documentElement;
+  if (value === null) style.removeProperty(name);
+  else style.setProperty(name, value);
+}
+
+/** The hue of a page in the menu, for everything that does not follow a poster. */
+export function usePageHue(hue: number): void {
+  useLayoutEffect(() => {
+    show("--page-hue", String(hue));
+    colorBrowser();
+  }, [hue]);
+}
+
+/** Posters that share the picture behind a list. More of them turn into stripes. */
+const MOST_POSTERS = 6;
+
+/** Colors the top of a page after its first posters. `whole` gives the entire page their hue. */
+export function usePosterColors(shown: readonly Shown[], whole = false): void {
+  const { uid } = useLibrary();
+  const items = useMemo(
+    () =>
+      shown
+        .slice(0, MOST_POSTERS)
+        .map((item): Pictured => (isFilmSeries(item) ? filmSeriesPoster(item) : item)),
+    [shown],
+  );
+  const key = items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");
+  useLayoutEffect(() => {
+    if (items.length === 0) return;
+    let gone = false;
+    const apply = ({ hue, glow }: PageColors) => {
+      show("--glow", glow);
+      if (whole) show("--poster-hue", hue === null ? null : String(hue));
+      colorBrowser();
+    };
+    const found = known.get(key);
+    if (found) apply(found);
+    else
+      mix(items, uid).then(
+        (colors) => {
+          if (!colors) return;
+          known.set(key, colors);
+          if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+          if (!gone) apply(colors);
+        },
+        (error: unknown) => console.warn("The colors of a poster could not be read", error),
+      );
+    return () => {
+      gone = true;
+    };
+    // The key stands for the items.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
+  }, [key, uid, whole]);
+  // Filters change the posters without leaving the page, and should not flash.
+  useLayoutEffect(
+    () => () => {
+      show("--glow", null);
+      show("--poster-hue", null);
+    },
+    [],
+  );
+}

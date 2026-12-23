@@ -4,54 +4,17 @@
  */
 import type { Shown } from "@vlm/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { layOut } from "./grid-layout.ts";
 import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
 import { useIsPhone } from "./shell.tsx";
 
 export type GridShape = "poster" | "wide";
 
-interface Row {
-  top: number;
-  height: number;
-  /** A heading, or a row of items from `from` up to `to`. */
-  heading: string | null;
-  from: number;
-  to: number;
-}
-
-const HEADING = 56;
 /** Room for the name and the line under it. */
 const CAPTION = 54;
 /** Rows drawn above and below the screen, for the arrow keys and quick scrolling. */
 const EXTRA_ROWS = 3;
-
-export function layOut(
-  items: Shown[],
-  columns: number,
-  rowHeight: number,
-  groupOf: ((item: Shown) => string) | null,
-): Row[] {
-  const rows: Row[] = [];
-  let top = 0;
-  const add = (row: Omit<Row, "top">) => {
-    rows.push({ ...row, top });
-    top += row.height;
-  };
-  let from = 0;
-  while (from < items.length) {
-    let end = items.length;
-    if (groupOf) {
-      const heading = groupOf(items[from]!);
-      end = from + 1;
-      while (end < items.length && groupOf(items[end]!) === heading) end++;
-      add({ height: HEADING, heading, from, to: from });
-    }
-    for (; from < end; from += columns)
-      add({ height: rowHeight, heading: null, from, to: Math.min(from + columns, end) });
-    from = end;
-  }
-  return rows;
-}
 
 /** Where each step in the browser's history was, to return to the same place. */
 const places = new Map<string, { scroll: number; focus: string | null }>();
@@ -190,7 +153,17 @@ export function Grid({
       {/* One flat list: in nested ones, scrolling would replace the poster in focus. */}
       {shown.flatMap((row) =>
         row.heading !== null ? (
-          <h2 key={`heading-${row.heading}`} style={{ top: row.top }} dir="auto">
+          <h2
+            key={`heading-${row.heading}`}
+            className={row.top === 0 ? "first" : undefined}
+            style={{
+              top: row.top,
+              left: row.column * (cardWidth + space),
+              width: row.span * (cardWidth + space) - space,
+            }}
+            title={row.heading}
+            dir="auto"
+          >
             {row.heading}
           </h2>
         ) : (
@@ -200,7 +173,11 @@ export function Grid({
               role="listitem"
               aria-setsize={items.length}
               aria-posinset={row.from + column + 1}
-              style={{ top: row.top, left: column * (cardWidth + space), width: cardWidth }}
+              style={{
+                top: row.top,
+                left: (row.column + column) * (cardWidth + space),
+                width: cardWidth,
+              }}
             >
               <ShownCard item={item} />
             </div>

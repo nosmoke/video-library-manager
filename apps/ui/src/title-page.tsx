@@ -8,12 +8,12 @@ import {
   heldEpisodes,
   isExtra,
   isOut as isReleased,
-  describeShortTracks,
   preferredCopy,
   readOutline,
   quality,
   seriesView,
   targetKey,
+  trackNames,
   titleSchema,
   type CatalogFile,
   type EpisodeInfo,
@@ -29,15 +29,19 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
+import { Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { SeriesNote } from "./releases.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
+import { ICONS } from "./icons.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
+import { usePosterColors } from "./page-colors.ts";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
+import { Icon } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 
@@ -132,7 +136,18 @@ function Details({ item, route }: { item: Item; route: Route }) {
     return file ? [{ ...file, id: item.target.id }] : [];
   }, [isTitle, item, filesOf, allFiles]);
 
+  usePosterColors(
+    useMemo(() => [item], [item]),
+    true,
+  );
+
   const section = item.kind && SECTION_OF[item.kind];
+  const resolution = quality(item.height);
+  // The record can arrive after the list.
+  const age =
+    record?.minimumAge === item.minimumAge && record.ratingLabel
+      ? record.ratingLabel
+      : item.minimumAge !== null && describeAge(item.minimumAge);
   const facts = [
     item.kind ? KIND_LABELS[item.kind] : "Not identified yet",
     item.year,
@@ -140,17 +155,14 @@ function Details({ item, route }: { item: Item; route: Route }) {
     item.kind === "series" &&
       item.episodes > 0 &&
       `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
-    quality(item.height),
-    // The record can arrive after the list.
-    record?.minimumAge === item.minimumAge && record.ratingLabel
-      ? record.ratingLabel
-      : item.minimumAge !== null && describeAge(item.minimumAge),
-  ].filter(Boolean);
+    resolution && ({ text: resolution, isStrong: true } satisfies Fact),
+    age && ({ text: age, isStrong: true } satisfies Fact),
+  ];
 
   return (
     <CorrectionArea target={item.target} route={route}>
       <article className="title-page">
-        <header>
+        <header className="hero">
           <Poster item={item} large />
           <div>
             <h1 dir="auto">{item.name}</h1>
@@ -159,9 +171,8 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 {name}
               </p>
             ))}
-            <p className="facts">{facts.join(" · ")}</p>
+            <Facts facts={facts} />
             <PartOf item={item} />
-            {isSeries && <SeriesNote item={item} isEnded={record?.isEnded ?? false} />}
             <ItemActions target={item.target} episodes={list?.episodes} />
             {!item.owned && (
               <p className="remark">
@@ -184,19 +195,24 @@ function Details({ item, route }: { item: Item; route: Route }) {
                   ))}
               </div>
             )}
-            <People item={item} />
-            {record?.overview && <p dir="auto">{record.overview}</p>}
-            {ignoredCount > 0 && (
-              <p className="remark">
-                {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
-                <a href={href("ignored")}>ignored</a>.
+            {record?.overview && (
+              <p className="overview" dir="auto">
+                {record.overview}
               </p>
             )}
-            <CorrectButtons target={item.target}>
-              <FilmSeriesButton item={item} />
-            </CorrectButtons>
           </div>
         </header>
+        {isSeries && <SeriesNote item={item} isEnded={record?.isEnded ?? false} />}
+        <People item={item} />
+        {ignoredCount > 0 && (
+          <p className="remark">
+            {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
+            <a href={href("ignored")}>ignored</a>.
+          </p>
+        )}
+        <CorrectButtons target={item.target}>
+          <FilmSeriesButton item={item} />
+        </CorrectButtons>
         {isSeries ? (
           <Series files={files} known={list?.episodes} titleId={item.target.id} route={route} />
         ) : (
@@ -287,22 +303,40 @@ const FilePath = ({ path }: { path: string }) => (
 
 /** The audio and subtitles of one file. What is not known is left out. */
 function Tracks({ file }: { file: CatalogFile }) {
-  const parts = describeShortTracks(file);
-  return parts.length > 0 && <span className="tracks">{parts.join(" · ")}</span>;
+  const { audio, subtitles } = trackNames(file);
+  const kinds = [
+    ["Audio", ICONS.audio, audio, "No audio"],
+    ["Subtitles", ICONS.subtitles, subtitles, "No subtitles"],
+  ] as const;
+  return (
+    (audio || subtitles) && (
+      <span className="tracks">
+        {kinds.map(
+          ([label, icon, names, none]) =>
+            names && (
+              <span key={label} role="group" aria-label={label} title={label}>
+                <Icon path={icon} />
+                {names.length > 0 ? names.map((name) => <span key={name}>{name}</span>) : none}
+              </span>
+            ),
+        )}
+      </span>
+    )
+  );
 }
 
 function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   const facts = [
     file.durationSeconds && formatDuration(file.durationSeconds),
     quality(file.height),
-  ].filter(Boolean);
+  ];
   return (
     <li>
       <Choose files={[file]} name={name} />
       <span className="file-name" dir="auto">
         {name}
       </span>
-      <span className="facts">{facts.join(" · ")}</span>
+      <Facts facts={facts} />
       <FileActions file={file} name={name} />
       <Tracks file={file} />
       <FilePath path={file.path} />
@@ -366,9 +400,11 @@ function Series({
       )}
       {seasons.length > 1 && (
         <div className="chips seasons" role="group" aria-label="Seasons" data-arrows>
+          <span aria-hidden="true">Season</span>
           {seasons.map((each) => (
             <button
               key={each.season}
+              aria-label={seasonName(each.season)}
               aria-pressed={each === season}
               onClick={() => {
                 const query = new URLSearchParams(route.query);
@@ -376,7 +412,7 @@ function Series({
                 replace(href("title", route.id, query));
               }}
             >
-              {seasonName(each.season)}
+              {each.season === 0 ? "Specials" : each.season}
             </button>
           ))}
         </div>
@@ -463,7 +499,8 @@ function Episode({ episode, absence }: { episode: SeriesEpisode; absence: string
       first.episode !== null &&
       first.episodeEnd > first.episode &&
       `One file for ${first.episode} to ${first.episodeEnd}`,
-  ].filter(Boolean);
+    absence && { text: absence, isStrong: true },
+  ];
   return (
     <li className={first ? undefined : "absent"}>
       <span className="episode-number">{episode.episode}</span>
@@ -471,7 +508,7 @@ function Episode({ episode, absence }: { episode: SeriesEpisode; absence: string
       <span className="file-name" dir="auto">
         {name}
       </span>
-      <span className="facts">{[...facts, absence].filter(Boolean).join(" · ")}</span>
+      <Facts facts={facts} />
       {best && <FileActions file={best} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (

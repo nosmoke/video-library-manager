@@ -5,6 +5,7 @@ import { Grid } from "./grid.tsx";
 import { useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
+import { usePosterColors } from "./page-colors.ts";
 import {
   deleteHistoryEntry,
   markedTargets,
@@ -49,10 +50,11 @@ function MarkedPage({
       markedTargets(watching.items, kind).flatMap((target) => byKey.get(targetKey(target)) ?? []),
     [watching.items, kind, byKey],
   );
+  usePosterColors(items);
   const loading = !watching.ready || !library.ready;
   return (
     <>
-      <header className="page-header">
+      <header className="page-header hero">
         <h1>{title}</h1>
         <p role="status">{loading ? "Loading…" : plural(items.length, "title")}</p>
       </header>
