@@ -96,6 +96,7 @@ function video(...path: string[]): string {
 }
 
 const NAMES = {
+  "a plain name": ["plain.avi"],
   "spaces, signs and other languages": [
     "סרטים & 映画",
     "It's 100% %PATH% ^ (2020) [a;b], {file} é.avi",

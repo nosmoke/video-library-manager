@@ -29,6 +29,8 @@ export function startApp(): void {
       page = browser.contexts()[0]!.pages()[0]!;
       expect(page).toBeTruthy();
     }).toPass({ timeout: 25_000 });
+    // The page exists before its content does.
+    await expect(page.getByRole("contentinfo")).toBeVisible({ timeout: 15_000 });
   });
 
   test.afterAll(async () => {

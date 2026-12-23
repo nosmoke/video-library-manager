@@ -62,11 +62,14 @@ impl Position {
     }
 
     fn report(&self, open_seconds: f64) -> Report {
+        // MPC answered but never opened the file, so nothing of it was watched.
+        let never_opened = self.connected && self.ours.is_none();
+        let furthest = self.furthest.or(never_opened.then_some(0.0));
         Report {
             open_seconds,
             handed_over: !self.connected && open_seconds < super::HANDED_OVER_SECONDS,
-            played_seconds: self.furthest.map(|_| self.played),
-            furthest_seconds: self.furthest,
+            played_seconds: furthest.map(|_| self.played),
+            furthest_seconds: furthest,
             duration_seconds: self.duration,
         }
     }
@@ -282,6 +285,7 @@ mod windows {
             (data.dwData, units)
         };
         let text = String::from_utf16_lossy(&units);
+        eprintln!("DEBUG mpc {command:#x} {text:?}");
         FOLLOWING.with_borrow_mut(|following| {
             let Some(following) = following else { return };
             match command {
@@ -365,9 +369,19 @@ mod tests {
         assert!(position.report(1.0).handed_over);
         assert!(!position.report(60.0).handed_over);
         position.connected = true;
+        position.now_playing(FILE);
         let report = position.report(1.0);
         assert!(!report.handed_over);
         assert_eq!(report.furthest_seconds, None);
+    }
+
+    #[test]
+    fn a_file_that_mpc_could_not_open_was_not_watched() {
+        let position = Position {
+            connected: true,
+            ..Position::default()
+        };
+        assert_eq!(position.report(9999.0).furthest_seconds, Some(0.0));
     }
 
     #[test]
