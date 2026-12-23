@@ -25,6 +25,8 @@ export const STORAGE_LIMIT = 2 ** 30;
 export const BACKGROUND_SHARE = 0.8;
 /** A scan leaves the rest of that to identification while videos wait for it. */
 export const SCAN_SHARE_WHILE_IDENTIFYING = 0.4;
+/** A trial is small and someone waits for it, so it may use most of what is kept for normal use. */
+export const TRIAL_SHARE = 0.95;
 
 export function addCounts(a: Counts, b: Partial<Counts>): Counts {
   return {
@@ -88,9 +90,12 @@ export function usageLevel(share: number): UsageLevel {
 }
 
 /** What background work may still use today. */
-export function backgroundRoom(today: Counts): Record<keyof typeof DAILY_LIMITS, number> {
+export function backgroundRoom(
+  today: Counts,
+  share: number = BACKGROUND_SHARE,
+): Record<keyof typeof DAILY_LIMITS, number> {
   const left = (kind: keyof typeof DAILY_LIMITS) =>
-    Math.max(0, Math.floor(DAILY_LIMITS[kind] * BACKGROUND_SHARE) - today[kind]);
+    Math.max(0, Math.floor(DAILY_LIMITS[kind] * share) - today[kind]);
   return { reads: left("reads"), writes: left("writes"), deletes: left("deletes") };
 }
 

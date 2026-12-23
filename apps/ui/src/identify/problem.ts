@@ -29,3 +29,14 @@ export function asIdentifyError(error: unknown): IdentifyError {
     return new IdentifyError("daily-limit", "Today’s free Firebase limit is used up.");
   return new IdentifyError("failed", error instanceof Error ? error.message : String(error));
 }
+
+export const WHAT_TO_DO: Record<Reason, string> = {
+  "not-installed":
+    "Install Claude Code from claude.com/claude-code, sign in to it once, and start again.",
+  "signed-out": "Open Claude Code on this PC and sign in, or check your API key, and start again.",
+  "claude-limit": "Your Claude plan has reached its limit for now.",
+  "daily-limit": "Identification goes on after the daily reset.",
+  "tmdb-key": "Check your TMDB key below.",
+  offline: "Check the internet connection.",
+  failed: "",
+};

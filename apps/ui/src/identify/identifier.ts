@@ -43,7 +43,7 @@ function noStillList(): Backend["noStill"] {
   };
 }
 
-function backendFor(store: Store): Backend {
+export function backendFor(store: Store): Backend {
   return {
     async settings() {
       const { tmdbKey, tmdbForClaude, ratingCountry } = await readSharedSettings(store);
@@ -80,7 +80,7 @@ function backendFor(store: Store): Backend {
     },
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveFilms: (lists) => saveFilms(store, lists),
-    room: () => usageMeter.room(),
+    room: (share) => usageMeter.room(share),
   };
 }
 

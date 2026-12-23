@@ -18,8 +18,14 @@ let questions: Entry[][];
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
 
-function claude({ question }: { question: string }) {
+function claude({ question, instructions }: { question: string; instructions: string }) {
   const entries = JSON.parse(question) as Entry[];
+  if (instructions.startsWith("You choose videos")) {
+    const picks = entries
+      .filter(({ path }) => !path.includes("Home/"))
+      .map(({ n, episodes }) => ({ n, kind: episodes ? "series" : "movie" }));
+    return JSON.stringify({ is_error: false, structured_output: { picks } });
+  }
   questions.push(entries);
   const items = entries.map(({ n, path, episodes, choices }) => {
     if (episodes)
@@ -235,4 +241,27 @@ test("scanned videos are identified, and a correction survives moving and rescan
   expect(JSON.stringify(questions)).not.toContain("Keanu Reeves");
   expect(titles).toContain('"minimumAge":{"integerValue":"14"}');
   expect(titles).toContain('"name":{"stringValue":"The Matrix"},"tmdbId":{"integerValue":"2344"}');
+});
+
+test("a trial identifies only what Claude chooses, and shows it", async ({ page }) => {
+  await putVideos(folder, ["Movies/The.Matrix.1999.mkv", "TV/Lost.S01E01.mkv", "Home/clip.mkv"]);
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "This PC" }).first().click();
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "3 new.");
+  await page.getByRole("link", { name: "Identification" }).click();
+  const begin = page.getByRole("button", { name: "Choose and identify 250 videos" });
+  await expect(begin).toBeDisabled();
+  await page.getByLabel("TMDB key").fill("0".repeat(32));
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await begin.click();
+  const trial = page.getByRole("region", { name: "Trial" });
+  await expect(trial.getByText("2 videos of 2 identified")).toBeVisible();
+  await expect(page.getByText("1 videos are not identified yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Found in the trial" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /The Matrix/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Lost/ })).toBeVisible();
+  const files = await readFiles();
+  expect(files["Home/clip.mkv"]!.titleId ?? null).toBeNull();
+  if (process.env["TRIAL_PICTURE"]) await page.screenshot({ path: process.env["TRIAL_PICTURE"] });
 });

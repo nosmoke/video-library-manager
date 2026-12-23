@@ -6,6 +6,7 @@
 import {
   isInsideDvd,
   TitleFinder,
+  TRIAL_SHARE,
   ITEMS_PER_QUESTION,
   SeriesFolders,
   answerFromName,
@@ -53,7 +54,8 @@ export interface Backend {
     fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
   ): Promise<void>;
   saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
-  room(): { reads: number; writes: number; resetsAt: Date };
+  /** `share` is the part of the daily limits that may be used, when it is not the usual one. */
+  room(share?: number): { reads: number; writes: number; resetsAt: Date };
 }
 
 export interface RunnerState {
@@ -63,6 +65,8 @@ export interface RunnerState {
   problem: IdentifyError | null;
   /** When it tries again by itself after a problem, in milliseconds since 1970. */
   retryAt: number | null;
+  /** Whether it works on the files of a trial only. */
+  trial: boolean;
 }
 
 /** Questions that wait for Claude at the same time. */
@@ -120,6 +124,8 @@ export class Runner {
   #backend: Backend | null = null;
   #on = false;
   #run: Promise<void> | null = null;
+  /** The files of a trial, while only those are identified. */
+  #trial: ReadonlySet<string> | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #lastRefresh = 0;
   /** Changes with every stop, so that a run can tell that it is over. */
@@ -133,7 +139,14 @@ export class Runner {
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
-  #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
+  #state: RunnerState = {
+    working: null,
+    done: 0,
+    total: 0,
+    problem: null,
+    retryAt: null,
+    trial: false,
+  };
 
   getState = (): RunnerState => this.#state;
   subscribe = (listener: () => void): (() => void) => {
@@ -202,31 +215,42 @@ export class Runner {
     this.#round++;
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
-    this.#set({ working: null, problem: null, retryAt: null });
+    this.#set({ working: null, problem: null, retryAt: null, trial: false });
   }
 
   /** Starts at once, for example after the person fixed a problem. */
-  async start(): Promise<void> {
+  start = (): Promise<void> => this.#start(null);
+
+  /**
+   * Identifies only these files, and makes their still images. It works while identification is
+   * turned off, and leaves it off.
+   */
+  startTrial = (fileIds: ReadonlySet<string>): Promise<void> => this.#start(fileIds);
+
+  async #start(trial: ReadonlySet<string> | null): Promise<void> {
     this.stop();
     const round = this.#round;
     // A stopped run ends by itself soon. Two at once would ask everything twice.
     await this.#run;
     if (round !== this.#round || !this.#library?.ready || !this.#backend) return;
-    this.#on = true;
+    this.#trial = trial;
+    this.#set({ trial: trial !== null });
+    if (!trial) this.#on = true;
     this.#run = this.#work(this.#backend, () => round === this.#round)
       .catch((error: unknown) => {
         if (round !== this.#round) return;
         const problem = asIdentifyError(error);
         const wait = this.#waitAfter(problem);
         this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
-        if (wait !== null) this.#timer = setTimeout(() => void this.start(), wait);
+        if (wait !== null) this.#timer = setTimeout(() => void this.#start(trial), wait);
       })
       .finally(() => {
         this.#run = null;
         if (round !== this.#round) return;
-        this.#set({ working: null });
+        // After a problem that passes by itself, the trial goes on later.
+        this.#set({ working: null, trial: trial !== null && this.#state.retryAt !== null });
         // More may have been found while this ran.
-        if (!this.#state.problem) this.#plan(START_AFTER);
+        if (!this.#state.problem && this.#on) this.#plan(START_AFTER);
       });
     await this.#run;
   }
@@ -240,7 +264,7 @@ export class Runner {
   }
 
   #needRoom(writes: number, reads: number): void {
-    const room = this.#backend!.room();
+    const room = this.#backend!.room(this.#trial ? TRIAL_SHARE : undefined);
     if (room.writes >= writes && room.reads >= reads) return;
     throw new IdentifyError(
       "daily-limit",
@@ -251,6 +275,11 @@ export class Runner {
   async #work(backend: Backend, active: () => boolean): Promise<void> {
     const settings = await backend.settings();
     await this.#identify(backend, settings, active);
+    if (this.#trial) {
+      if (active()) await this.#trialInLibrary(this.#trial, active);
+      if (active()) await this.#makeStills(backend, active);
+      return;
+    }
     if (active()) await this.#listFilms(backend, settings, active);
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
@@ -262,7 +291,9 @@ export class Runner {
     active: () => boolean,
   ): Promise<void> {
     const library = this.#library!;
-    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
+    const waiting = unidentified(library).filter(
+      ([id]) => !this.#handled.has(id) && (!this.#trial || this.#trial.has(id)),
+    );
     if (waiting.length === 0) return;
     this.#set({ working: "identifying", done: 0, total: waiting.length });
 
@@ -362,6 +393,18 @@ export class Runner {
     }
   }
 
+  /** Still images need the titles, and the library shows what was saved only a moment later. */
+  async #trialInLibrary(trial: ReadonlySet<string>, active: () => boolean): Promise<void> {
+    const isThere = () =>
+      [...trial].every((id) => {
+        const file = this.#library!.files.get(id);
+        if (!file || !this.#handled.has(id)) return true;
+        return file.titleId !== null && this.#library!.titles.has(file.titleId);
+      });
+    for (let i = 0; i < 30 && active() && !isThere(); i++)
+      await new Promise((done) => setTimeout(done, 1000));
+  }
+
   #wantedFilms(library: LibraryIndex): number[] {
     const now = Date.now();
     const { fetch, remove } = filmsDue(library, now);
@@ -393,7 +436,7 @@ export class Runner {
 
   async #makeStills(backend: Backend, active: () => boolean): Promise<void> {
     const wanted = wantStill(this.#library!, backend.noStill).filter(
-      ([id]) => !this.#tried.has(id),
+      ([id]) => !this.#tried.has(id) && (!this.#trial || this.#trial.has(id)),
     );
     if (wanted.length === 0) return;
     this.#set({ working: "stills", done: 0, total: wanted.length });

@@ -514,3 +514,66 @@ test("titles that an older version saved are looked up once more for what is mis
     "old",
   ]);
 });
+
+test("a trial identifies only its files, and leaves identification turned off", async () => {
+  const stills: string[] = [];
+  const toRefresh = vi.fn(() => Promise.resolve([]));
+  const shares: (number | undefined)[] = [];
+  const files = { a: file("A.mkv"), b: file("B.mkv"), c: file("C.mkv", { titleId: "c" }) };
+  const titles = { c: title("C") };
+  const runner = new Runner();
+  const { backend, saved, asked } = fakeBackend({
+    toRefresh,
+    room: (share) => {
+      shares.push(share);
+      return { reads: 10_000, writes: 10_000, resetsAt: new Date() };
+    },
+    saveStills: (made) => {
+      stills.push(...made.map(({ fileId }) => fileId));
+      return Promise.resolve();
+    },
+  });
+  const save = backend.save;
+  backend.save = async (found) => {
+    await save(found);
+    // The library shows it a moment later.
+    setTimeout(() => {
+      const known = { ...files, b: file("B.mkv", { titleId: "b" }) };
+      runner.update(library(known, { ...titles, b: title("B") }), false);
+    }, 3000);
+  };
+  runner.connect(backend);
+  runner.update(library(files, titles), false);
+  const run = runner.startTrial(new Set(["b"]));
+  await vi.advanceTimersByTimeAsync(5000);
+  await run;
+  expect(asked).toEqual([["B.mkv"]]);
+  expect(saved).toEqual(["b"]);
+  expect(stills).toEqual(["b"]);
+  expect(new Set(shares)).toEqual(new Set([0.95]));
+  expect(runner.getState()).toMatchObject({ working: null, trial: false });
+
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(saved).toEqual(["b"]);
+  expect(toRefresh).not.toHaveBeenCalled();
+
+  // The full run later takes only what is left.
+  await runner.start();
+  expect(saved).toEqual(["b", "a"]);
+});
+
+test("a trial goes on by itself when Claude can be asked again", async () => {
+  let busy = true;
+  const { backend, saved } = fakeBackend();
+  const { ask } = backend;
+  backend.ask = (items) =>
+    busy ? Promise.reject(new IdentifyError("claude-limit", "Wait")) : ask(items);
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("A.mkv"), b: file("B.mkv") }), false);
+  await runner.startTrial(new Set(["a"]));
+  expect(runner.getState()).toMatchObject({ working: null, trial: true });
+  busy = false;
+  await vi.advanceTimersByTimeAsync(32 * 60_000);
+  expect(saved).toEqual(["a"]);
+});

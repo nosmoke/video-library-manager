@@ -3,23 +3,13 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary } from "../library-index.ts";
 import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
-import { native, openLink } from "../platform.ts";
+import { can, native, openLink } from "../platform.ts";
 import { href } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
-import { asIdentifyError, type Reason } from "./problem.ts";
+import { WHAT_TO_DO, asIdentifyError } from "./problem.ts";
 import { unidentified } from "./runner.ts";
+import { TrialPanel, TrialResults } from "./trial-panel.tsx";
 import { changeSharedSettings, useSharedSettings } from "../shared-settings.ts";
-
-const WHAT_TO_DO: Record<Reason, string> = {
-  "not-installed":
-    "Install Claude Code from claude.com/claude-code, sign in to it once, and start again.",
-  "signed-out": "Open Claude Code on this PC and sign in, or check your API key, and start again.",
-  "claude-limit": "Your Claude plan has reached its limit for now.",
-  "daily-limit": "Identification goes on after the daily reset.",
-  "tmdb-key": "Check your TMDB key below.",
-  offline: "Check the internet connection.",
-  failed: "",
-};
 
 const WORKING = {
   identifying: "Identifying videos",
@@ -113,6 +103,8 @@ export function IdentificationPage() {
         </p>
       </section>
 
+      {can("identify") && <TrialPanel store={store} hasKey={Boolean(settings?.tmdbKey)} />}
+
       <h2>Claude</h2>
       <p>
         The app uses the Claude Code that you installed and signed in to on this PC, and with it
@@ -175,6 +167,7 @@ export function IdentificationPage() {
         When the title, the year and the length do not settle it, Claude sees the titles and years
         that TMDB found, and nothing else from TMDB.
       </p>
+      {can("identify") && <TrialResults />}
     </>
   );
 }

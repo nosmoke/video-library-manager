@@ -184,8 +184,8 @@ export class UsageMeter {
   };
 
   /** What background work may still use before the reset, over all devices. */
-  room(): ReturnType<typeof backgroundRoom> & { resetsAt: Date } {
-    return { ...backgroundRoom(this.get().today), resetsAt: dailyPeriod(this.now()).end };
+  room(share?: number): ReturnType<typeof backgroundRoom> & { resetsAt: Date } {
+    return { ...backgroundRoom(this.get().today, share), resetsAt: dailyPeriod(this.now()).end };
   }
 
   private changed(): void {

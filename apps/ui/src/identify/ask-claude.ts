@@ -52,12 +52,20 @@ export const askClaudeAgain = (retries: Retry[]) =>
     retries.map(({ item }) => item),
   );
 
-async function ask(
+const ask = async (
   instructions: string,
   schema: object,
   question: string,
   items: QuestionItem[],
-): Promise<(Answer | null)[]> {
+): Promise<(Answer | null)[]> =>
+  readAnswers(await askForOutput(instructions, schema, question), items);
+
+/** The structured output, which still has to be checked. */
+export async function askForOutput(
+  instructions: string,
+  schema: object,
+  question: string,
+): Promise<unknown> {
   let output: string;
   try {
     output = await native.askClaude({
@@ -72,5 +80,5 @@ async function ask(
       throw new IdentifyError("not-installed", "Claude Code was not found on this PC.");
     throw new IdentifyError("failed", message);
   }
-  return readAnswers(readClaudeOutput(output), items);
+  return readClaudeOutput(output);
 }
