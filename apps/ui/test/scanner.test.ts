@@ -2,6 +2,7 @@
 import {
   NO_COUNTS,
   backgroundRoom,
+  checkChange,
   placeKey,
   shortTracks,
   unpackFile,
@@ -9,6 +10,8 @@ import {
   type Content,
   type FileEntry,
   type FileFacts,
+  type LibraryRoot,
+  type Outcome,
 } from "@vlm/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -40,6 +43,8 @@ class World {
   resetsAt = new Date("2026-12-24T08:00:00Z");
   hold: Promise<void> | null = null;
   identifying = false;
+  /** What the next attempts to save end with. */
+  failures: unknown[] = [];
 
   locations: Record<string, string> = { r: "D:\\V" };
   memory = new Map<string, { facts: Map<string, FileFacts>; saved: Map<string, Content> }>();
@@ -100,6 +105,7 @@ class World {
         save: async (uid, memory) => void this.memory.set(uid, structuredClone(memory)),
       },
       locations: () => this.locations,
+      forget: (rootId) => void delete this.locations[rootId],
       room: () => ({ ...backgroundRoom(this.used), resetsAt: this.resetsAt }),
       othersWait: () => this.identifying,
       storage: {
@@ -115,12 +121,20 @@ class World {
           this.contentReads += ids.length;
           return new Map(ids.map((id) => [id, this.contents.get(id)!]));
         },
-        save: async (changes, library) => {
+        save: async (changes, planned) => {
           await this.hold;
+          if (this.failures.length > 0) throw this.failures.shift();
           this.batches.push(changes.length);
-          this.used.writes += changes.length + 1;
-          for (const change of changes) this.apply(change, library);
+          const outcomes = new Map<string, Outcome>();
+          for (const change of changes) {
+            const { id } = change;
+            const outcome = checkChange(change, planned.get(id), this.database.get(id));
+            outcomes.set(id, outcome);
+            if (outcome === "saved") this.apply(change);
+          }
+          this.used.writes += [...outcomes.values()].filter((one) => one === "saved").length + 1;
           scanner.setLibrary(new Map(this.database));
+          return outcomes;
         },
         saveTracks: async (tracks) => {
           this.batches.push(tracks.size);
@@ -155,8 +169,8 @@ class World {
   /** Another content also has another time. */
   private time = (text: string) => [...text].reduce((sum, c) => sum + c.charCodeAt(0), 0);
 
-  private apply(change: Change, library: ReadonlyMap<string, FileEntry>) {
-    this.database.set(change.id, applyChange(change, library.get(change.id), 1000)!.entry);
+  private apply(change: Change) {
+    this.database.set(change.id, applyChange(change, this.database.get(change.id), 1000)!.entry);
     if (change.kind !== "missing") this.contents.set(change.id, change.facts);
   }
 
@@ -371,6 +385,95 @@ test("videos from an older version get their tracks after they are identified", 
   // The format that cannot be read is not tried in each scan.
   expect(await world.scan()).toMatchObject({ tracks: 0 });
   expect(world.tracksRead).toHaveLength(2);
+});
+
+/** Another PC with its own memory and drive letter, but the same database. */
+function secondPc(first: World, location: string) {
+  const other = new World();
+  other.disks = { [location]: first.disks["D:\\V"]! };
+  other.locations = { r: location };
+  other.database = first.database;
+  other.contents = first.contents;
+  other.readOnly = true;
+  other.scanner = other.start();
+  return other;
+}
+
+test("a second PC with another drive letter finds nothing new", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "New/b.mkv": "yy" };
+  await world.scan();
+  const other = secondPc(world, "M:");
+  expect(await other.scan()).toMatchObject({ added: 0, moved: 0, missing: 0, problems: [] });
+  expect([other.batches, other.contentReads]).toEqual([[], 0]);
+});
+
+test("two PCs that scan at once save each video once", async () => {
+  const names = Array.from({ length: 1000 }, (_, n) => `${n}.mkv`);
+  world.disks["D:\\V"] = Object.fromEntries(names.map((name, n) => [name, `content ${n}`]));
+  const other = secondPc(world, "\\\\PC\\V");
+  const [one, two] = await Promise.all([world.scan(), other.scan()]);
+  expect(one!.added + two!.added).toBe(1000);
+  expect(world.database.size).toBe(1000);
+  expect(world.used.writes + other.used.writes).toBeLessThan(1020);
+});
+
+test("what another PC did during the scan is not undone", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy" };
+  await world.scan();
+  const id = (path: string) => [...world.database].find(([, file]) => file.path === path)![0];
+  const [a, b] = [id("a.mkv"), id("b.mkv")];
+  world.disks["D:\\V"] = { "New/a.mkv": "x", "New/b.mkv": "yy" };
+  let release = () => {};
+  world.hold = new Promise((resolve) => (release = resolve));
+  const scan = world.scan();
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("saving"));
+  // Identified, and moved once more, after this PC listed the folder.
+  world.database.set(a, { ...world.database.get(a)!, titleId: "t" });
+  world.database.set(b, { ...world.database.get(b)!, path: "Newer/b.mkv" });
+  release();
+  expect(await scan).toMatchObject({ moved: 1 });
+  expect(world.database.get(a)).toMatchObject({ titleId: "t", path: "New/a.mkv" });
+  expect(world.database.get(b)?.path).toBe("Newer/b.mkv");
+});
+
+test("a lost connection holds a scan up and does not end it", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  world.failures = ["unavailable", "resource-exhausted"].map((code) =>
+    Object.assign(new Error(code), { code }),
+  );
+  const scan = world.scan();
+  await vi.waitFor(() => expect(world.scanner.get()).toMatchObject({ stalled: true }));
+  await vi.advanceTimersByTimeAsync(41_000);
+  expect(await scan).toMatchObject({ added: 1 });
+
+  world.disks["D:\\V"]!["b.mkv"] = "yy";
+  world.failures = [Object.assign(new Error("no"), { code: "permission-denied" })];
+  await world.scan();
+  expect(world.scanner.get()).toEqual({ state: "failed", message: "no" });
+});
+
+test("a folder that another PC removes is left alone", async () => {
+  const root = (removing: boolean): LibraryRoot => ({
+    name: "V",
+    createdAt: 1,
+    updatedAt: 1,
+    lastScanAt: null,
+    removing,
+  });
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  world.scanner.setRoots(new Map([["r", root(true)]]));
+  expect((await world.scan())!.problems).toHaveLength(1);
+  expect(world.locations).toEqual({ r: "D:\\V" });
+
+  world.scanner.setRoots(new Map());
+  expect((await world.scan())!.problems).toHaveLength(1);
+  expect(world.locations).toEqual({});
+  expect([world.database.size, world.scanned]).toEqual([0, []]);
+
+  // One that was added a moment ago is not in the list yet either.
+  world.locations = { r: "D:\\V" };
+  world.scanner.expectRoot("r");
+  expect(await world.scan()).toMatchObject({ added: 1, problems: [] });
 });
 
 test("two scans never run at once", async () => {

@@ -16,6 +16,7 @@ const root = (name: string): LibraryRoot => ({
   createdAt: 1,
   updatedAt: 1,
   lastScanAt: null,
+  removing: false,
 });
 const roots = new Map([
   ["movies", root("Movies")],
@@ -23,7 +24,9 @@ const roots = new Map([
 ]);
 const here = { movies: "D:\\Media\\Movies" };
 const identify = (location: string, marker: string | null = null) =>
-  identifyFolder(location, here, roots, { readMarker: async () => marker });
+  identifyFolder(location, here, roots, {
+    readMarker: async (folder) => (folder === here.movies ? markerFor("movies") : marker),
+  });
 
 test("a new folder gets an ID, and a marked one is recognised", async () => {
   expect(await identify("E:\\Clips")).toMatchObject({ isNew: true });
@@ -43,6 +46,22 @@ test.each([
 test("a similar name is not an overlap, and a copied folder is refused", async () => {
   expect(await identify("D:\\Media\\Movies 2")).toMatchObject({ isNew: true });
   await expect(identify("E:\\Copy", markerFor("movies"))).rejects.toThrow("D:\\Media\\Movies");
+});
+
+test("a folder is recognised by its videos, and at a new drive letter", async () => {
+  const unmarked = { readMarker: async () => null };
+  expect(await identifyFolder("M:\\", here, roots, unmarked, async () => "tv")).toEqual({
+    rootId: "tv",
+    isNew: false,
+  });
+  const readMarker = async (folder: string) => {
+    if (folder === here.movies) throw new Error("offline");
+    return markerFor("movies");
+  };
+  expect(await identifyFolder("F:\\Movies", here, roots, { readMarker })).toEqual({
+    rootId: "movies",
+    isNew: false,
+  });
 });
 
 test("folders are named after their last part", () => {

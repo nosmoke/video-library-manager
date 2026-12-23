@@ -28,8 +28,8 @@ const SUBTITLE_EXTENSIONS: &[&str] = &[
 /// Folders beside a video that hold its subtitles.
 const SUBTITLE_FOLDERS: &[&str] = &["sub", "subs", "subtitle", "subtitles"];
 /// Windows keeps deleted files and its own data here.
-const SYSTEM_FOLDERS: &[&str] = &["$recycle.bin", "system volume information"];
-const MARKER: &str = ".video-library-manager.json";
+pub const SYSTEM_FOLDERS: &[&str] = &["$recycle.bin", "system volume information"];
+pub const MARKER: &str = ".video-library-manager.json";
 /// Must equal FINGERPRINT_CHUNK in packages/core/src/ids.ts.
 const CHUNK: usize = 65_536;
 /// Files opened at once. Mostly helps with folders on another PC.
@@ -320,7 +320,7 @@ fn write_new_marker(root: &Path, contents: &str) -> io::Result<()> {
 }
 
 /// Runs work that waits for a disk without holding up the window.
-async fn in_background<T: Send + 'static>(
+pub async fn in_background<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work)
