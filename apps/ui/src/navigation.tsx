@@ -6,7 +6,7 @@ import { ReviewPage } from "./identify/review-page.tsx";
 import { AboutPage } from "./about-page.tsx";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
-import { FilesPage } from "./files-page.tsx";
+import { FilesPage, IgnoredPage } from "./files-page.tsx";
 import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
@@ -116,6 +116,14 @@ const ALL_PAGES: Page[] = [
     group: "library",
     goKey: "i",
     render: ({ route }) => <FilesPage route={route} />,
+  },
+  {
+    id: "ignored",
+    label: "Ignored",
+    icon: ICONS.ignored,
+    group: "library",
+    goKey: "x",
+    render: ({ route }) => <IgnoredPage route={route} />,
   },
   {
     id: "review",

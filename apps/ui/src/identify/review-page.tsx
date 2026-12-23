@@ -1,7 +1,8 @@
 import { posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
-import { useLibrary, type LibraryIndex } from "../library-index.ts";
+import { setIgnored } from "../ignored.ts";
+import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { asIdentifyError } from "./problem.ts";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
@@ -23,6 +24,7 @@ const REASONS: Record<ReviewReason, string> = {
 
 export function ReviewPage() {
   const library = useLibrary();
+  const whole = useWholeLibrary();
   const items = useMemo(() => reviewItems(library), [library]);
   const [shown, setShown] = useState(PAGE);
   const [changing, setChanging] = useState<string[] | null>(null);
@@ -37,6 +39,14 @@ export function ReviewPage() {
       setError(asIdentifyError(failure).message),
     );
   };
+
+  const ignore = (item: ReviewItem) =>
+    setIgnored(
+      whole,
+      item.files.map(([id]) => id),
+      true,
+      library.titles.get(item.titleId)?.name,
+    );
 
   return (
     <>
@@ -62,6 +72,7 @@ export function ReviewPage() {
                 Correct
               </button>
               <button onClick={() => setChanging(item.files.map(([id]) => id))}>Change…</button>
+              <button onClick={() => ignore(item)}>Ignore</button>
             </div>
           </li>
         ))}

@@ -126,9 +126,11 @@ function History({ profile }: { profile: ProfileRef }) {
 
   // What the profile may not see is left out. What is gone for everyone is still listed.
   const visible = entries.filter(({ titleId, fileId }) =>
-    titleId
-      ? library.titles.has(titleId) || !whole.titles.has(titleId)
-      : !fileId || library.files.has(fileId) || !whole.files.has(fileId),
+    fileId && whole.ignored.has(fileId)
+      ? false
+      : titleId
+        ? library.titles.has(titleId) || !whole.titles.has(titleId)
+        : !fileId || library.files.has(fileId) || !whole.files.has(fileId),
   );
   const days = new Map<string, NamedHistoryEntry[]>();
   for (const entry of visible) {

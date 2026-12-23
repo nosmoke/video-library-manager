@@ -51,6 +51,8 @@ const library: LibraryIndex = {
     ["hd", file({ titleId: "film", type: "movie", height: 1080 })],
     ["loose", file({ type: null, path: "a/home.mp4" })],
   ]),
+  ignored: new Set(),
+  ignoredMarks: { files: {}, folders: [] },
 };
 const items = (all: Record<string, Record<string, number>>): ProfileItems =>
   new Map(
@@ -135,4 +137,12 @@ test("only started series with something left are continued", () => {
     { target: show, lastWatched: 5, next: { fileId: "e2" } },
   ]);
   expect(continueWatching(library, items({ title_show: { s1e1: 5, s1e2: 6 } }))).toEqual([]);
+});
+
+test("an ignored episode is not the next one, and does not count as unwatched", () => {
+  const marks = items({ title_show: { s1e1: 5 } });
+  expect(continueWatching(library, marks)).toHaveLength(1);
+  const without = { ...library, ignored: new Set(["e2"]) };
+  expect(continueWatching(without, marks)).toEqual([]);
+  expect(isWatched(without, marks, show)).toBe(true);
 });

@@ -515,7 +515,10 @@ select {
   color: var(--quiet);
 }
 
-.correct-button {
+.correct-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
   margin-top: 1rem;
 }
 /* Large enough to touch, without moving the lines apart. */
@@ -1025,6 +1028,36 @@ details {
   color: var(--quiet);
   font-size: 0.85rem;
 }
+.files .choose {
+  margin: -10px 0 -10px -12px;
+}
+.files :is(th, td):first-child {
+  width: 2.5rem;
+  padding-inline-end: 0;
+}
+.files :is(th, td):nth-child(2) {
+  width: auto;
+  text-align: start;
+  white-space: normal;
+}
+.folder a {
+  color: inherit;
+  text-decoration: none;
+}
+.folder a:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+.open-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.open-folder .folder {
+  flex: 1 1 14rem;
+  font-size: 1.1rem;
+}
 .files .missing bdi {
   color: var(--quiet);
 }
@@ -1477,6 +1510,10 @@ textarea {
   gap: 0.5rem;
   justify-items: center;
   pointer-events: none;
+}
+/* Above the buttons for the chosen videos. */
+body:has(.choosing) .toasts {
+  margin-bottom: 7rem;
 }
 .toast {
   display: flex;

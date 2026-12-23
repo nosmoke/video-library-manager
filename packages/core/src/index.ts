@@ -6,6 +6,7 @@ export * from "./compat.ts";
 export * from "./format.ts";
 export * from "./identify/index.ts";
 export * from "./ids.ts";
+export * from "./ignored.ts";
 export * from "./limits.ts";
 export * from "./rating.ts";
 export * from "./next-episode.ts";

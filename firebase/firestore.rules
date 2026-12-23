@@ -42,7 +42,9 @@ service cloud.firestore {
         && request.resource.data.formatVersion is int
         && request.resource.data.formatVersion >= resource.data.formatVersion;
 
-      match /settings/shared { allow read, write: if canUse(library); }
+      match /settings/{id} {
+        allow read, write: if canUse(library) && id in ['shared', 'ignored'];
+      }
       match /roots/{id} { allow read, write: if canUse(library); }
       match /files/{id} { allow read, write: if canUse(library); }
       match /titles/{id} { allow read, write: if canUse(library); }

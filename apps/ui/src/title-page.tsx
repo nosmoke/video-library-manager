@@ -15,6 +15,7 @@ import {
   type EpisodeInfo,
   type FileRole,
   type Item,
+  type ItemTarget,
   type SectionId,
   type SeriesEpisode,
   type SeriesSeason,
@@ -23,12 +24,14 @@ import {
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
-import { Choose, CorrectButton, CorrectionArea } from "./correct-title.tsx";
+import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
-import { useLibrary } from "./library-index.ts";
+import { toggleIgnored, videosOf } from "./ignored.ts";
+import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
+import { fileName, itemName } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
@@ -50,17 +53,19 @@ const EXTRA_LABELS: Record<Exclude<FileRole, "main">, { one: string; many: strin
 };
 
 export function TitlePage({ route }: { route: Route }) {
-  const { ready } = useLibrary();
+  const library = useLibrary();
   const catalog = useCatalog();
   const type = route.page === "file" ? "file" : "title";
   const target = { type, id: route.id ?? "" } as const;
   const item = catalog.byKey.get(targetKey(target));
-  useOpenItem(item ? target : null);
+  const isIgnored = videosOf(target, library).some((id) => library.ignored.has(id));
+  useOpenItem(item || isIgnored ? target : null);
   if (item) return <Details key={item.key} item={item} route={route} />;
+  if (isIgnored) return <IgnoredItem target={target} />;
   return (
     <>
       <LibraryStatus />
-      {ready && (
+      {library.ready && (
         <section className="empty">
           <h1>Not in your library</h1>
           <p>
@@ -73,8 +78,42 @@ export function TitlePage({ route }: { route: Route }) {
   );
 }
 
+/** The page of a title or file that is ignored, so that a mistake can be seen and undone. */
+function IgnoredItem({ target }: { target: ItemTarget }) {
+  const library = useLibrary();
+  const whole = useWholeLibrary();
+  const files = videosOf(target, library).map((id) => ({ ...library.files.get(id)!, id }));
+  const [only] = files;
+  const isOne = files.length === 1;
+  return (
+    <article className="title-page">
+      <h1 dir="auto">{isOne ? fileName(library, only!) : itemName(library, target)}</h1>
+      <p className="remark">
+        {isOne ? "This video is" : `These ${plural(files.length, "video")} are`} ignored, and left
+        out of browsing, search, Review and identification.
+      </p>
+      <button className="primary" onClick={() => toggleIgnored(whole, target)}>
+        Stop ignoring
+      </button>
+      <FileList title={isOne ? "Video" : "Videos"}>
+        {files.map((file) => (
+          <FileRow key={file.id} file={file} name={fileTitle(file.path)} />
+        ))}
+      </FileList>
+      <p>
+        <a href={href("ignored")}>Show everything that is ignored</a>
+      </p>
+    </article>
+  );
+}
+
 function Details({ item, route }: { item: Item; route: Route }) {
-  const { files: allFiles } = useLibrary();
+  const library = useLibrary();
+  const { files: allFiles, ignored } = library;
+  const ignoredCount = useMemo(
+    () => videosOf(item.target, library).filter((id) => ignored.has(id)).length,
+    [item, library, ignored],
+  );
   const { filesOf } = useCatalog();
   const isTitle = item.target.type === "title";
   const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
@@ -137,7 +176,13 @@ function Details({ item, route }: { item: Item; route: Route }) {
               </div>
             )}
             {record?.overview && <p dir="auto">{record.overview}</p>}
-            <CorrectButton target={item.target} />
+            {ignoredCount > 0 && (
+              <p className="remark">
+                {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
+                <a href={href("ignored")}>ignored</a>.
+              </p>
+            )}
+            <CorrectButtons target={item.target} />
           </div>
         </header>
         {isSeries ? (
