@@ -101,6 +101,8 @@ export const rootSchema = z.looseObject({
   updatedAt: timestamp,
   /** Set when a scan last completed, from any PC. */
   lastScanAt: timestamp.nullable().default(null),
+  /** While its files are taken out of the library. No PC scans it then. */
+  removing: z.boolean().default(false),
 });
 export type LibraryRoot = z.infer<typeof rootSchema>;
 
@@ -386,6 +388,10 @@ export const CLAUDE_MODELS = ["haiku", "sonnet", "opus"] as const;
 export const localSettingsSchema = z.looseObject({
   deviceId: id,
   rootLocations: z.record(id, z.string()).default({}),
+  /** Library folders that the person does not want on this PC, so it does not look for them. */
+  unwantedRoots: z.array(id).default([]),
+  /** Hours between automatic scans while the app is open; 0 for none. */
+  refreshHours: z.number().min(0).default(6),
   player: z
     .looseObject({
       preset: z.enum(["mpc", "vlc", "custom"]).default("mpc"),

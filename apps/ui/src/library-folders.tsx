@@ -1,21 +1,43 @@
 import { useRef, useState } from "react";
 import { services } from "./firebase.ts";
+import {
+  acceptFolder,
+  finderParts,
+  lookForFolders,
+  missingFolders,
+  recognizeFolder,
+  useFinderStatus,
+} from "./folder-finder.ts";
 import { useWholeLibrary } from "./library-index.ts";
-import { useLocalSettings } from "./local-settings.ts";
+import { getLocalSettings, updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { native } from "./platform.ts";
-import { addFolder, deleteFolder, folderName, forgetFolder, useRoots } from "./roots.ts";
+import {
+  addFolder,
+  deleteFolder,
+  folderName,
+  forgetFolder,
+  setRemoving as markRemoving,
+  useRoots,
+} from "./roots.ts";
 import { ScanControls, isWorking } from "./scan-controls.tsx";
 import { scanner, useScanStatus, type ScanProblem } from "./scanner.ts";
 import { formatMoment, plural } from "./text.ts";
 
 const PROBLEMS_SHOWN = 100;
+const REFRESH_CHOICES = [
+  [1, "Every hour"],
+  [6, "Every 6 hours"],
+  [24, "Every day"],
+  [0, "Never"],
+] as const;
 
 /** Choosing and scanning the folders of this PC. */
 export function LibraryFolders() {
-  const { rootLocations } = useLocalSettings();
+  const { rootLocations, refreshHours } = useLocalSettings();
   const roots = useRoots();
   const { files } = useWholeLibrary();
   const status = useScanStatus();
+  const finder = useFinderStatus();
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -27,18 +49,34 @@ export function LibraryFolders() {
   for (const { rootId } of files.values()) counts.set(rootId, (counts.get(rootId) ?? 0) + 1);
   const nameOf = (id: string) => roots.get(id)?.name ?? folderName(rootLocations[id] ?? "Unknown");
   const elsewhere = [...roots.keys()].filter((id) => rootLocations[id] === undefined);
+  const parts = finderParts(db, uid, roots, files);
 
   const add = async () => {
     setError(null);
     try {
       const location = await native.pickFolder();
-      if (location) await addFolder(db, uid, location, roots, native);
+      if (!location) return;
+      await addFolder(db, uid, location, roots, native, async (place) =>
+        recognizeFolder(
+          place,
+          await missingFolders(parts, getLocalSettings().rootLocations),
+          parts,
+        ),
+      );
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : String(problem));
     }
   };
   const remove = async (id: string) => {
-    if (await scanner.removeFiles(id)) deleteFolder(db, uid, id);
+    setError(null);
+    try {
+      // First, so that another PC does not add them again meanwhile.
+      markRemoving(db, uid, id, true);
+      if (await scanner.removeFiles(id)) deleteFolder(db, uid, id);
+      else if (scanner.get().state === "idle") markRemoving(db, uid, id, false); // stopped
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+    }
   };
   const problems = status.state === "idle" ? (status.result?.problems ?? []) : [];
 
@@ -64,9 +102,11 @@ export function LibraryFolders() {
               <p>
                 {plural(counts.get(id) ?? 0, "video")}
                 {" · "}
-                {roots.get(id)?.lastScanAt
-                  ? `scanned ${formatMoment(new Date(roots.get(id)!.lastScanAt!))}`
-                  : "not completely scanned yet"}
+                {roots.get(id)?.removing
+                  ? "partly taken out of the library; remove it again to finish"
+                  : roots.get(id)?.lastScanAt
+                    ? `scanned ${formatMoment(new Date(roots.get(id)!.lastScanAt!))}`
+                    : "not completely scanned yet"}
               </p>
             </div>
             <button
@@ -86,10 +126,53 @@ export function LibraryFolders() {
         Add a folder…
       </button>
       {error && <p role="alert">{error}</p>}
+      {finder.used.map(({ rootId, location }) => (
+        <p key={rootId} role="status">
+          Found “<bdi>{nameOf(rootId)}</bdi>” on this PC at <bdi>{location}</bdi>.
+        </p>
+      ))}
+      {finder.offered.map((folder) => (
+        <p key={folder.location} role="status">
+          <bdi>{folder.location}</bdi> {folder.isMarked ? "is" : "looks like"} your library folder “
+          <bdi>{nameOf(folder.rootId)}</bdi>”.{" "}
+          <button disabled={isWorking(status)} onClick={() => acceptFolder(folder)}>
+            Use it on this PC
+          </button>
+        </p>
+      ))}
       {elsewhere.length > 0 && (
         <p>
           On your other PCs: <bdi>{elsewhere.map(nameOf).join(", ")}</bdi>. If this PC can reach one
-          of them, add it here too.
+          of them, it can scan it and play its videos.{" "}
+          <button
+            disabled={finder.state === "looking"}
+            onClick={() => void lookForFolders(parts, true)}
+          >
+            {finder.state === "looking" ? "Looking…" : "Look for them on this PC"}
+          </button>{" "}
+          {finder.state === "done" && finder.used.length + finder.offered.length === 0 && (
+            <span role="status">None were found. You can also add a folder yourself.</span>
+          )}
+          {finder.state === "failed" && <span role="alert">The search did not work.</span>}
+        </p>
+      )}
+      {Object.keys(rootLocations).length > 0 && (
+        <p>
+          <label>
+            Scan by itself while the app is open:{" "}
+            <select
+              value={refreshHours}
+              onChange={(event) =>
+                updateLocalSettings({ refreshHours: Number(event.target.value) })
+              }
+            >
+              {REFRESH_CHOICES.map(([hours, label]) => (
+                <option key={hours} value={hours}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         </p>
       )}
       <ScanControls />

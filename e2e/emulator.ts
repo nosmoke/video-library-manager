@@ -24,9 +24,19 @@ export interface StoredRecord {
 }
 
 export async function list(collection: string): Promise<StoredRecord[]> {
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/${collection}`, { headers: asAdmin });
-  const body = (await response.json()) as { documents?: StoredRecord[] };
-  return body.documents ?? [];
+  const records: StoredRecord[] = [];
+  let next: string | undefined = "";
+  while (next !== undefined) {
+    const url = new URL(`${PROJECT}/v1/${DOCUMENTS}/${collection}`);
+    // The emulator may answer with fewer.
+    url.searchParams.set("pageSize", "300");
+    if (next) url.searchParams.set("pageToken", next);
+    const response = await fetch(url, { headers: asAdmin });
+    const body = (await response.json()) as { documents?: StoredRecord[]; nextPageToken?: string };
+    records.push(...(body.documents ?? []));
+    next = body.nextPageToken;
+  }
+  return records;
 }
 
 export async function writeIndex(uid: string, shard: string, files: Record<string, string>) {

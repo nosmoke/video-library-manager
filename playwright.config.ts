@@ -5,7 +5,8 @@ const WINDOWS = ["windows.spec.ts", "player.spec.ts", "windows-play.spec.ts"];
 /**
  * `desktop` and `phone` test the website against the Firebase emulators.
  * `scan` does the same with the Windows app's interface, on real folders but with
- * a stand-in for the native part; see e2e/scan.spec.ts.
+ * a stand-in for the native part; see e2e/scan.spec.ts and
+ * several-pcs.spec.ts.
  * `windows` starts the built Windows app itself; see e2e/windows-app.ts.
  */
 export default defineConfig({
@@ -28,7 +29,7 @@ export default defineConfig({
     },
     {
       name: "scan",
-      testMatch: ["scan.spec.ts", "identify.spec.ts"],
+      testMatch: ["scan.spec.ts", "identify.spec.ts", "several-pcs.spec.ts"],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },
     { name: "windows", testMatch: WINDOWS },

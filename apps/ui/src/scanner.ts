@@ -24,13 +24,14 @@ import {
   shortTracks,
   type Change,
   type FileEntry,
+  type LibraryRoot,
   type ListedRoot,
   type SubtitleTrack,
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { fileWriter, type FileWriter } from "./library-files.ts";
 import type { LibraryIndex } from "./library-index.ts";
-import { getLocalSettings } from "./local-settings.ts";
+import { forgetLocation, getLocalSettings } from "./local-settings.ts";
 import type { Firestore } from "./metered.ts";
 import { can, native, type FolderAccess } from "./platform.ts";
 import { scanStore, type ScanMemory, type ScanStore } from "./scan-store.ts";
@@ -47,9 +48,14 @@ const REMEMBER_EVERY = 15_000;
 const STALLED_AFTER = 30_000;
 /** After giving way to identification, less than this is not worth listing the folders again. */
 const WORTH_CONTINUING = 500;
+const TRY_AGAIN_AFTER = 20_000;
 /** Google resets "around" midnight. */
 const AFTER_RESET = 10 * 60_000;
 const CONTINUE_KEY = "vlm.scanContinuesAt";
+
+export type Roots = ReadonlyMap<string, LibraryRoot>;
+/** Stands for the library folders until the server has sent them. */
+export const NO_ROOTS: Roots = new Map();
 
 export interface ScanProblem {
   rootId: string;
@@ -94,6 +100,8 @@ export interface ScannerParts {
   folders: FolderAccess;
   store: ScanStore;
   locations: () => Record<string, string>;
+  /** Drops the location of a folder that is no longer in the library. */
+  forget: (rootId: string) => void;
   room: () => Room;
   /** Whether videos wait to be identified, which needs a part of the same limit. */
   othersWait: () => boolean;
@@ -115,6 +123,13 @@ const NOTHING: Omit<ScanResult, "finishedAt" | "problems"> = {
 };
 
 class Stopped extends Error {}
+
+/** Firestore gives up after a few attempts, but this may pass: no connection, or the daily limit. */
+const mayPass = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  /^(unavailable|resource-exhausted|deadline-exceeded|aborted)$/.test(String(error.code));
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -138,6 +153,10 @@ export class Scanner {
   private status: ScanStatus = { state: "idle", result: null };
   private connection: Connection | null = null;
   private library: ReadonlyMap<string, FileEntry> | null = null;
+  private roots: Roots | null = null;
+  /** Folders added here that the list of all folders does not show yet. */
+  private readonly expected = new Set<string>();
+  private startedAt: number | null = null;
   private busy = false;
   private yields = false;
   private stopping = false;
@@ -169,6 +188,29 @@ export class Scanner {
     const first = this.library === null && files !== null;
     this.library = files;
     if (first) this.continueIfDue();
+  }
+
+  /** The library folders of all PCs; null until the server has sent them. */
+  setRoots(roots: Roots | null): void {
+    this.roots = roots;
+    for (const rootId of roots?.keys() ?? []) this.expected.delete(rootId);
+  }
+
+  expectRoot(rootId: string): void {
+    this.expected.add(rootId);
+  }
+
+  /** When this app last began a scan, whether or not that ran to its end. */
+  get lastStartedAt(): number | null {
+    return this.startedAt;
+  }
+
+  /** Why another PC's work keeps this one from scanning a folder, or null. */
+  private blocked(rootId: string): string | null {
+    if (!this.roots || this.expected.has(rootId)) return null;
+    const root = this.roots.get(rootId);
+    if (!root) return "It was taken out of the library, so this PC no longer scans it.";
+    return root.removing ? "It is being taken out of the library." : null;
   }
 
   private continueIfDue(): void {
@@ -259,6 +301,7 @@ export class Scanner {
   scan(): Promise<boolean> {
     return this.run(async (connection) => {
       this.show({ state: "listing" });
+      this.startedAt = Date.now();
       const memory = await this.parts.store.load(connection.uid);
       try {
         await this.scanWith(connection, memory);
@@ -269,12 +312,19 @@ export class Scanner {
   }
 
   private async scanWith({ uid, writer }: Connection, memory: ScanMemory): Promise<void> {
+    // Changes that other PCs make from here on are found when saving.
+    const known = this.library!;
     const problems: ScanProblem[] = [];
     const roots: ListedRoot[] = [];
     const locations = this.parts.locations();
     for (const [rootId, location] of Object.entries(locations)) {
       this.checkStopped();
       try {
+        const reason = this.blocked(rootId);
+        if (reason) {
+          if (!this.roots!.has(rootId)) this.parts.forget(rootId);
+          throw new Error(reason);
+        }
         roots.push(await this.list(rootId, location, problems));
       } catch (error) {
         problems.push({ rootId, path: null, reason: messageOf(error) });
@@ -282,7 +332,6 @@ export class Scanner {
     }
     await this.inspect(uid, roots, locations, memory, problems);
 
-    const known = this.library!;
     if (!(await this.learnContents(writer, roots, known, memory))) {
       this.pause(null);
       return;
@@ -313,24 +362,29 @@ export class Scanner {
         this.pause(changes.length - done, this.givesWay());
         return;
       }
-      const batch = changes.slice(done, done + Math.min(FILES_PER_BATCH, room - 40));
+      const next = changes.slice(done, done + Math.min(FILES_PER_BATCH, room - 40));
+      const batch = next.filter(
+        (change) => change.kind === "missing" || this.blocked(change.rootId) === null,
+      );
       const progress = { state: "saving", done, total: changes.length } as const;
-      await this.confirmed(progress, writer.save(batch, this.library ?? known));
+      const outcomes = await this.confirmed(progress, () => writer.save(batch, known));
       for (const change of batch) {
-        count(counts, change);
-        if (change.kind === "missing") continue;
+        const outcome = outcomes.get(change.id);
+        if (outcome === "saved") count(counts, change);
+        if (outcome === "conflict" || change.kind === "missing") continue;
         const { size, fingerprint } = change.facts;
         memory.saved.set(change.id, { size, fingerprint });
       }
       await this.remember(uid, memory);
-      done += batch.length;
+      done += next.length;
     }
     const current = new Set([...known.keys(), ...changes.map(({ id }) => id)]);
     for (const id of memory.saved.keys()) if (!current.has(id)) memory.saved.delete(id);
 
     if (roots.length > 0) {
       const last = { state: "saving", done: changes.length, total: changes.length } as const;
-      await this.confirmed(last, writer.markScanned(roots.map(({ rootId }) => rootId)));
+      const ids = roots.map(({ rootId }) => rootId).filter((id) => this.blocked(id) === null);
+      await this.confirmed(last, () => writer.markScanned(ids));
     }
     const left = await this.followTracks(writer, roots, beside, memory, counts);
     if (left > 0) {
@@ -426,7 +480,7 @@ export class Scanner {
       }
       if (found.size === 0) continue;
       try {
-        await this.confirmed(progress, writer.saveTracks(found));
+        await this.confirmed(progress, () => writer.saveTracks(found));
         counts.tracks += found.size;
       } catch (error) {
         if (error instanceof Stopped) throw error;
@@ -530,20 +584,33 @@ export class Scanner {
     return true;
   }
 
-  /** Waits for the server, and says so when that takes long. */
-  private async confirmed(
+  /** Waits for the server, and says so when that takes long. Tries again if it is out of reach. */
+  private async confirmed<Result>(
     progress: { state: "saving" | "tracks" | "removing"; done: number; total: number },
-    saving: Promise<void>,
-  ): Promise<void> {
+    save: () => Promise<Result>,
+  ): Promise<Result> {
     this.show({ ...progress, stalled: false });
     const timer = setTimeout(() => this.show({ ...progress, stalled: true }), STALLED_AFTER);
-    // Firestore keeps a batch and sends it later, so stopping here loses nothing.
     const stopped = new Promise<never>((_, reject) => {
       this.stopWaiting = () => reject(new Stopped());
     });
+    // Only awaited together with something else, so a late rejection must not count as unhandled.
+    stopped.catch(() => {});
+    let retry: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([saving, stopped]);
+      for (;;)
+        try {
+          return await Promise.race([save(), stopped]);
+        } catch (error) {
+          if (!mayPass(error)) throw error;
+          this.show({ ...progress, stalled: true });
+          const wait = new Promise((resolve) => {
+            retry = setTimeout(resolve, TRY_AGAIN_AFTER);
+          });
+          await Promise.race([wait, stopped]);
+        }
     } finally {
+      clearTimeout(retry);
       this.stopWaiting = () => {};
       clearTimeout(timer);
     }
@@ -581,7 +648,7 @@ export class Scanner {
           );
         const batch = ids.slice(done, done + size);
         const progress = { state: "removing", done, total: ids.length } as const;
-        await this.confirmed(progress, writer.remove(batch, library));
+        await this.confirmed(progress, () => writer.remove(batch, library));
         done += batch.length;
       }
       complete = true;
@@ -616,6 +683,7 @@ export const scanner = new Scanner({
   folders: native,
   store: scanStore,
   locations: () => getLocalSettings().rootLocations,
+  forget: forgetLocation,
   room: () => usageMeter.room(),
   othersWait: () => identificationWaits(),
   storage: localStorage,
@@ -638,6 +706,7 @@ export function useScanner(
   db: Firestore | null,
   uid: string | null,
   { ready, files }: LibraryIndex,
+  roots: Roots,
 ): void {
   useEffect(() => {
     if (!can("scan") || !db || !uid) return;
@@ -647,4 +716,7 @@ export function useScanner(
   useEffect(() => {
     if (can("scan")) scanner.setLibrary(ready ? files : null);
   }, [ready, files]);
+  useEffect(() => {
+    if (can("scan")) scanner.setRoots(roots === NO_ROOTS ? null : roots);
+  }, [roots]);
 }

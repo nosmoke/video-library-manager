@@ -8,6 +8,15 @@ interface Arguments {
   folder: string;
   paths: string[];
   contents: string;
+  wanted: string[][];
+}
+
+/** What one simulated PC can reach. */
+interface Pc {
+  name?: string;
+  /** Where find_folders looks: in these folders and one level below. */
+  drives?: string[];
+  readOnly?: boolean;
 }
 
 const TRACKS = {
@@ -24,6 +33,7 @@ export async function standInForNative(
   page: Page,
   nextFolder: () => string | null,
   more: Record<string, (args: never) => unknown> = {},
+  { name = "TEST-PC", drives = [], readOnly = false }: Pc = {},
 ) {
   const marker = (folder: string) => join(folder, ".video-library-manager.json");
   const facts = async (path: string) => {
@@ -31,7 +41,7 @@ export async function standInForNative(
     return { size, modifiedAt: Math.floor(mtimeMs) };
   };
   const commands: Record<string, (args: Arguments) => unknown> = {
-    computer_name: () => "TEST-PC",
+    computer_name: () => name,
     pick_folder: nextFolder,
     async list_videos({ folder }) {
       const entries = await readdir(folder, { recursive: true, withFileTypes: true });
@@ -75,7 +85,29 @@ export async function standInForNative(
       await readdir(folder);
       return existsSync(marker(folder)) ? readFile(marker(folder), "utf8") : null;
     },
-    write_marker: ({ folder, contents }) => writeFile(marker(folder), contents, { flag: "wx" }),
+    write_marker: ({ folder, contents }) => {
+      if (readOnly) throw new Error("Access is denied.");
+      return writeFile(marker(folder), contents, { flag: "wx" });
+    },
+    async find_folders({ wanted }) {
+      const found = [];
+      for (const drive of drives) {
+        const below = await readdir(drive, { withFileTypes: true });
+        const folders = below.filter((entry) => entry.isDirectory());
+        for (const location of [drive, ...folders.map((folder) => join(drive, folder.name))]) {
+          const names = new Set(await readdir(location));
+          const resembles = wanted.flatMap((want, index) =>
+            want.some((one) => names.has(one)) ? [index] : [],
+          );
+          const text = existsSync(marker(location))
+            ? await readFile(marker(location), "utf8")
+            : null;
+          if (text !== null || resembles.length > 0)
+            found.push({ location, marker: text, resembles });
+        }
+      }
+      return found;
+    },
     ...(more as Record<string, (args: Arguments) => unknown>),
   };
   await page.exposeFunction("callNative", async (command: string, args: Arguments) => {

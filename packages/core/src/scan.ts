@@ -118,6 +118,45 @@ export function findGone(roots: ListedRoot[], known: ReadonlyMap<string, FileEnt
   });
 }
 
+/** What became of a change: another PC may have been there first. */
+export type Outcome =
+  | "saved"
+  /** The database says the same already. */
+  | "already"
+  /** The file has changed since the scan began. The next scan sees it as it is then. */
+  | "conflict";
+
+/**
+ * Compares a planned change with the library as it is at the moment of saving,
+ * because another PC may be scanning the same folder.
+ */
+export function checkChange(
+  change: Change,
+  planned: FileEntry | undefined,
+  current: FileEntry | undefined,
+): Outcome {
+  if (change.kind === "added") {
+    if (!current) return "saved";
+    const same = placeKey(current.rootId, current.path) === placeKey(change.rootId, change.path);
+    return same && !current.missing ? "already" : "conflict";
+  }
+  if (change.kind === "missing" && (!current || current.missing)) return "already";
+  if (!planned || !current) return "conflict";
+  if (
+    change.kind === "updated" &&
+    !change.replaced &&
+    !current.missing &&
+    current.rootId === change.rootId &&
+    current.path === change.path
+  )
+    return "already";
+  const untouched =
+    current.rootId === planned.rootId &&
+    current.path === planned.path &&
+    current.missing === planned.missing;
+  return untouched ? "saved" : "conflict";
+}
+
 /**
  * Whether to read the audio tracks and subtitles of a file in the library
  * again. `beside` are the languages of its subtitle files now, in short form.

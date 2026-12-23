@@ -68,6 +68,9 @@ allowed account can read these counts, so the rules refuse any field that is not
 - Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
+- A PC without a place for a library folder searches its drives, and the shares of servers it already
+  uses. A marker is proof. Without one, names and sizes are compared and the person confirms.
+- `removing` on a root tells other PCs not to scan it while its files are being removed.
 - A file's ID is calculated once, by `newFileId`. A moved file is found by its size and fingerprint
   and keeps its ID. Never calculate the ID again.
 - A scan opens only files whose size or time changed since this PC last saw them, which it remembers
@@ -78,6 +81,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   it makes anyway. The scan does the rest, and follows subtitle files that come and go.
 - The index holds them in short: `"en 5.1"` for each audio track, and the subtitle languages, with
   `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
+- Several PCs may scan one folder at once. A scan plans its changes from the library as it was when it
+  began, and `checkChange` compares each with the index again in the transaction that saves it. What
+  another PC has done meanwhile is left alone.
+- Automatic scans look at `lastScanAt` of the root, so one PC does the work for all that are open.
 - A file that a scan does not find becomes `missing`. If the whole folder is unreachable, nothing
   changes.
 
