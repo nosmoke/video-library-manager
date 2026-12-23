@@ -83,6 +83,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
       return Promise.resolve();
     },
+    episodes: () => Promise.resolve([]),
+    saveNumbers: () => Promise.resolve(),
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
@@ -512,5 +514,48 @@ test("titles that an older version saved are looked up once more for what is mis
     "a",
     "c",
     "old",
+  ]);
+});
+
+test("episodes that were identified before get their numbers from their titles, once", async () => {
+  const episodes = vi.fn<Backend["episodes"]>(() =>
+    Promise.resolve([
+      { season: 1, episode: 3, name: "The Big Day" },
+      { season: 2, episode: 4, name: "Reunion" },
+    ] as Awaited<ReturnType<Backend["episodes"]>>),
+  );
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const { backend, asked } = fakeBackend({ episodes, saveNumbers });
+  const runner = new Runner();
+  runner.connect(backend);
+  const episode = (path: string, fields: object = {}) =>
+    file(path, { titleId: "show", type: "episode", ...fields });
+  runner.update(
+    library(
+      {
+        none: episode("Show - The Big Day.mkv", { needsReview: true, reviewReason: "no-number" }),
+        wrong: episode("Show - Reunion.mkv", { season: 7, episode: 1 }),
+        right: episode("Show - Reunion (copy).mkv", { season: 2, episode: 4 }),
+        unknown: episode("Show - Other.mkv"),
+        numbered: episode("Show S05E05 Reunion.mkv", { season: 5, episode: 5 }),
+        ignored: episode("Show - Reunion 2.mkv"),
+        other: file("Else S01E01.mkv", { titleId: "else", type: "episode", season: 1, episode: 1 }),
+      },
+      { show: title("Show", { kind: "series" }), else: title("Else", { kind: "series" }) },
+      ["ignored"],
+    ),
+    false,
+  );
+  await runner.start();
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(episodes.mock.calls).toEqual([["show"]]);
+  expect(saveNumbers.mock.calls).toEqual([
+    [
+      [
+        { fileId: "none", titleId: "show", season: 1, episode: 3 },
+        { fileId: "wrong", titleId: "show", season: 2, episode: 4 },
+      ],
+    ],
   ]);
 });

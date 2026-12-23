@@ -2,8 +2,9 @@
 
 import { isDisc, namedPath } from "../discs.ts";
 
+/** Shows that never had seasons often use the year. */
 const EPISODE =
-  /(?<![a-z0-9])s(\d{1,2})[ ._-]*e(\d{1,4})(?:[ ._-]*(?:-|e|-[ ._]*e)(\d{1,4})(?!\d|p))?/i;
+  /(?<![a-z0-9])s(\d{1,2}|(?:19|20)\d{2})[ ._-]*e(\d{1,4})(?:[ ._-]*(?:-|e|-[ ._]*e)(\d{1,4})(?!\d|p))?/i;
 const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
 const SEASON_FOLDER =
   /^(season|series|staffel|saison|temporada|עונה)[ ._-]*\d+$|^s\d{1,2}$|^specials$/i;
@@ -49,15 +50,19 @@ export function parseEpisode(path: string): EpisodeName | null {
   const match = EPISODE.exec(stem) ?? EPISODE_X.exec(stem);
   if (!match) return null;
   const parents = folders.filter((folder) => !SEASON_FOLDER.test(folder.trim()));
+  const show = normalizeName(stem.slice(0, match.index));
   // Only the nearest folder: a whole library may be inside one called "Extras".
-  if (EXTRA.test(folders.at(-1) ?? "") || EXTRA.test(stem.slice(match.index))) return null;
+  const folder = folders.at(-1) ?? "";
+  // The word can also be part of the show's own name.
+  const isExtra = EXTRA.test(folder) && normalizeName(folder) !== show;
+  if (isExtra || EXTRA.test(stem.slice(match.index))) return null;
   const [season, episode] = [Number(match[1]), Number(match[2])];
   const end = match[3] === undefined ? null : Number(match[3]);
   return {
     season,
     episode,
     episodeEnd: end !== null && end > episode && end - episode < 30 ? end : null,
-    group: `${parents.join("/").toLowerCase()}|${normalizeName(stem.slice(0, match.index))}`,
+    group: `${parents.join("/").toLowerCase()}|${show}`,
   };
 }
 
