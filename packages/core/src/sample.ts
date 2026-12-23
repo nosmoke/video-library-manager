@@ -45,6 +45,21 @@ const RATINGS: [number, string][] = [
   [13, "PG-13"],
   [17, "R"],
 ];
+/** One file in seven has not been read, and one in seven has no subtitles. */
+const TRACKS: [audio: string[], subtitles: string[], beside?: true][] = [
+  [["en"], ["he", "en"]],
+  [["en"], ["he"], true],
+  [
+    ["en", "fr"],
+    ["en", "fr"],
+  ],
+  [["he"], []],
+  [["und"], ["en"]],
+  [
+    ["ja", "en"],
+    ["en", "he"],
+  ],
+];
 const HEIGHTS = [2160, 1080, 1080, 800, 720, 480];
 const DAY = 86_400_000;
 /** 1 December 2026. */
@@ -99,6 +114,7 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
   const addFile = (path: string, change: Partial<VideoFile> = {}): string => {
     const id = `file-${library.files.size}`;
     const at = NEWEST - between(0, 1500) * DAY - between(0, 86_399) * 1000;
+    const tracks = TRACKS[library.files.size % 7];
     library.files.set(
       id,
       fileSchema.parse({
@@ -111,6 +127,11 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
         updatedAt: at,
         height: pick(HEIGHTS),
         durationSeconds: between(80, 9000),
+        audio: tracks?.[0].map((language, i) => ({ language, channels: i === 0 ? 6 : 2 })),
+        subtitles: tracks?.[1].map((language) => ({
+          language,
+          file: tracks[2] ? `${language}.srt` : null,
+        })),
         identifiedBy: change.titleId ? "claude" : null,
         ...change,
       }),

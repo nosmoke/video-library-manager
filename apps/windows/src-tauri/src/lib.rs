@@ -4,6 +4,8 @@ mod media;
 mod picker;
 mod player;
 mod scan;
+mod tracks;
+mod updates;
 
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
@@ -76,8 +78,11 @@ pub fn run() {
             player::find_player,
             scan::list_videos,
             scan::inspect_videos,
+            scan::read_tracks,
             scan::read_marker,
-            scan::write_marker
+            scan::write_marker,
+            updates::check_for_update,
+            updates::install_update
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");

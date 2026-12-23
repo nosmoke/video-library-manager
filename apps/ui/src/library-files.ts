@@ -1,12 +1,17 @@
 /** Writes the results of a scan. Each record goes together with its compact index entry. */
 import {
+  fileEntry,
   fileSchema,
+  indexShardSchema,
   libraryPath,
   packFileEntry,
   shardOf,
+  shortTracks,
+  unpackFile,
   type Change,
   type Content,
   type FileEntry,
+  type Tracks,
   type VideoFile,
 } from "@vlm/core";
 import {
@@ -16,11 +21,13 @@ import {
   documentId,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   where,
   writeBatch,
   type Firestore,
+  type Transaction,
 } from "./metered.ts";
 
 /** Firestore accepts this many values in one `in` filter. */
@@ -33,6 +40,8 @@ export interface FileWriter {
   loadContents(ids: string[]): Promise<Map<string, Content>>;
   /** Resolves when the server has everything. */
   save(changes: Change[], library: Files): Promise<void>;
+  /** Saves audio tracks and subtitles. Fails without a connection. */
+  saveTracks(tracks: ReadonlyMap<string, Tracks>): Promise<void>;
   remove(ids: string[], library: Files): Promise<void>;
   markScanned(rootIds: string[]): Promise<void>;
 }
@@ -64,19 +73,20 @@ export function applyChange(
     modifiedAt: facts.modifiedAt,
     fingerprint: facts.fingerprint,
     ...media,
+    ...change.tracks,
     status: "present",
     updatedAt: now,
   };
   if (change.kind === "added") {
     record.addedAt = now;
-    const file = fileSchema.parse(record);
-    return { record, entry: { ...file, missing: false } };
+    return { record, entry: fileEntry(fileSchema.parse(record)) };
   }
   if (!before) return null;
   return {
     record,
     entry: {
       ...before,
+      ...(change.tracks && shortTracks(change.tracks)),
       rootId,
       path,
       missing: false,
@@ -89,7 +99,10 @@ export function applyChange(
 export function fileWriter(db: Firestore, uid: string): FileWriter {
   const at = (...segments: string[]) => doc(db, libraryPath(uid, ...segments));
   /** Adds index changes to a batch: one write for each index record involved. */
-  function addIndex(batch: ReturnType<typeof writeBatch>, entries: Map<string, unknown>) {
+  function addIndex(
+    batch: Pick<Transaction | ReturnType<typeof writeBatch>, "set">,
+    entries: Map<string, unknown>,
+  ) {
     const shards = new Map<string, Record<string, unknown>>();
     for (const [id, packed] of entries) {
       const shard = shardOf(id);
@@ -126,6 +139,33 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
       }
       addIndex(batch, entries);
       await batch.commit();
+    },
+
+    // Identification may be writing the same entries, so they are read here
+    // again. That costs one read for each index record.
+    saveTracks(tracks) {
+      return runTransaction(db, async (transaction) => {
+        const shards = new Set([...tracks.keys()].map(shardOf));
+        const records = await Promise.all(
+          [...shards].map((shard) => transaction.get(at("index", shard))),
+        );
+        const packed = Object.assign(
+          {},
+          ...records.map((record) => indexShardSchema.safeParse(record.data()).data?.files),
+        ) as Record<string, string>;
+        const entries = new Map<string, string>();
+        for (const [id, found] of tracks) {
+          if (packed[id] === undefined) continue;
+          const entry = { ...unpackFile(packed[id]), ...shortTracks(found) };
+          transaction.set(
+            at("files", id),
+            { audio: found.audio, subtitles: found.subtitles, updatedAt: Date.now() },
+            { merge: true },
+          );
+          entries.set(id, packFileEntry(entry));
+        }
+        addIndex(transaction, entries);
+      });
     },
 
     async remove(ids, library) {

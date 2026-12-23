@@ -1,4 +1,4 @@
-import type { FileEntry } from "@vlm/core";
+import { describeShortTracks, type FileEntry } from "@vlm/core";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
@@ -114,6 +114,11 @@ export function FilesPage({ route }: { route: Route }) {
   );
 }
 
+function TrackList({ file }: { file: FileEntry }) {
+  const parts = describeShortTracks(file);
+  return parts.length > 0 && <span className="folder">{parts.join(" · ")}</span>;
+}
+
 function FileRow({ file, root }: { file: FileEntry; root: string | undefined }) {
   const at = file.path.lastIndexOf("/");
   const folder = [root, ...file.path.slice(0, Math.max(0, at)).split("/")].filter(Boolean);
@@ -131,6 +136,7 @@ function FileRow({ file, root }: { file: FileEntry; root: string | undefined }) 
             </span>
           ))}
         </span>
+        <TrackList file={file} />
       </td>
       <td>{file.durationSeconds === null ? "" : formatDuration(file.durationSeconds)}</td>
       <td>{file.height === null ? "" : `${file.height}p`}</td>

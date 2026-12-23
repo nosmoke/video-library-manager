@@ -100,6 +100,32 @@ export const rootSchema = z.looseObject({
 });
 export type LibraryRoot = z.infer<typeof rootSchema>;
 
+/** One audio track inside a video. */
+export const audioTrackSchema = z.looseObject({
+  /** The shortest BCP 47 tag, such as "en"; "und" when the file does not say. */
+  language: z.string().default("und"),
+  /** A short name, such as "E-AC-3". */
+  codec: z.string().nullable().default(null),
+  /** With the bass channel, so 6 means 5.1. */
+  channels: count.nullable().default(null),
+  title: z.string().nullable().default(null),
+});
+export type AudioTrack = z.infer<typeof audioTrackSchema>;
+
+/** Subtitles inside a video, or in a separate file beside it. */
+export const subtitleTrackSchema = z.looseObject({
+  language: z.string().default("und"),
+  /** A short name, such as "SRT" or "PGS". */
+  format: z.string().nullable().default(null),
+  title: z.string().nullable().default(null),
+  /** Only translates what is said in a foreign language. */
+  forced: z.boolean().default(false),
+  hearingImpaired: z.boolean().default(false),
+  /** For a separate file, its path from the folder that the video is in. */
+  file: z.string().nullable().default(null),
+});
+export type SubtitleTrack = z.infer<typeof subtitleTrackSchema>;
+
 /** files/{fileId}: one video file on disk. */
 export const fileSchema = z.looseObject({
   rootId: id,
@@ -112,6 +138,12 @@ export const fileSchema = z.looseObject({
   durationSeconds: z.number().positive().nullable().default(null),
   width: count.nullable().default(null),
   height: count.nullable().default(null),
+  /**
+   * Null when nothing is known: not read yet, or a format that cannot be read.
+   * An empty list means that there are none.
+   */
+  audio: z.array(audioTrackSchema).nullable().default(null),
+  subtitles: z.array(subtitleTrackSchema).nullable().default(null),
   /** `missing` keeps the history of a file that a scan no longer finds. */
   status: z.enum(["present", "missing"]).default("present"),
   addedAt: timestamp,

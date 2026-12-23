@@ -7,6 +7,7 @@ import {
   type PlaybackReport,
 } from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
+import type { TrackReport } from "./tracks.ts";
 
 export const platform = __PLATFORM__;
 export const appVersion = __APP_VERSION__;
@@ -23,6 +24,10 @@ export const native = {
   /** Signs in through the normal browser and returns a Google ID token. */
   googleSignIn: () => invoke<string>("google_sign_in"),
   computerName: () => invoke<string>("computer_name"),
+  /** The version of a newer release, or null if this is the newest. */
+  checkForUpdate: () => invoke<string | null>("check_for_update"),
+  /** Installs the newest release, which closes the app and opens it again. */
+  installUpdate: () => invoke<void>("install_update"),
   /** Lets the person choose a folder. Null when they cancel. */
   pickFolder: () => invoke<string | null>("pick_folder"),
   /** Lets the person choose a program, such as a media player. Null when they cancel. */
@@ -31,12 +36,18 @@ export const native = {
   openLink: (url: string) => invoke<void>("open_link", { url }),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
-    invoke<{ files: ListedFile[]; unreadable: string[]; unusableNames: string[] }>("list_videos", {
-      folder,
-    }),
+    invoke<{
+      files: ListedFile[];
+      subtitles: string[];
+      unreadable: string[];
+      unusableNames: string[];
+    }>("list_videos", { folder }),
   /** Opens files; the answers are in the order of `paths`. */
   inspectVideos: (folder: string, paths: string[]) =>
     invoke<(FileFacts | { error: string })[]>("inspect_videos", { folder, paths }),
+  /** Audio tracks and subtitles; use readTracks in tracks.ts. */
+  readTracks: (folder: string, paths: string[]) =>
+    invoke<TrackReport>("read_tracks", { folder, paths }),
   /** The text of the marker file, or null when there is none. Fails like listVideos. */
   readMarker: (folder: string) => invoke<string | null>("read_marker", { folder }),
   /** Fails when there is a marker already, or when this PC may not write there. */
@@ -57,7 +68,7 @@ export const native = {
 /** The commands that library folders need, so that tests can replace them. */
 export type FolderAccess = Pick<
   typeof native,
-  "listVideos" | "inspectVideos" | "readMarker" | "writeMarker"
+  "listVideos" | "inspectVideos" | "readTracks" | "readMarker" | "writeMarker"
 >;
 
 /** Opens a web page outside the app. */

@@ -48,6 +48,15 @@ test("the app reads real folders with long and non-English names", async () => {
     expect(near).toMatchObject({ width: 320, height: 240 });
     expect(near.durationSeconds).toBeCloseTo(2, 0);
 
+    copyFileSync("apps/windows/src-tauri/fixtures/tracks.mkv", onDisk);
+    writeFileSync(join(folder, "short.en.srt"), "");
+    const report = await call("read_tracks", { folder, paths: [path, "short.mp4"] });
+    expect(report).toMatchObject({
+      reached: [true, true],
+      tracks: [{ audio: [{ language: "eng", channels: 6 }, {}], subtitles: [{}, {}] }, {}],
+      subtitles: ["short.en.srt"],
+    });
+
     expect(await call("read_marker", { folder })).toBeNull();
     await call("write_marker", { folder, contents: "{}" });
     expect(await call("read_marker", { folder })).toBe("{}");

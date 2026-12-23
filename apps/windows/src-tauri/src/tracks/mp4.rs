@@ -1,0 +1,284 @@
+//! MP4, MOV and M4V, which are made of boxes inside boxes (ISO/IEC 14496-12).
+
+use super::{invalid, text, Audio, Subtitles, Tracks};
+use std::io::{self, Read, Seek, SeekFrom};
+
+#[derive(Clone, Copy)]
+struct Part {
+    name: [u8; 4],
+    start: u64,
+    end: u64,
+}
+
+/// More than any real file has, so that a damaged one ends in good time.
+const MOST_PARTS: usize = 2_000;
+const MOST_TRACKS: usize = 200;
+
+/// The boxes between two places. The file's own end closes the last one.
+fn parts(input: &mut (impl Read + Seek), mut at: u64, end: u64) -> io::Result<Vec<Part>> {
+    let mut parts = Vec::new();
+    while at + 8 <= end && parts.len() < MOST_PARTS {
+        input.seek(SeekFrom::Start(at))?;
+        let mut head = [0; 8];
+        input.read_exact(&mut head)?;
+        let mut start = at + 8;
+        let size = match u32::from_be_bytes(head[..4].try_into().unwrap()) {
+            0 => end - at,
+            1 => {
+                let mut large = [0; 8];
+                input.read_exact(&mut large)?;
+                start += 8;
+                u64::from_be_bytes(large)
+            }
+            size => size.into(),
+        };
+        let next = at.checked_add(size).ok_or_else(invalid)?;
+        if next < start {
+            return Err(invalid());
+        }
+        parts.push(Part {
+            name: head[4..].try_into().unwrap(),
+            start,
+            end: next.min(end),
+        });
+        at = next;
+    }
+    Ok(parts)
+}
+
+/// Follows a path of names, such as `mdia/hdlr`.
+fn find(input: &mut (impl Read + Seek), inside: Part, path: &[&[u8; 4]]) -> Option<Part> {
+    path.iter().try_fold(inside, |inside, name| {
+        parts(input, inside.start, inside.end)
+            .ok()?
+            .into_iter()
+            .find(|part| part.name == **name)
+    })
+}
+
+/// The first bytes of a box; everything needed here is near the beginning.
+fn load(input: &mut (impl Read + Seek), part: Part) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    input.seek(SeekFrom::Start(part.start)).ok()?;
+    input
+        .by_ref()
+        .take((part.end - part.start).min(4096))
+        .read_to_end(&mut data)
+        .ok()?;
+    Some(data)
+}
+
+/// `None` when this is another format, or has no complete list of tracks.
+pub fn read(input: &mut (impl Read + Seek)) -> Option<Tracks> {
+    let mut head = [0; 8];
+    input.read_exact(&mut head).ok()?;
+    if ![b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&head[4..].try_into().ok()?)
+    {
+        return None;
+    }
+    let end = input.seek(SeekFrom::End(0)).ok()?;
+    let movie = parts(input, 0, end)
+        .ok()?
+        .into_iter()
+        .find(|part| &part.name == b"moov")?;
+    let mut tracks = Tracks::default();
+    let all = parts(input, movie.start, movie.end).ok()?;
+    let all = all.into_iter().filter(|part| &part.name == b"trak");
+    for track in all.take(MOST_TRACKS) {
+        // A track that cannot be read does not hide the others.
+        read_track(input, track, &mut tracks);
+    }
+    Some(tracks)
+}
+
+fn read_track(input: &mut (impl Read + Seek), track: Part, tracks: &mut Tracks) -> Option<()> {
+    let media = find(input, track, &[b"mdia"])?;
+    let handler = find(input, media, &[b"hdlr"])?;
+    let handler = load(input, handler)?;
+    let kind = handler.get(8..12)?;
+    // "text" is left out: those are chapter names.
+    let is_audio = kind == b"soun";
+    if !is_audio
+        && ![b"sbtl", b"subt", b"subp", b"clcp"]
+            .iter()
+            .any(|name| kind == *name)
+    {
+        return None;
+    }
+    let language = language(input, media);
+    let title = find(input, track, &[b"udta", b"name"])
+        .and_then(|part| load(input, part))
+        .and_then(|data| text(&data));
+    let format = find(input, media, &[b"minf", b"stbl", b"stsd"])
+        .and_then(|part| load(input, part))
+        // Version, flags and the number of descriptions come first; one is enough.
+        .and_then(|data| Some(data.get(8..)?.to_vec()))
+        .unwrap_or_default();
+    let name = format.get(4..8).unwrap_or_default();
+    if is_audio {
+        let (codec, channels) = audio_format(name, &format);
+        tracks.audio.push(Audio {
+            language,
+            codec: codec.map(Into::into),
+            channels,
+            title,
+        });
+    } else {
+        tracks.subtitles.push(Subtitles {
+            language,
+            format: match name {
+                b"tx3g" => Some("Timed text"),
+                b"wvtt" => Some("WebVTT"),
+                b"stpp" => Some("TTML"),
+                b"c608" | b"c708" => Some("Closed captions"),
+                b"mp4s" => Some("VobSub"),
+                _ => None,
+            }
+            .map(Into::into),
+            title,
+            // "All samples are forced", in the display flags of timed text.
+            forced: name == b"tx3g" && format.get(16).is_some_and(|flags| flags & 0x80 != 0),
+            hearing_impaired: kind == b"clcp",
+        });
+    }
+    Some(())
+}
+
+fn language(input: &mut (impl Read + Seek), media: Part) -> Option<String> {
+    // Newer and more exact, but rare.
+    if let Some(tag) = find(input, media, &[b"elng"])
+        .and_then(|part| load(input, part))
+        .and_then(|data| text(data.get(4..)?))
+    {
+        return Some(tag);
+    }
+    let header = find(input, media, &[b"mdhd"])?;
+    let header = load(input, header)?;
+    let at = if header.first()? == &1 { 32 } else { 20 };
+    let packed = u16::from_be_bytes(header.get(at..at + 2)?.try_into().ok()?);
+    // Below this are the numbers of old QuickTime files, where 0 often means "not set".
+    if !(0x400..0x7FFF).contains(&packed) {
+        return None;
+    }
+    let letter = |shift: u16| char::from((packed >> shift & 31) as u8 + 0x60);
+    Some([letter(10), letter(5), letter(0)].iter().collect())
+}
+
+/// The content of a box inside a description that is loaded already.
+fn inside<'a>(description: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+    let at = description.windows(4).position(|part| part == name)?;
+    description.get(at + 4..)
+}
+
+fn audio_format(name: &[u8], format: &[u8]) -> (Option<&'static str>, Option<u32>) {
+    let stated = format
+        .get(24..26)
+        .map(|data| u16::from_be_bytes([data[0], data[1]]).into())
+        .filter(|&count| count > 0);
+    // Many files state 2 channels here, whatever there are, so look further.
+    match name {
+        b"mp4a" => {
+            let (codec, channels) = inside(format, b"esds").map_or((None, None), elementary);
+            (codec.or(Some("AAC")), channels.or(stated))
+        }
+        b"ac-3" => {
+            let exact = inside(format, b"dac3").and_then(|data| {
+                let bits = u32::from_be_bytes([0, *data.first()?, *data.get(1)?, *data.get(2)?]);
+                dolby_channels(bits >> 11 & 7, bits >> 10 & 1)
+            });
+            (Some("AC-3"), exact.or(stated))
+        }
+        b"ec-3" => {
+            let exact = inside(format, b"dec3").and_then(|data| {
+                let bits = u32::from(*data.get(3)?);
+                let more = u32::from(*data.get(4)?);
+                // A dependent stream adds channels, nearly always up to 7.1.
+                let count = dolby_channels(bits >> 1 & 7, bits & 1)?;
+                Some(if more >> 1 & 15 > 0 { 8 } else { count })
+            });
+            (Some("E-AC-3"), exact.or(stated))
+        }
+        b"dtsc" => (Some("DTS"), stated),
+        b"dtsh" | b"dtsl" | b"dtse" => (Some("DTS-HD"), stated),
+        b"mlpa" => (Some("TrueHD"), None),
+        b"alac" => (Some("ALAC"), stated),
+        b"fLaC" => (Some("FLAC"), stated),
+        b"Opus" => (Some("Opus"), stated),
+        b".mp3" => (Some("MP3"), stated),
+        b"samr" | b"sawb" => (Some("AMR"), Some(1)),
+        b"lpcm" | b"sowt" | b"twos" | b"in24" | b"raw " => (Some("PCM"), stated),
+        _ => (None, stated),
+    }
+}
+
+/// Channels of a Dolby Digital "audio coding mode", with the bass channel.
+fn dolby_channels(mode: u32, bass: u32) -> Option<u32> {
+    Some([2, 1, 2, 3, 3, 4, 4, 5].get(mode as usize)? + bass)
+}
+
+/// Reads the descriptors of an `esds` box (ISO/IEC 14496-1).
+fn elementary(data: &[u8]) -> (Option<&'static str>, Option<u32>) {
+    let mut at = 4;
+    let mut codec = None;
+    // Each descriptor holds the next one, after some fields of its own.
+    while let Some(&tag) = data.get(at) {
+        at += 1;
+        while data.get(at).is_some_and(|byte| byte & 0x80 != 0) {
+            at += 1;
+        }
+        at += 1;
+        match tag {
+            3 => {
+                let flags = data.get(at + 2).copied().unwrap_or(0);
+                if flags & 0xE0 != 0 {
+                    break; // never seen in files
+                }
+                at += 3;
+            }
+            4 => {
+                codec = match data.get(at) {
+                    Some(0x40 | 0x66..=0x68) => Some("AAC"),
+                    Some(0x69 | 0x6B) => Some("MP3"),
+                    Some(0xA5) => Some("AC-3"),
+                    Some(0xA6) => Some("E-AC-3"),
+                    Some(0xA9) => Some("DTS"),
+                    _ => None,
+                };
+                at += 13;
+            }
+            5 => {
+                let bits = data
+                    .get(at..)
+                    .unwrap_or_default()
+                    .iter()
+                    .take(8)
+                    .fold((0u64, 0), |(all, count), byte| {
+                        (all << 8 | u64::from(*byte), count + 8)
+                    });
+                return (codec, aac_channels(bits));
+            }
+            _ => break,
+        }
+    }
+    (codec, None)
+}
+
+fn aac_channels((bits, count): (u64, u32)) -> Option<u32> {
+    let mut left = count;
+    let mut take = |length: u32| {
+        left = left.checked_sub(length)?;
+        Some(bits >> left & ((1 << length) - 1))
+    };
+    if take(5)? == 31 {
+        take(6)?;
+    }
+    if take(4)? == 15 {
+        take(24)?;
+    }
+    match take(4)? as u32 {
+        count @ 1..=6 => Some(count),
+        7 | 12 | 14 => Some(8),
+        11 => Some(7),
+        _ => None,
+    }
+}
