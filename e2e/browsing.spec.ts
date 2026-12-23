@@ -1,0 +1,378 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  SECTIONS,
+  buildCatalog,
+  packFile,
+  packTitle,
+  shardOf,
+  unpackFile,
+  unpackTitle,
+} from "@vlm/core";
+import { sampleIndex, sampleLibrary } from "../packages/core/src/sample.ts";
+import { clearDatabase } from "./emulator.ts";
+import { fill, openLibrary, write } from "./library.ts";
+
+const sample = sampleLibrary(2000);
+const catalog = buildCatalog(
+  new Map([...sample.titles].map(([id, title]) => [id, unpackTitle(packTitle(title))])),
+  new Map([...sample.files].map(([id, file]) => [id, unpackFile(packFile(file))])),
+);
+const movies = catalog.items.filter((item) => SECTIONS.movies(item) && item.owned);
+const withExtras = movies.find((item) => item.extras > 3)!;
+const series = catalog.items.find((item) => SECTIONS.series(item) && item.seasons > 2)!;
+
+const cards = (page: Page) => page.locator("main .card");
+const heading = (page: Page, name: string) =>
+  page.getByRole("heading", { level: 1, name, exact: true });
+const inFocus = (page: Page) =>
+  page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.target ?? null);
+
+/** Opens the sample library on a page. */
+async function open(page: Page, address: string) {
+  const library = await openLibrary(page);
+  await fill(library, sample, [withExtras.target.id, series.target.id]);
+  await page.goto(`/#/${address}`);
+  return library;
+}
+
+test.beforeEach(clearDatabase);
+
+test("a section shows its titles, and back returns to the same poster", async ({ page }) => {
+  await open(page, "movies");
+  await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
+  await expect(cards(page).first()).toContainText(movies[0]!.name);
+  expect(await cards(page).count()).toBeLessThan(80); // only what is near the screen
+
+  await page.locator("main").evaluate((main) => main.scrollTo(0, 4000));
+  // Wait until the posters there are drawn.
+  await expect(cards(page).first()).not.toHaveAttribute("data-target", movies[0]!.key);
+  const card = cards(page).nth(20);
+  const place = () => page.locator("main").evaluate((main) => main.scrollTop);
+  await card.focus();
+  const before = await place();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".title-page")).toBeVisible();
+  expect(await place()).toBe(0);
+  await page.goBack();
+  await expect(heading(page, "Movies")).toBeVisible();
+  await expect.poll(place).toBe(before);
+});
+
+test("filters and sorting change the address and what is shown", async ({ page }) => {
+  await open(page, "movies");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  await filters.getByRole("checkbox", { name: /^Comedy/ }).check();
+  await filters
+    .getByRole("group", { name: "Original language" })
+    .getByRole("checkbox", { name: /^Hebrew/ })
+    .check();
+  await filters.getByRole("button", { name: /^Show/ }).click();
+  await expect(filters).toBeHidden();
+  const wanted = movies.filter((m) => m.genres.includes("Comedy") && m.language === "he");
+  await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
+  expect(page.url()).toContain("genre=Comedy&language=Hebrew");
+
+  await page.getByLabel("Sort by").selectOption("Year");
+  const newest = Math.max(...wanted.map((item) => item.year!));
+  await expect(cards(page).first()).toContainText(String(newest));
+  await page.getByRole("button", { name: "Reverse the order" }).click();
+  const oldest = Math.min(...wanted.map((item) => item.year!));
+  await expect(cards(page).first()).toContainText(String(oldest));
+
+  await page.reload();
+  await expect(cards(page).first()).toContainText(String(oldest));
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
+});
+
+test("filters find audio languages and videos without subtitles", async ({ page }) => {
+  await open(page, "movies?audio=Hebrew&subtitles=No+subtitles");
+  const wanted = movies.filter((m) => m.audio?.includes("he 5.1") && m.subtitles?.length === 0);
+  expect(wanted.length).toBeGreaterThan(0);
+  await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
+  await cards(page).first().click();
+  await expect(page.locator(".tracks").first()).toHaveText("Audio: Hebrew 5.1 · No subtitles");
+});
+
+test("search follows typing, in either language", async ({ page }) => {
+  await open(page, "home");
+  const box = page.getByRole("searchbox");
+  await box.fill("quiet harbor");
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(cards(page).filter({ hasText: "הנמל השקט" })).toBeVisible();
+  await box.fill("הנמל");
+  await expect(page.getByText("1 result", { exact: true })).toBeVisible();
+  await box.fill("no such thing");
+  await expect(page.getByText("Nothing in your library matches")).toBeVisible();
+  await page.goBack(); // typing is one step
+  await expect(heading(page, "Home")).toBeVisible();
+  await expect(box).toHaveValue("");
+});
+
+test("a movie page holds its copies and extras", async ({ page }) => {
+  await open(page, `title/${withExtras.target.id}`);
+  await expect(heading(page, withExtras.name)).toBeVisible();
+  await expect(page.getByText("A made-up story")).toBeVisible();
+  for (const name of ["2 copies", "Trailers", "Featurettes", "Behind the scenes", "Deleted scenes"])
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByText("On the set")).toBeVisible();
+  await expect(page.getByText("Director’s cut")).toBeVisible();
+});
+
+test("a series page shows seasons, episodes and gaps", async ({ page }) => {
+  await open(page, `title/${series.target.id}`);
+  await page.getByRole("button", { name: "Season 2" }).click();
+  await expect(page.getByRole("heading", { name: /^Season 2/ })).toBeVisible();
+  const season = sample.episodes.get(series.target.id)!.episodes.filter((e) => e.season === 2);
+  await expect(page.locator(".episodes > li")).toHaveCount(season.length);
+  await expect(page.locator(".episodes")).toContainText(season[0]!.name!);
+});
+
+test("something that is gone says so", async ({ page }) => {
+  await open(page, "title/unknown");
+  await expect(heading(page, "Not in your library")).toBeVisible();
+});
+
+test("a video without a poster shows its still image", async ({ page }) => {
+  const library = await openLibrary(page);
+  const file = { ...[...sample.files.values()][0]!, titleId: null, hasThumbnail: true };
+  await fill(library, {
+    titles: new Map(),
+    files: new Map([["still", file]]),
+    episodes: new Map(),
+  });
+  const image = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  await write({ [`${library}/thumbnails/still`]: { image, mime: "image/webp" } });
+  await page.goto("/#/other");
+  await expect(page.locator("img.poster")).toHaveAttribute("src", /^blob:/);
+});
+
+test("every screen works by keyboard alone", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "home");
+  const { keyboard } = page;
+  await expect(cards(page).first()).toBeVisible();
+
+  // Arrows, on Home and in the grid.
+  await keyboard.press("ArrowDown");
+  const first = await inFocus(page);
+  await keyboard.press("ArrowRight");
+  expect(await inFocus(page)).not.toBe(first);
+  await keyboard.press("ArrowLeft");
+  expect(await inFocus(page)).toBe(first);
+
+  await keyboard.press("g");
+  await keyboard.press("m");
+  await expect(heading(page, "Movies")).toBeVisible();
+  await expect(cards(page).first()).toBeVisible();
+  await keyboard.press("ArrowDown");
+  expect(await inFocus(page)).toBe(movies[0]!.key);
+  for (let i = 0; i < 12; i++) await keyboard.press("ArrowDown");
+  const deep = (await inFocus(page))!;
+  const columns = movies.findIndex((item) => item.key === deep) / 12;
+  expect(columns).toBeGreaterThan(1);
+  expect(Number.isInteger(columns)).toBe(true); // straight down
+  await keyboard.press("Enter");
+  await expect(page.locator(".title-page")).toBeVisible();
+  await keyboard.press("Escape");
+  await expect(heading(page, "Movies")).toBeVisible();
+  await expect.poll(() => inFocus(page)).toBe(deep);
+  await keyboard.press("End");
+  await expect.poll(() => inFocus(page)).toBe(movies.at(-1)!.key);
+  await keyboard.press("Home");
+  await expect.poll(() => inFocus(page)).toBe(movies[0]!.key);
+
+  // Filters
+  await keyboard.press("f");
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  await expect(filters).toBeVisible();
+  await keyboard.press("Space");
+  await expect(filters.getByRole("checkbox").first()).toBeChecked();
+  await keyboard.press("Escape");
+  await expect(filters).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Remove the filter/ })).toBeVisible();
+
+  // Search
+  await keyboard.press("/");
+  await keyboard.type("gmrf"); // letters are text here, not shortcuts
+  await expect(page.getByRole("searchbox")).toHaveValue("gmrf");
+  await keyboard.press("Control+a");
+  await keyboard.type(withExtras.name);
+  await expect(cards(page).first()).toContainText(withExtras.name);
+  await keyboard.press("ArrowDown");
+  expect(await inFocus(page)).not.toBeNull();
+
+  // Surprise me and the list of shortcuts
+  await keyboard.press("r");
+  await expect(page.locator(".title-page")).toBeVisible();
+  await keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(help).toContainText("Surprise me");
+  await keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await expect(page.locator(".title-page")).toBeVisible();
+});
+
+test("the command box finds titles and actions", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "home");
+  const { keyboard } = page;
+  await expect(cards(page).first()).toBeVisible();
+  await keyboard.press("Control+k");
+  const box = page.getByRole("dialog", { name: "Command box" });
+  await keyboard.type("go stand");
+  await expect(box.getByRole("option", { selected: true })).toContainText("Go to Stand-up");
+  await keyboard.press("Enter");
+  await expect(heading(page, "Stand-up")).toBeVisible();
+
+  await keyboard.press("Control+k");
+  await keyboard.type(series.name);
+  await expect(box.getByRole("option", { selected: true })).toContainText(series.name);
+  await keyboard.press("Enter");
+  await expect(heading(page, series.name)).toBeVisible();
+  await expect(box).toBeHidden();
+});
+
+test("a shortcut can be changed and reset", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "settings");
+  const { keyboard } = page;
+  // Other parts of the app add pages and actions, and two may not share keys.
+  const rows = await page.locator(".shortcut-settings li .more").allInnerTexts();
+  expect(rows.length).toBeGreaterThan(15);
+  expect(new Set(rows).size).toBe(rows.length);
+
+  await page.getByRole("button", { name: "Change the keys for “Surprise me”" }).click();
+  await keyboard.press("f");
+  await expect(page.getByText("already used for “Show filters”")).toBeVisible();
+  await keyboard.press("x");
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await page.reload();
+  await page.getByRole("link", { name: "Movies", exact: true }).click();
+  await expect(cards(page).first()).toBeVisible();
+  await keyboard.press("r");
+  await expect(heading(page, "Movies")).toBeVisible();
+  await keyboard.press("x");
+  await expect(page.locator(".title-page")).toBeVisible();
+
+  await page.goto("/#/settings");
+  await page.getByRole("button", { name: "Reset the keys for “Surprise me”" }).click();
+  await expect(page.getByText("The original keys are back")).toBeVisible();
+});
+
+for (const [name, size] of [
+  ["phone", { width: 360, height: 740 }],
+  ["tablet", { width: 820, height: 1180 }],
+] as const) {
+  test(`every screen fits and can be touched at ${name} size`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, "tested with a touch screen");
+    await page.setViewportSize(size);
+    await open(page, "home");
+    for (const address of [
+      "home",
+      "movies?genre=Drama",
+      "stand-up",
+      "music",
+      "search?q=harbor",
+      `title/${withExtras.target.id}`,
+      `title/${series.target.id}`,
+      "review",
+      "settings",
+      "about",
+    ]) {
+      await page.goto(`/#/${address}`);
+      await expect(page.locator("main h1")).toBeVisible();
+      if (/movies|stand-up|music|search/.test(address))
+        await expect(cards(page).first()).toBeVisible();
+      const width = await page.evaluate(() =>
+        Math.max(document.documentElement.scrollWidth, document.querySelector("main")!.scrollWidth),
+      );
+      expect(width, address).toBeLessThanOrEqual(size.width);
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("main :is(a, button, select, input), nav a")]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && (box.width < 40 || box.height < 36);
+          })
+          .map((element) => element.outerHTML.slice(0, 120)),
+      );
+      expect(small, address).toEqual([]);
+    }
+
+    await page.goto("/#/movies");
+    await expect(cards(page).first()).toBeVisible();
+    const top = (await cards(page).first().boundingBox())!.y;
+    const boxes = await Promise.all((await cards(page).all()).map((card) => card.boundingBox()));
+    const across = boxes.filter((box) => Math.abs(box!.y - top) < 2).length;
+    if (name === "phone") expect([2, 3]).toContain(across);
+    else expect(across).toBeGreaterThan(3);
+
+    await page.getByRole("button", { name: "Filters", exact: true }).tap();
+    await page.getByText(/^Comedy/).tap();
+    await page.getByRole("button", { name: /^Show/ }).tap();
+    await expect(page.getByRole("button", { name: /^Remove the filter/ })).toBeVisible();
+    if (name === "phone") {
+      await page.getByRole("button", { name: "More" }).tap();
+      await page.getByRole("dialog").getByRole("link", { name: "Stand-up" }).tap();
+      await expect(heading(page, "Stand-up")).toBeVisible();
+      await expect(page.getByRole("dialog")).toBeHidden();
+    }
+    await cards(page).first().tap();
+    await expect(page.locator(".title-page")).toBeVisible();
+  });
+}
+
+test("20,000 videos: few database reads, and quick to browse", async ({ page, isMobile }) => {
+  test.skip(isMobile, "measured once");
+  test.setTimeout(60_000);
+  const reads = () =>
+    page.evaluate(() => {
+      const { days } = JSON.parse(localStorage.getItem("vlm.usage") ?? '{"days":{}}') as {
+        days: Record<string, { reads: number }>;
+      };
+      return Object.values(days).reduce((sum, day) => sum + day.reads, 0);
+    });
+  const library = await openLibrary(page);
+  const empty = await reads();
+  const big = sampleLibrary();
+  await fill(library, big);
+  await page.goto("/#/movies");
+  await expect(page.getByText("2,500 movies")).toBeVisible();
+  // Changes arrive in up to 32 records, and the emulator may deliver one more than once.
+  await expect.poll(reads).toBeLessThanOrEqual(empty + 64);
+  const first = await reads();
+
+  await page.reload();
+  const start = Date.now();
+  await expect(page.getByText("2,500 movies")).toBeVisible();
+  expect(Date.now() - start).toBeLessThan(5000);
+  await page.waitForTimeout(500);
+  // The library record, this device and the check for changes.
+  expect((await reads()) - first).toBeLessThan(10);
+
+  // One changed record costs one read, and the page follows.
+  const before = await reads();
+  const [id, title] = [...big.titles].find(([, each]) => each.kind === "movie")!;
+  const changed = new Map([[id, { ...title, name: "000 Changed" }]]);
+  const only = sampleIndex({
+    titles: new Map([...big.titles, ...changed]),
+    files: big.files,
+  });
+  await write({
+    [`${library}/index/${shardOf(id)}`]: { ...only.get(shardOf(id))!, updatedAt: new Date() },
+  });
+  await expect(cards(page).first()).toContainText("000 Changed");
+  expect((await reads()) - before).toBeLessThanOrEqual(2);
+
+  // Typing and scrolling to the end stay quick, with few posters drawn.
+  const typing = Date.now();
+  await page.getByRole("searchbox").pressSequentially("lantern");
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(cards(page).first()).toContainText(/lantern/i);
+  expect(Date.now() - typing).toBeLessThan(4000);
+  await page.goto("/#/movies");
+  await page.locator("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
+  await expect(cards(page).last()).toBeVisible();
+  expect(await cards(page).count()).toBeLessThan(120);
+});

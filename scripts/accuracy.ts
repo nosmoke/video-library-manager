@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import {
   ANSWER_JSON_SCHEMA,
-  Catalog,
+  TitleFinder,
   INSTRUCTIONS,
   ITEMS_PER_QUESTION,
   REVIEW_BELOW,
@@ -19,7 +19,7 @@ import {
   questionFor,
   readAnswers,
   resolveItem,
-  type Item,
+  type QuestionItem,
 } from "../packages/core/src/index.ts";
 import { cases, judge } from "../packages/core/test/identify/names-file.ts";
 
@@ -59,7 +59,7 @@ const files = cases.map((c, index) => {
   return { id: String(index), rootId: rootName!, rootName: rootName!, path: rest.join("/") };
 });
 const items = groupItems(files);
-const batches: Item[][] = [];
+const batches: QuestionItem[][] = [];
 for (let i = 0; i < items.length; i += ITEMS_PER_QUESTION)
   batches.push(items.slice(i, i + ITEMS_PER_QUESTION));
 
@@ -71,7 +71,7 @@ const nothing = { search: () => Promise.resolve([]), details: () => Promise.reso
 const count = { right: 0, wrong: 0, asks: 0 };
 for (const [index, item] of batches.flat().entries()) {
   const answer = answers.flat()[index] ?? answerFromName(item.files[0]!);
-  const { links } = await resolveItem(item, answer, new Catalog(), nothing, "US", 0);
+  const { links } = await resolveItem(item, answer, new TitleFinder(), nothing, "US", 0);
   for (const { fileId, link } of links) {
     const expected = cases[Number(fileId)]!;
     // Without TMDB every movie would need a review, so only Claude's own doubt counts.

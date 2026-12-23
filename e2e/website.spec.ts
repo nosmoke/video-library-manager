@@ -45,6 +45,7 @@ test("the library index is loaded and followed, also by keyboard", async ({ page
   const uid = await ownerId();
   const video = (id: string) => ({ [id]: JSON.stringify(["root", `${id}.mkv`, 1]) });
 
+  await page.goto("/#/other");
   await writeIndex(uid, "00", { ...video("a"), ...video("b"), damaged: "{" });
   await expect(page.getByText("2 videos")).toBeVisible();
   await page.reload();
@@ -75,8 +76,9 @@ test("database use is counted", async ({ page }) => {
   await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
 
   const before = (await used())!;
+  await page.goto("/#/other");
   await writeIndex(uid, "00", { a: JSON.stringify(["root", "a.mkv", 1]) });
-  await expect(page.getByText("1 videos")).toBeVisible();
+  await expect(page.getByText("1 video", { exact: true })).toBeVisible();
   const after = (await used())!;
   expect(after.reads - before.reads).toBe(1);
   expect(after.downloadedBytes - before.downloadedBytes).toBeGreaterThan(50);
@@ -114,13 +116,17 @@ test("About shows versions, credits and release notes", async ({ page, isMobile 
 test("the website shows no Windows-only features", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
   const bar = page.getByRole("navigation").getByRole("link");
-  const others = ["Review", "Usage", "Settings", "About"];
+  const first = ["Home", "Movies", "TV series"];
+  const others =
+    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Files,Review,Usage,Settings,About".split(
+      ",",
+    );
   if (isMobile) {
-    await expect(bar).toHaveText(["Home", "Files"]);
+    await expect(bar).toHaveText(first);
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("dialog").getByRole("link")).toHaveText(others);
     await page.keyboard.press("Escape");
-  } else await expect(bar).toHaveText(["Home", "Files", ...others]);
+  } else await expect(bar).toHaveText([...first, ...others]);
   await page.goto("/#/identification");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await page.goto("/#/this-pc");

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  Catalog,
+  TitleFinder,
   SeriesFolders,
   answerFromName,
   betterOf,
@@ -21,7 +21,7 @@ import {
   withoutTmdb,
   type Answer,
   type Candidate,
-  type Item,
+  type QuestionItem,
   type TmdbDetails,
   type UnidentifiedFile,
 } from "../../src/index.ts";
@@ -183,7 +183,7 @@ const answer = (fields: Partial<Answer>): Answer => ({
 const resolve = (
   path: string,
   a: Answer,
-  catalog: Catalog,
+  catalog: TitleFinder,
   tmdb = tmdbWith(details(603, "The Matrix")),
 ) => resolveItem(groupItems([file(path)])[0]!, a, catalog, tmdb, "US", now);
 
@@ -198,7 +198,7 @@ describe("checking a match", () => {
     ...tmdbWith(...all),
     search: () => Promise.resolve(all.map((d) => candidate(d.ref.id, d.name, d.year))),
   });
-  const find = (item: Item, a: Answer, tmdb: ReturnType<typeof tmdbWith>) =>
+  const find = (item: QuestionItem, a: Answer, tmdb: ReturnType<typeof tmdbWith>) =>
     findInTmdb(tmdb, item, a, "US");
 
   test("a translated name counts, and an unrelated movie of that year does not", async () => {
@@ -280,7 +280,7 @@ describe("checking a match", () => {
 
 describe("linking files to titles", () => {
   test("a movie, its second copy and its extras share one page", async () => {
-    const catalog = new Catalog();
+    const catalog = new TitleFinder();
     const movie = await resolve("The Matrix.mkv", answer({}), catalog);
     expect(movie.titleId).toBe(await tmdbTitleId({ type: "movie", id: 603 }));
     expect(movie.newTitle).toMatchObject({ kind: "movie", source: "tmdb", tmdb: { id: 603 } });
@@ -302,14 +302,14 @@ describe("linking files to titles", () => {
     const found = await resolve(
       "l.mp4",
       answer({ title: "Lost", role: "trailer" }),
-      new Catalog(),
+      new TitleFinder(),
       lost,
     );
     expect(found).toMatchObject({ newTitle: { kind: "series" }, seasons: [0, 1] });
   });
 
   test("unknown and doubtful titles go to the review list, but still share a page", async () => {
-    const catalog = new Catalog();
+    const catalog = new TitleFinder();
     const unknown = await resolve("x.mkv", answer({ title: "Unknown" }), catalog);
     expect(unknown).toMatchObject({ newTitle: { source: "claude", tmdb: null } });
     expect(unknown.links[0]!.link).toMatchObject({ needsReview: true, reviewReason: "not-found" });
@@ -321,7 +321,7 @@ describe("linking files to titles", () => {
 
   test("songs with one name are told apart by their artist", async () => {
     const song = (performer: string) => answer({ kind: "music-video", title: "Hurt", performer });
-    const catalog = new Catalog();
+    const catalog = new TitleFinder();
     const first = await resolve("1.mkv", song("Nine Inch Nails"), catalog);
     const second = await resolve("2.mkv", song("Johnny Cash"), catalog);
     const again = await resolve("3.mkv", song("johnny cash"), catalog);
@@ -332,7 +332,7 @@ describe("linking files to titles", () => {
 
   test("every home video has its own page", async () => {
     const home = answer({ kind: "home-video", title: "Birthday", label: "Dana's birthday" });
-    const catalog = new Catalog();
+    const catalog = new TitleFinder();
     const [a, b] = [await resolve("1.mov", home, catalog), await resolve("2.mov", home, catalog)];
     expect(a.titleId).not.toBe(b.titleId);
     expect(a.newTitle?.name).toBe("Dana's birthday");
@@ -343,7 +343,7 @@ describe("linking files to titles", () => {
     const { links } = await resolve(
       "Lost pilot.mkv",
       answer({ kind: "series", title: "Lost" }),
-      new Catalog(),
+      new TitleFinder(),
       lost,
     );
     expect(links[0]!.link).toMatchObject({ season: null, reviewReason: "no-number" });
@@ -351,7 +351,11 @@ describe("linking files to titles", () => {
 
   test("a file that Claude did not answer about keeps its name and is reviewed", async () => {
     const lonely = file("some_clip.v2.mp4");
-    const { newTitle, links } = await resolve(lonely.path, answerFromName(lonely), new Catalog());
+    const { newTitle, links } = await resolve(
+      lonely.path,
+      answerFromName(lonely),
+      new TitleFinder(),
+    );
     expect(newTitle).toMatchObject({ name: "some clip v2", kind: "other", source: "file-name" });
     expect(links[0]!.link).toMatchObject({ needsReview: true, identifiedBy: "file-name" });
   });
@@ -439,7 +443,7 @@ describe("TMDB", () => {
   });
 
   test("a refresh keeps what the person typed, and a removed title loses TMDB's content", async () => {
-    const { newTitle } = await resolve("m.mkv", answer({}), new Catalog());
+    const { newTitle } = await resolve("m.mkv", answer({}), new TitleFinder());
     const edited = { ...newTitle!, name: "My name", userFields: ["name"] };
     const fresh = refreshTitle(edited, { ...details(603, "The Matrix"), overview: "New" }, now + 5);
     expect(fresh).toMatchObject({ name: "My name", overview: "New", tmdb: { fetchedAt: now + 5 } });

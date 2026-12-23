@@ -81,7 +81,7 @@ test("folders are added and scanned, and changes are followed", async ({ page })
   await expect(rows.filter({ hasText: "S01E01.mp4" })).toContainText(
     "Audio: English 5.1 · No subtitles",
   );
-  await page.getByRole("searchbox").fill("up mov");
+  await page.getByRole("searchbox", { name: "Search files" }).fill("up mov");
   await expect(rows).toHaveCount(2);
 
   await rename(join(folder, "Movies"), join(folder, "Films"));
@@ -191,6 +191,6 @@ test("a folder can be taken out of the library", async ({ page }) => {
   const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/roots`)).length).toBe(0);
   expect(await list(`libraries/${uid}/files`)).toEqual([]);
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
 });

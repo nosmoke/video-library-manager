@@ -14,7 +14,7 @@ export interface UnidentifiedFile {
 }
 
 /** One line in the question: a single file, or all episodes of one series in one place. */
-export interface Item {
+export interface QuestionItem {
   files: UnidentifiedFile[];
   isSeries: boolean;
 }
@@ -30,9 +30,9 @@ export function seriesGroup(file: { rootId: string; path: string }): string | nu
  * episodes take a few hundred questions. Items stay in folder order, because
  * neighbours help to understand each other.
  */
-export function groupItems(files: UnidentifiedFile[]): Item[] {
-  const items: Item[] = [];
-  const series = new Map<string, Item>();
+export function groupItems(files: UnidentifiedFile[]): QuestionItem[] {
+  const items: QuestionItem[] = [];
+  const series = new Map<string, QuestionItem>();
   for (const file of files.toSorted((a, b) => comparePaths(a, b))) {
     const group = seriesGroup(file);
     const known = group === null ? undefined : series.get(group);
@@ -137,7 +137,7 @@ Use the folders and the neighbouring entries as hints: a file called "trailer" b
 
 /** Items whose first answer could not be confirmed, with that answer. */
 export interface Retry {
-  item: Item;
+  item: QuestionItem;
   previous: Answer;
 }
 
@@ -157,7 +157,7 @@ export function retryQuestionFor(retries: Retry[]): string {
   );
 }
 
-export function questionFor(items: Item[]): string {
+export function questionFor(items: QuestionItem[]): string {
   return JSON.stringify(
     items.map((item, n) => ({
       n,
@@ -171,7 +171,7 @@ export function questionFor(items: Item[]): string {
  * Pairs answers with items. An item whose answer is missing or malformed gets
  * null, so that one bad entry does not cost the whole batch.
  */
-export function readAnswers(output: unknown, items: Item[]): (Answer | null)[] {
+export function readAnswers(output: unknown, items: QuestionItem[]): (Answer | null)[] {
   const list = z.object({ items: z.array(z.unknown()) }).safeParse(output);
   const answers: (Answer | null)[] = items.map(() => null);
   for (const raw of list.data?.items ?? []) {

@@ -6,7 +6,7 @@ import {
   retryQuestionFor,
   readAnswers,
   type Answer,
-  type Item,
+  type QuestionItem,
   type Retry,
 } from "@vlm/core";
 import { getLocalSettings } from "../local-settings.ts";
@@ -39,7 +39,7 @@ export function readClaudeOutput(output: string): unknown {
   throw new IdentifyError("failed", message);
 }
 
-export const askClaude = (items: Item[]) => ask(INSTRUCTIONS, questionFor(items), items);
+export const askClaude = (items: QuestionItem[]) => ask(INSTRUCTIONS, questionFor(items), items);
 
 /** Asks for another reading of names whose first answer could not be confirmed. */
 export const askClaudeAgain = (retries: Retry[]) =>
@@ -52,7 +52,7 @@ export const askClaudeAgain = (retries: Retry[]) =>
 async function ask(
   instructions: string,
   question: string,
-  items: Item[],
+  items: QuestionItem[],
 ): Promise<(Answer | null)[]> {
   let output: string;
   try {

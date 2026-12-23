@@ -1,0 +1,71 @@
+/** Finds titles by any of their names, their performer, year or files. */
+import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
+
+/**
+ * Text reduced to what people type: no accents, Hebrew vowel points, case or
+ * punctuation. "Amélie’s" becomes "amelies".
+ */
+export function searchable(text: string): string {
+  return text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\p{M}'’`׳״]/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+interface SearchText {
+  names: string[];
+  /** Names, performer and year. The leading space makes every word start with one. */
+  about: string;
+  files: string | null;
+}
+
+const texts = new WeakMap<Item, SearchText>();
+
+function textOf(item: Item): SearchText {
+  let text = texts.get(item);
+  if (!text) {
+    const names = [item.name, withoutArticle(item.name), ...item.otherNames].map(searchable);
+    const about = [...names, searchable(item.performer ?? ""), item.year ?? ""].join(" ");
+    text = { names: [...new Set(names)], about: ` ${about}`, files: null };
+    texts.set(item, text);
+  }
+  return text;
+}
+
+function filesText(item: Item, catalog: Catalog): string {
+  const text = textOf(item);
+  text.files ??= (item.target.type === "title" ? (catalog.filesOf.get(item.target.id) ?? []) : [])
+    .map((file) => searchable(`${file.path} ${file.label ?? ""} ${file.edition ?? ""}`))
+    .join(" ");
+  return text.files;
+}
+
+/** Higher is better, and 0 is no match. */
+function score(item: Item, catalog: Catalog | null, whole: string, words: string[]): number {
+  const { names, about } = textOf(item);
+  if (names.includes(whole)) return 7;
+  if (names.some((name) => name.startsWith(whole))) return 6;
+  if (names.some((name) => name.includes(` ${whole}`))) return 5;
+  if (words.every((word) => about.includes(` ${word}`))) return 4;
+  if (words.every((word) => about.includes(word))) return 3;
+  // "spiderman" also finds "Spider-Man", and the other way around.
+  const joined = whole.replaceAll(" ", "");
+  if (joined.length > 3 && names.some((name) => name.replaceAll(" ", "").includes(joined)))
+    return 2;
+  const files = catalog && filesText(item, catalog);
+  return files && words.every((word) => about.includes(word) || files.includes(word)) ? 1 : 0;
+}
+
+/** Best matches first. Nothing typed finds nothing. File names can be left out. */
+export function searchCatalog(catalog: Catalog, query: string, withFiles = true): Item[] {
+  const whole = searchable(query);
+  if (whole === "") return [];
+  const words = whole.split(" ");
+  return catalog.items
+    .map((item) => ({ item, score: score(item, withFiles ? catalog : null, whole, words) }))
+    .filter((match) => match.score > 0)
+    .toSorted((a, b) => b.score - a.score || Number(b.item.owned) - Number(a.item.owned))
+    .map(({ item }) => item);
+}

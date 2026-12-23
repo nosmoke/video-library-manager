@@ -152,13 +152,16 @@
   margin-bottom: 0;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   /* Large enough to touch, without moving the lines apart. */
   .about a {
     display: inline-block;
     margin: -12px 0;
     padding: 12px 0;
   }
+}
+
+@media (max-width: 720px) {
   .about-name {
     gap: 1rem;
     padding: 1.25rem;

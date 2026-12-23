@@ -2,10 +2,10 @@ import { expect, type Page } from "@playwright/test";
 
 /** Matches ALLOWED_EMAIL in the CI workflow. */
 export const OWNER = "owner@example.com";
-const PROJECT = "http://127.0.0.1:8080";
-const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
+export const PROJECT = "http://127.0.0.1:8080";
+export const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
 
-const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
+export const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
 
 export async function setFormatVersion(uid: string, version: number) {
   const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/libraries/${uid}`, {
