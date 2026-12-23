@@ -8,6 +8,7 @@ import { findFilmSeries, type FilmSeries } from "./film-series.ts";
 import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
+import type { FilmList } from "./releases.ts";
 
 export interface CatalogFile extends FileEntry {
   id: string;
@@ -29,7 +30,15 @@ export interface Item {
   minimumAge: number | null;
   posterPath: string | null;
   /** The movies it belongs with, also when no others are in the library. */
-  filmSeries: { id: string; name: string; posterPath: string | null } | null;
+  filmSeries: {
+    id: string;
+    name: string;
+    posterPath: string | null;
+    /** Null when TMDB does not have it. */
+    tmdbId: number | null;
+  } | null;
+  /** "m603" or "t1399"; see tmdbKeyOf. */
+  tmdb: string | null;
   /** The file whose still image stands in for a poster. */
   stillFrom: string | null;
   /** True when the movie, episode or video itself is there, and not only extras. */
@@ -57,7 +66,7 @@ export interface Catalog {
   /** In alphabetical order. */
   items: Item[];
   byKey: ReadonlyMap<string, Item>;
-  /** By ID. Only those with several movies here. */
+  /** By ID. Only those with several movies, here or elsewhere. */
   filmSeries: ReadonlyMap<string, FilmSeries>;
   /** The present files of every title, by path. Missing files are left out. */
   filesOf: ReadonlyMap<string, CatalogFile[]>;
@@ -99,6 +108,7 @@ function fileItem(file: CatalogFile): Item {
     minimumAge: null,
     posterPath: null,
     filmSeries: null,
+    tmdb: null,
     stillFrom: file.hasThumbnail ? file.id : null,
     owned: true,
     addedAt: file.addedAt,
@@ -136,8 +146,10 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
           id: normalizeName(title.filmSeries) || title.filmSeries,
           name: title.filmSeries,
           posterPath: title.filmSeriesPoster,
+          tmdbId: title.filmSeriesId || null,
         }
       : null,
+    tmdb: title.tmdb,
     stillFrom: [...main, ...files].find((file) => file.hasThumbnail)?.id ?? null,
     owned: main.length > 0,
     addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
@@ -169,11 +181,18 @@ export function buildCatalog(
   titles: ReadonlyMap<string, TitleEntry>,
   files: ReadonlyMap<string, FileEntry>,
   ignored: ReadonlySet<string> = new Set(),
+  films: ReadonlyMap<number, FilmList> = new Map(),
 ): Catalog {
+  // An ignored movie is there too, so it is not missing.
+  const held = new Set<string>();
   const ignoredTitles = new Set<string>();
   const filesOf = new Map<string, CatalogFile[]>();
   const items: Item[] = [];
   for (const [id, entry] of files) {
+    if (entry.titleId !== null && !entry.missing && !isExtra(entry.role)) {
+      const tmdb = titles.get(entry.titleId)?.tmdb;
+      if (tmdb) held.add(tmdb);
+    }
     if (ignored.has(id)) {
       if (entry.titleId !== null) ignoredTitles.add(entry.titleId);
       continue;
@@ -204,7 +223,7 @@ export function buildCatalog(
   return {
     items: sorted,
     byKey: new Map(sorted.map((item) => [item.key, item])),
-    filmSeries: findFilmSeries(sorted),
+    filmSeries: findFilmSeries(sorted, films, held),
     filesOf,
   };
 }

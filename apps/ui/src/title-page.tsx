@@ -2,11 +2,15 @@
 import {
   KIND_LABELS,
   describeAge,
+  episodeKey,
   episodeListSchema,
   fileTitle,
+  heldEpisodes,
   isExtra,
+  isOut as isReleased,
   describeShortTracks,
   preferredCopy,
+  readOutline,
   quality,
   seriesView,
   targetKey,
@@ -21,18 +25,19 @@ import {
   type SeriesSeason,
   type TitleKind,
 } from "@vlm/core";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
+import { SeriesNote } from "./releases.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
-import { fileName, itemName } from "./watching.ts";
+import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
@@ -155,6 +160,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
             ))}
             <p className="facts">{facts.join(" · ")}</p>
             <PartOf item={item} />
+            {isSeries && <SeriesNote item={item} isEnded={record?.isEnded ?? false} />}
             <ItemActions target={item.target} episodes={list?.episodes} />
             {!item.owned && (
               <p className="remark">
@@ -190,7 +196,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
           </div>
         </header>
         {isSeries ? (
-          <Series files={files} known={list?.episodes} route={route} />
+          <Series files={files} known={list?.episodes} titleId={item.target.id} route={route} />
         ) : (
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
@@ -277,13 +283,30 @@ const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${se
 function Series({
   files,
   known,
+  titleId,
   route,
 }: {
   files: CatalogFile[];
   known: EpisodeInfo[] | undefined;
+  titleId: string;
   route: Route;
 }) {
   const view = useMemo(() => seriesView(files, known), [files, known]);
+  const library = useLibrary();
+  const notOut = useMemo(() => {
+    const today = localDay();
+    return new Set(
+      readOutline(library.titles.get(titleId)?.outline ?? [])
+        .filter(({ date }) => !isReleased(date, today))
+        .map(episodeKey),
+    );
+  }, [library, titleId]);
+  const ignored = useMemo(() => {
+    const all = videosOf({ type: "title", id: titleId }, library)
+      .filter((id) => library.ignored.has(id))
+      .map((id) => [id, library.files.get(id)!] as const);
+    return heldEpisodes(new Map(all)).get(titleId) ?? new Set<string>();
+  }, [library, titleId]);
   const chosen = route.query.get("season");
   const season =
     view.seasons.find((each) => String(each.season) === chosen) ??
@@ -309,7 +332,7 @@ function Series({
           ))}
         </div>
       )}
-      {season && <Season season={season} />}
+      {season && <Season season={season} notOut={notOut} ignored={ignored} />}
       {view.unplaced.length > 0 && (
         <FileList title="Episode not known">
           {view.unplaced.map((file) => (
@@ -322,11 +345,28 @@ function Series({
   );
 }
 
-function Season({ season }: { season: SeriesSeason }) {
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
-  const isOut = ({ info, files }: SeriesEpisode) =>
-    files.length > 0 || !info?.airDate || info.airDate <= today;
-  const out = season.episodes.filter(isOut);
+function Season({
+  season,
+  notOut,
+  ignored,
+}: {
+  season: SeriesSeason;
+  /** By episodeKey, as is the next. */
+  notOut: ReadonlySet<string>;
+  ignored: ReadonlySet<string>;
+}) {
+  const today = localDay();
+  /** Null for one that is here. */
+  const absence = (episode: SeriesEpisode) => {
+    const { info, files } = episode;
+    if (files.length > 0) return null;
+    if (ignored.has(episodeKey(episode))) return "Ignored";
+    const isLater = notOut.has(episodeKey(episode)) || (info?.airDate ?? "") > today;
+    return isLater ? "Not out yet" : "Not in your library";
+  };
+  const out = season.episodes.filter((episode) =>
+    [null, "Not in your library"].includes(absence(episode)),
+  );
   const owned = out.filter((episode) => episode.files.length > 0).length;
   return (
     <section className="file-list">
@@ -347,7 +387,7 @@ function Season({ season }: { season: SeriesSeason }) {
       </h2>
       <ol className="episodes">
         {season.episodes.map((episode) => (
-          <Episode key={episode.episode} episode={episode} isOut={isOut(episode)} />
+          <Episode key={episode.episode} episode={episode} absence={absence(episode)} />
         ))}
       </ol>
       <Extras files={season.extras} about={seasonName(season.season)} />
@@ -355,7 +395,7 @@ function Season({ season }: { season: SeriesSeason }) {
   );
 }
 
-function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean }) {
+function Episode({ episode, absence }: { episode: SeriesEpisode; absence: string | null }) {
   const { info, files, extras } = episode;
   const [first] = files;
   const best = preferredCopy(files);
@@ -378,11 +418,7 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
       <span className="file-name" dir="auto">
         {name}
       </span>
-      <span className="facts">
-        {[...facts, !first && (isOut ? "Not in your library" : "Not out yet")]
-          .filter(Boolean)
-          .join(" · ")}
-      </span>
+      <span className="facts">{[...facts, absence].filter(Boolean).join(" · ")}</span>
       {best && <FileActions file={best} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (

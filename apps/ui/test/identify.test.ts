@@ -48,6 +48,7 @@ const library = (
     problem: null,
     files: new Map(Object.entries(files)),
     titles: new Map(Object.entries(titles)),
+    films: new Map(),
     ignored: new Set(ignored),
     ignoredMarks: { files: {}, folders: [] },
   }) as LibraryIndex;
@@ -87,6 +88,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     noStill: { has: () => false, add: () => {} },
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
+    saveFilms: () => Promise.resolve(),
     room: () => ({ reads: 10_000, writes: 10_000, resetsAt: new Date(Date.now() + 3_600_000) }),
     ...change,
   };
@@ -445,4 +447,69 @@ test("the review list joins the episodes of a series and keeps the rest apart", 
     }),
   );
   expect(items.map((item) => item.files.map(([id]) => id))).toEqual([["a", "b"], ["odd"]]);
+});
+
+test("lists of film series are fetched when missing or old, and removed when not needed", async () => {
+  const films = vi.fn((id: number) =>
+    Promise.resolve([{ id, name: "Movie", date: null, posterPath: null }]),
+  );
+  const saved: [number, boolean][] = [];
+  const { backend } = fakeBackend({
+    settings: () =>
+      Promise.resolve({ country: "US", sources: { tmdb: { films } } as unknown as Sources }),
+    saveFilms: (lists) => {
+      saved.push(...[...lists].map(([id, list]) => [id, list !== null] as [number, boolean]));
+      return Promise.resolve();
+    },
+  });
+  const part = (tmdbId: number) =>
+    title("Movie", { filmSeries: { name: `Series ${tmdbId}`, tmdbId, posterPath: null } });
+  const day = 24 * 3_600_000;
+  const known = {
+    ...library({}, { a: part(1), b: part(2), c: part(3), hand: title("Mine", { filmSeries: { name: "Mine" } }) }),
+    films: new Map([
+      [2, { fetchedAt: Date.now() - 8 * day, parts: [] }],
+      [3, { fetchedAt: Date.now() - 6 * day, parts: [] }],
+      [4, { fetchedAt: Date.now(), parts: [] }],
+    ]),
+  }; // prettier-ignore
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(known, false);
+  await runner.start();
+  expect(saved).toEqual([
+    [1, true],
+    [2, true],
+    [4, false],
+  ]);
+  await runner.start();
+  expect(films).toHaveBeenCalledTimes(2);
+});
+
+test("titles that an older version saved are looked up once more for what is missing", async () => {
+  const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
+  const gone = () => Promise.resolve(null);
+  const { backend } = fakeBackend({
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
+      }),
+    saveRefreshed,
+  });
+  const show = (id: number, outline: string[] | null) =>
+    title("Show", { kind: "series", tvmaze: { id }, outline });
+  // As version 0.7.7 packed a movie of a film series.
+  const old = {
+    ...title("Movie", { tmdb: { type: "movie", id: 5, fetchedAt: 1 } }),
+    filmSeries: "Series",
+  };
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({}, { a: show(1, null), b: show(2, []), old }), false); // prettier-ignore
+  await runner.start();
+  expect(saveRefreshed.mock.calls.flatMap(([fresh]) => fresh.map(({ id }) => id))).toEqual([
+    "a",
+    "old",
+  ]);
 });

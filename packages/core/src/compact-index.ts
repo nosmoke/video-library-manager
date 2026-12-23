@@ -31,6 +31,8 @@ export const INDEX_SHARDS = 32;
 export const indexShardSchema = z.looseObject({
   titles: z.record(z.string(), z.string()).default({}),
   files: z.record(z.string(), z.string()).default({}),
+  /** The movies of each film series, by its number in TMDB; see packFilms. Only the index has them. */
+  films: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
 });
 export type IndexShard = z.infer<typeof indexShardSchema>;
@@ -63,6 +65,10 @@ export interface TitleEntry {
   /** The name of the film series, "" when it is in none, or null when nobody looked. */
   filmSeries: string | null;
   filmSeriesPoster: string | null;
+  /** Its number in TMDB, 0 when TMDB does not have it, or null when nobody looked. */
+  filmSeriesId: number | null;
+  /** The episodes of a series; see episodeOutline. Null when nobody looked. */
+  outline: string[] | null;
 }
 
 export interface FileEntry {
@@ -130,6 +136,8 @@ export function packTitle(title: Title): string {
     title.tvmaze && (title.tvmaze.id ?? 0),
     title.filmSeries && (title.filmSeries.name ?? ""),
     title.filmSeries?.posterPath ?? null,
+    title.filmSeries?.name ? (title.filmSeries.tmdbId ?? 0) : null,
+    title.outline,
   ]);
 }
 
@@ -152,6 +160,8 @@ export function unpackTitle(packed: string): TitleEntry {
     tvmaze: number(at(12)),
     filmSeries: text(at(13)),
     filmSeriesPoster: text(at(14)),
+    filmSeriesId: number(at(15)),
+    outline: list(at(16)),
   };
 }
 

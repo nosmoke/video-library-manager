@@ -70,6 +70,8 @@ test("a title survives packing", () => {
     tvmaze: 526,
     filmSeries: "",
     filmSeriesPoster: null,
+    filmSeriesId: null,
+    outline: null,
     addedAt: now,
   });
 });

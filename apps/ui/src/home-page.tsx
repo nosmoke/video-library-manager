@@ -8,6 +8,7 @@ import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
 import { ShownCard } from "./poster.tsx";
+import { ReleasesRow } from "./releases.tsx";
 import { href } from "./route.ts";
 import { ContinueWatching } from "./watching-parts.tsx";
 
@@ -49,6 +50,7 @@ export function HomePage() {
       <h1>Home</h1>
       <LibraryStatus />
       <ContinueWatching />
+      <ReleasesRow />
       {ready && files.size === 0 && whole.files.size > 0 && (
         <section className="empty">
           <h2>Nothing to see in this profile</h2>

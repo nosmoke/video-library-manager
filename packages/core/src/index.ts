@@ -15,6 +15,7 @@ export * from "./next-episode.ts";
 export * from "./paths.ts";
 export * from "./posters.ts";
 export * from "./quota.ts";
+export * from "./releases.ts";
 export * from "./search.ts";
 export * from "./series.ts";
 export * from "./usage.ts";

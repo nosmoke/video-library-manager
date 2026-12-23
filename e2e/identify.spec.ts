@@ -56,7 +56,12 @@ const TVMAZE_LOST = {
   externals: { thetvdb: 73739 },
   image: { medium: "https://static.tvmaze.com/uploads/images/medium_portrait/0/1.jpg" },
 }; // prettier-ignore
-const EPISODES = [1, 2, 3].map((number) => ({ season: 1, number, name: `Part ${number}` }));
+const EPISODES = [1, 2, 3, 4].map((number) => ({
+  season: 1,
+  number,
+  name: `Part ${number}`,
+  airdate: number < 4 ? "2004-09-22" : "2999-01-01",
+}));
 const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg", belongs_to_collection: { id: 2344, name: "The Matrix Collection" } }; // prettier-ignore
 
 test.beforeEach(async ({ page }) => {
@@ -89,7 +94,14 @@ test.beforeEach(async ({ page }) => {
         ? { tv_results: [LOST] }
         : url.pathname.includes("/search/")
           ? { results }
-          : title,
+          : url.pathname.includes("/collection/")
+            ? {
+                parts: [
+                  MATRIX,
+                  { id: 604, title: "The Matrix Reloaded", release_date: "2003-05-15" },
+                ],
+              }
+            : title,
       headers: { "Access-Control-Allow-Origin": "*" },
     });
   });
@@ -179,6 +191,14 @@ test("scanned videos are identified, and a correction survives moving and rescan
     .toBe(true);
   const uid = await ownerId();
   expect(await list(`libraries/${uid}/thumbnails`)).toHaveLength(1);
+
+  // What else there is was saved with them.
+  await page.goto("/#/missing");
+  const main = page.getByRole("main");
+  await expect(main.getByText("S1 E3", { exact: true })).toBeVisible();
+  await expect(main.getByText("1 Jan 2999")).toBeVisible();
+  await expect(main.getByText("The Matrix Reloaded (2003)")).toBeVisible();
+  await page.goto("/#/identification");
 
   // The person says that the trailer is something else.
   const trailer = files["Movies/The Matrix trailer.mp4"]!;

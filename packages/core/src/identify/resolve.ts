@@ -19,8 +19,12 @@ import { tmdbKeyOf, type TitleDetails, type TmdbType } from "./tmdb.ts";
 export const REVIEW_BELOW = 0.7;
 
 const DAY = 24 * 60 * 60 * 1000;
-/** Series gain episodes, so they are refreshed often. The limit for all is six months. */
-const REFRESH_AFTER: Record<TmdbType, number> = { movie: 150 * DAY, tv: 30 * DAY };
+/** Episodes and their dates change while a series runs. The limit for all is six months. */
+const REFRESH_AFTER: Record<TmdbType | "running", number> = {
+  movie: 150 * DAY,
+  tv: 30 * DAY,
+  running: 3 * DAY,
+};
 
 export type FileLink = Pick<
   VideoFile,
@@ -138,8 +142,9 @@ function sourceFields(
   now: number,
   filmSeries: Title["filmSeries"] = NO_FILM_SERIES,
 ) {
-  const { ref, posterPath, tvmaze } = details;
-  const refreshAt = now + REFRESH_AFTER[ref?.type ?? "tv"];
+  const { ref, posterPath, tvmaze, isEnded = false } = details;
+  const type = ref?.type ?? "tv";
+  const refreshAt = now + REFRESH_AFTER[type === "tv" && !isEnded ? "running" : type];
   return {
     name: details.name,
     originalName: details.originalName,
@@ -150,6 +155,7 @@ function sourceFields(
     overview: details.overview,
     minimumAge: details.minimumAge,
     ratingLabel: details.ratingLabel,
+    isEnded,
     tmdb: ref && { ...ref, posterPath, fetchedAt: now, refreshAt },
     filmSeries: ref?.type === "movie" ? (details.filmSeries ?? filmSeries) : null,
     tvmaze:
@@ -188,6 +194,8 @@ export function withoutDetails(title: Title, now: number): Title {
     tmdb: null,
     tvmaze: null,
     filmSeries: title.filmSeries?.tmdbId ? null : title.filmSeries,
+    outline: null,
+    isEnded: false,
     updatedAt: now,
   };
 }

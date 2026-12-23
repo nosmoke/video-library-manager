@@ -51,6 +51,7 @@ const library: LibraryIndex = {
     ["hd", file({ titleId: "film", type: "movie", height: 1080 })],
     ["loose", file({ type: null, path: "a/home.mp4" })],
   ]),
+  films: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [] },
 };

@@ -12,7 +12,14 @@ import { usageMeter } from "../usage-meter.ts";
 import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
-import { saveIdentified, saveRefreshed, saveStills, titlesToRefresh, type Store } from "./save.ts";
+import {
+  saveFilms,
+  saveIdentified,
+  saveRefreshed,
+  saveStills,
+  titlesToRefresh,
+  type Store,
+} from "./save.ts";
 import { readSharedSettings } from "../shared-settings.ts";
 
 export const identifier = new Runner();
@@ -72,6 +79,7 @@ function backendFor(store: Store): Backend {
       return titlesToRefresh(store, 50, ratingCountryChangedAt);
     },
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
+    saveFilms: (lists) => saveFilms(store, lists),
     room: () => usageMeter.room(),
   };
 }

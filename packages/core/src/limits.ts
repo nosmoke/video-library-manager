@@ -8,10 +8,12 @@ import {
   type VideoType,
 } from "./format.ts";
 import { isInFolder, pathKey } from "./paths.ts";
+import type { FilmList } from "./releases.ts";
 
 export interface LibraryEntries {
   titles: ReadonlyMap<string, TitleEntry>;
   files: ReadonlyMap<string, FileEntry>;
+  films?: ReadonlyMap<number, FilmList>;
 }
 
 /** The highest age of kid-friendly mode when no age was chosen. */
@@ -80,7 +82,8 @@ const allows = <T>(chosen: readonly T[], value: T | null) =>
  * A title on a list covers all its files, but a file or folder that is hidden
  * stays hidden inside a title that is shown. A title of which every full video
  * is hidden disappears with its trailers and other extras. A file that has not
- * been identified has no type, genre, language or rating.
+ * been identified has no type, genre, language or rating. Movies that only a film
+ * series lists are left out, because nobody knows their rating.
  */
 export function limitLibrary<T extends LibraryEntries>(
   library: T,
@@ -143,7 +146,7 @@ export function limitLibrary<T extends LibraryEntries>(
   // Without its title, a file would appear on its own.
   for (const [id, { titleId }] of files)
     if (titleId !== null && library.titles.has(titleId) && !titles.has(titleId)) files.delete(id);
-  return { ...library, titles, files };
+  return { ...library, titles, files, films: new Map() };
 }
 
 /** Every folder that holds videos, with those above it, for choosing from. */

@@ -12,11 +12,13 @@
     { "collectionGroup": "files", "fieldPath": "subtitles", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "titles", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "files", "indexes": [] },
+    { "collectionGroup": "index", "fieldPath": "films", "indexes": [] },
     { "collectionGroup": "settings", "fieldPath": "files", "indexes": [] },
     { "collectionGroup": "settings", "fieldPath": "folders", "indexes": [] },
     { "collectionGroup": "thumbnails", "fieldPath": "image", "indexes": [] },
     { "collectionGroup": "episodes", "fieldPath": "episodes", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "overview", "indexes": [] },
+    { "collectionGroup": "titles", "fieldPath": "outline", "indexes": [] },
     { "collectionGroup": "items", "fieldPath": "watched", "indexes": [] }
   ]
 }
