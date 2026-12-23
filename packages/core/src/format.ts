@@ -84,6 +84,8 @@ export const sharedSettingsSchema = z.looseObject({
     .string()
     .regex(/^[A-Z]{2}$/)
     .default("US"),
+  /** The person's own TMDB key. Only their library holds it, never a build. */
+  tmdbKey: z.string().nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
@@ -181,6 +183,8 @@ export const titleSchema = z.looseObject({
       posterPath: z.string().nullable().default(null),
       /** TMDB data must be refreshed within six months. */
       fetchedAt: timestamp,
+      /** When to fetch it again. */
+      refreshAt: timestamp.default(0),
     })
     .nullable()
     .default(null),

@@ -58,6 +58,7 @@ test("a title survives packing", () => {
     genres: ["Drama"],
     minimumAge: 12,
     posterPath: "/poster.jpg",
+    tmdb: "t1",
     addedAt: now,
   });
 });

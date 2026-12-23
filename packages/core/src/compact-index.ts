@@ -20,6 +20,7 @@ import {
   type VideoFile,
   type VideoType,
 } from "./format.ts";
+import { tmdbKeyOf } from "./identify/tmdb.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
 export const INDEX_SHARDS = 32;
@@ -52,6 +53,8 @@ export interface TitleEntry {
   minimumAge: number | null;
   posterPath: string | null;
   addedAt: number;
+  /** "m603" for a movie and "t1399" for a series in TMDB; see tmdbKeyOf. */
+  tmdb: string | null;
 }
 
 export interface FileEntry {
@@ -106,6 +109,7 @@ export function packTitle(title: Title): string {
     title.minimumAge,
     title.tmdb?.posterPath ?? null,
     Math.floor(title.createdAt / 1000),
+    title.tmdb && tmdbKeyOf(title.tmdb),
   ]);
 }
 
@@ -124,6 +128,7 @@ export function unpackTitle(packed: string): TitleEntry {
     minimumAge: number(at(8)),
     posterPath: text(at(9)),
     addedAt: (number(at(10)) ?? 0) * 1000,
+    tmdb: text(at(11)),
   };
 }
 

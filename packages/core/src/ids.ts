@@ -25,8 +25,12 @@ export async function newFileId(
   size: number,
   contentFingerprint: string,
 ): Promise<string> {
-  const text = [rootId, path, String(size), contentFingerprint].join("\0");
-  return base64Url((await sha256(encoder.encode(text))).slice(0, 15));
+  return hashedId(rootId, path, String(size), contentFingerprint);
+}
+
+/** A short ID that follows from its parts, so that every device gets the same one. */
+export async function hashedId(...parts: string[]): Promise<string> {
+  return base64Url((await sha256(encoder.encode(parts.join("\0")))).slice(0, 15));
 }
 
 /** Bytes to read from each end of a file for its fingerprint. */

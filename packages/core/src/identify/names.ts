@@ -1,0 +1,64 @@
+/** What can be read from a file name with certainty, without asking Claude. */
+
+const EPISODE =
+  /(?<![a-z0-9])s(\d{1,2})[ ._-]*e(\d{1,4})(?:[ ._-]*(?:-|e|-[ ._]*e)(\d{1,4})(?!\d|p))?/i;
+const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
+const SEASON_FOLDER =
+  /^(season|series|staffel|saison|temporada|עונה)[ ._-]*\d+$|^s\d{1,2}$|^specials$/i;
+const EXTRA =
+  /(?<![\p{L}\d])(trailers?|teasers?|promos?|featurettes?|extras?|bonus|behind[ ._-]the[ ._-]scenes|making[ ._-]of|deleted[ ._-]scenes?|interviews?|bloopers?|gag[ ._-]reel|recap|sample)(?![\p{L}\d])/iu;
+
+/** Lower case, without accents, punctuation or a leading article. For comparing only. */
+export function normalizeName(name: string): string {
+  const plain = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll("&", " and ")
+    .replace(/['’`]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  return plain.replace(/^(the|a|an) (?=.)/, "");
+}
+
+export function splitPath(path: string): { folders: string[]; stem: string } {
+  const folders = path.split("/");
+  const file = folders.pop() ?? "";
+  return { folders, stem: file.replace(/\.[a-z0-9]{2,5}$/i, "") };
+}
+
+export interface EpisodeName {
+  season: number;
+  episode: number;
+  episodeEnd: number | null;
+  /** Same for every episode of one series in one place, whatever its season. */
+  group: string;
+}
+
+/**
+ * Reads names such as "Show.S01E02-E03.mkv" and "Show 1x02.avi". Returns null
+ * for anything less clear, and for extras, which need a closer look.
+ */
+export function parseEpisode(path: string): EpisodeName | null {
+  const { folders, stem } = splitPath(path);
+  const match = EPISODE.exec(stem) ?? EPISODE_X.exec(stem);
+  if (!match) return null;
+  const parents = folders.filter((folder) => !SEASON_FOLDER.test(folder.trim()));
+  // Only the nearest folder: a whole library may be inside one called "Extras".
+  if (EXTRA.test(folders.at(-1) ?? "") || EXTRA.test(stem.slice(match.index))) return null;
+  const [season, episode] = [Number(match[1]), Number(match[2])];
+  const end = match[3] === undefined ? null : Number(match[3]);
+  return {
+    season,
+    episode,
+    episodeEnd: end !== null && end > episode && end - episode < 30 ? end : null,
+    group: `${parents.join("/").toLowerCase()}|${normalizeName(stem.slice(0, match.index))}`,
+  };
+}
+
+/** A readable name for a video that nothing else is known about. */
+export function nameFromPath(path: string): string {
+  const { stem } = splitPath(path);
+  const spaced = stem.includes(" ") ? stem : stem.replace(/[._]+/g, " ");
+  return spaced.trim() || path;
+}
