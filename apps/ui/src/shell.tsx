@@ -54,7 +54,7 @@ export function Shell({
       ) : (
         <nav aria-label="Main">
           <span className="brand">
-            <img src="/icon.svg" alt="" width="28" height="28" />
+            <img src="/icon-small.png" alt="" width="28" height="28" />
             Video Library
           </span>
           {PAGES.map((page, index) => (

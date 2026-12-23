@@ -128,7 +128,7 @@ function Gate({ children }: { children: ReactNode }) {
   return (
     <div className="gate">
       <main>
-        <img src="/icon.svg" alt="" width="72" height="72" />
+        <img src="/icon-192.png" alt="" width="96" height="96" />
         <h1>Video Library Manager</h1>
         {children}
       </main>

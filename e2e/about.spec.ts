@@ -47,3 +47,18 @@ test("the website notices a newer version and reloads to get it", async ({ page 
 test("the build publishes its own version", async ({ request }) => {
   expect(await (await request.get("/version.json")).json()).toEqual({ version: versions.web });
 });
+
+test("every icon of the website exists", async ({ page, request }) => {
+  await page.goto("/");
+  const links = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((all) => all.map((link) => link.getAttribute("href")!));
+  const manifest = (await (await request.get("/manifest.webmanifest")).json()) as {
+    icons: { src: string }[];
+  };
+  for (const path of [...links, ...manifest.icons.map((icon) => icon.src)])
+    expect((await request.get(path)).headers()["content-type"], path).toMatch(/^image\//);
+  // The one on the sign-in screen has loaded.
+  const shown = page.getByRole("main").locator("img");
+  await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
+});

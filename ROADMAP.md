@@ -41,3 +41,5 @@ position, and streaming to the website.
 - Links to other folders inside a library folder are not followed, because they can form a circle.
 - Both apps look for a newer version by themselves and in About, and install or load it only when
   asked.
+- The icon is one detailed picture. Sizes up to 32 pixels use only its clapperboard and play button,
+  because the whole picture is unreadable there.
