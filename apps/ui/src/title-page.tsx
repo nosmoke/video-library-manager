@@ -22,6 +22,7 @@ import {
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
+import { Choose, CorrectButton, CorrectionArea } from "./correct-title.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -97,51 +98,54 @@ function Details({ item, route }: { item: Item; route: Route }) {
   ].filter(Boolean);
 
   return (
-    <article className="title-page">
-      <header>
-        <Poster item={item} large />
-        <div>
-          <h1 dir="auto">{item.name}</h1>
-          {item.otherNames.map((name) => (
-            <p key={name} className="other-name" dir="auto">
-              {name}
-            </p>
-          ))}
-          <p className="facts">{facts.join(" · ")}</p>
-          <ItemActions target={item.target} episodes={list?.episodes} />
-          {!item.owned && (
-            <p className="remark">
-              Not in your library.{" "}
-              {item.extras > 0 ? `You have only ${plural(item.extras, "extra")} for it.` : ""}
-            </p>
-          )}
-          {(item.performer || (section && item.genres.length > 0)) && (
-            <div className="chips" data-arrows>
-              {item.performer && (
-                <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
-                  <bdi>{item.performer}</bdi>
-                </a>
-              )}
-              {section &&
-                item.genres.map((genre) => (
-                  <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
-                    {genre}
+    <CorrectionArea target={item.target} route={route}>
+      <article className="title-page">
+        <header>
+          <Poster item={item} large />
+          <div>
+            <h1 dir="auto">{item.name}</h1>
+            {item.otherNames.map((name) => (
+              <p key={name} className="other-name" dir="auto">
+                {name}
+              </p>
+            ))}
+            <p className="facts">{facts.join(" · ")}</p>
+            <ItemActions target={item.target} episodes={list?.episodes} />
+            {!item.owned && (
+              <p className="remark">
+                Not in your library.{" "}
+                {item.extras > 0 ? `You have only ${plural(item.extras, "extra")} for it.` : ""}
+              </p>
+            )}
+            {(item.performer || (section && item.genres.length > 0)) && (
+              <div className="chips" data-arrows>
+                {item.performer && (
+                  <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
+                    <bdi>{item.performer}</bdi>
                   </a>
-                ))}
-            </div>
-          )}
-          {record?.overview && <p dir="auto">{record.overview}</p>}
-        </div>
-      </header>
-      {isSeries ? (
-        <Series files={files} known={list?.episodes} route={route} />
-      ) : (
-        <>
-          <Copies files={files.filter((file) => !isExtra(file.role))} />
-          <Extras files={files.filter((file) => isExtra(file.role))} />
-        </>
-      )}
-    </article>
+                )}
+                {section &&
+                  item.genres.map((genre) => (
+                    <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
+                      {genre}
+                    </a>
+                  ))}
+              </div>
+            )}
+            {record?.overview && <p dir="auto">{record.overview}</p>}
+            <CorrectButton target={item.target} />
+          </div>
+        </header>
+        {isSeries ? (
+          <Series files={files} known={list?.episodes} route={route} />
+        ) : (
+          <>
+            <Copies files={files.filter((file) => !isExtra(file.role))} />
+            <Extras files={files.filter((file) => isExtra(file.role))} />
+          </>
+        )}
+      </article>
+    </CorrectionArea>
   );
 }
 
@@ -203,6 +207,7 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   ].filter(Boolean);
   return (
     <li>
+      <Choose files={[file]} name={name} />
       <span className="file-name" dir="auto">
         {name}
       </span>
@@ -240,11 +245,11 @@ function Series({
             <button
               key={each.season}
               aria-pressed={each === season}
-              onClick={() =>
-                replace(
-                  href("title", route.id, new URLSearchParams({ season: String(each.season) })),
-                )
-              }
+              onClick={() => {
+                const query = new URLSearchParams(route.query);
+                query.set("season", String(each.season));
+                replace(href("title", route.id, query));
+              }}
             >
               {seasonName(each.season)}
             </button>
@@ -273,6 +278,13 @@ function Season({ season }: { season: SeriesSeason }) {
   return (
     <section className="file-list">
       <h2>
+        <Choose
+          files={[
+            ...season.episodes.flatMap(({ files, extras }) => [...files, ...extras]),
+            ...season.extras,
+          ]}
+          name={`all of ${seasonName(season.season)}`}
+        />
         {seasonName(season.season)}{" "}
         <small>
           {owned === out.length
@@ -309,6 +321,7 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
   return (
     <li className={first ? undefined : "absent"}>
       <span className="episode-number">{episode.episode}</span>
+      {files.length === 1 && <Choose files={files} name={`episode ${episode.episode}`} />}
       <span className="file-name" dir="auto">
         {name}
       </span>
@@ -321,6 +334,7 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
         <Fragment key={file.id}>
+          {files.length > 1 && <Choose files={[file]} name={file.path} />}
           <Tracks file={file} />
           <FilePath path={file.path} />
         </Fragment>
