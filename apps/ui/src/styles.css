@@ -539,6 +539,9 @@ select {
 .seasons {
   margin-top: 2rem;
 }
+.seasons + .seasons {
+  margin-top: 0.75rem;
+}
 .file-list h2 small {
   font-weight: 400;
   color: var(--quiet);

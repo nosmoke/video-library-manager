@@ -157,3 +157,30 @@ test("a limited profile sees no movies whose rating is not known", async ({ page
   await expect(line(page, "The Harbor").first()).toBeVisible();
   await expect(line(page, "Lantern Forever")).toBeHidden();
 });
+
+test("a series page can show only what is in the library, and remembers it", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/#/title/harbor");
+  const main = page.getByRole("main");
+  const seasons = main.getByRole("group", { name: "Seasons" }).getByRole("button");
+  const names = main.locator(".episodes > li .file-name");
+  const only = main.getByRole("button", { name: "Only episodes I have" });
+  await expect(seasons).toHaveText(["Season 1", "Season 2", "Season 3"]);
+  await expect(names).toHaveText(["Part 1", "Part 2", "Part 3", "Part 4"]);
+  await only.click();
+  await expect(only).toHaveAttribute("aria-pressed", "true");
+  await expect(seasons).toHaveText(["Season 1", "Season 3"]);
+  await expect(names).toHaveText(["Part 1", "Part 2", "Part 4"]);
+  await expect(main.getByText("3 of 4 episodes")).toBeVisible();
+
+  // A season that is not here cannot stay open.
+  await page.goto("/#/title/harbor?season=2");
+  await page.reload();
+  await expect(names).toHaveText(["Part 1", "Part 2", "Part 4"]);
+  if (isMobile) await only.click();
+  else await page.keyboard.press("o");
+  await expect(names).toHaveText(["Part 1", "Part 2"]);
+  await expect(only).toHaveAttribute("aria-pressed", "false");
+});
