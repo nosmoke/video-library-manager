@@ -78,6 +78,9 @@ test("folders are added and scanned, and changes are followed", async ({ page })
   const rows = page.getByRole("row");
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: "הסרט שלי.mkv" })).toContainText("1:02:05");
+  await expect(rows.filter({ hasText: "S01E01.mp4" })).toContainText(
+    "Audio: English 5.1 · No subtitles",
+  );
   await page.getByRole("searchbox", { name: "Search files" }).fill("up mov");
   await expect(rows).toHaveCount(2);
 
@@ -98,6 +101,24 @@ test("folders are added and scanned, and changes are followed", async ({ page })
   await expect(page.getByText("4 videos")).toBeVisible();
   await page.keyboard.press("F5");
   await expect(page.getByText("Scan finished: no changes.")).toBeVisible();
+});
+
+test("subtitle files are found, and followed when they change", async ({ page }) => {
+  await putVideos(folder, ["Up.mkv", "Subs/2_Hebrew.srt"]);
+  await openThisPc(page);
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "1 new.");
+  await page.getByRole("link", { name: "Files" }).click();
+  await expect(page.getByText("Audio: English 5.1 · Subtitles: Hebrew")).toBeVisible();
+
+  await rm(join(folder, "Subs"), { recursive: true });
+  await putVideos(folder, ["Up.en.srt"]);
+  await page.getByRole("link", { name: "This PC" }).click();
+  await scan(page, "1 with new audio or subtitle details.");
+  await page.getByRole("link", { name: "Files" }).click();
+  await expect(page.getByText("Audio: English 5.1 · Subtitles: English")).toBeVisible();
+  const [file] = await list(`libraries/${await ownerId()}/files`);
+  expect(JSON.stringify(file!.fields.subtitles)).toContain("Up.en.srt");
 });
 
 test("the usage counts match what the database received", async ({ page }) => {

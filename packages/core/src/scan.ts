@@ -5,6 +5,7 @@
 import type { FileEntry } from "./compact-index.ts";
 import { newFileId } from "./ids.ts";
 import { isInFolder, pathKey } from "./paths.ts";
+import type { Tracks, TracksInside } from "./tracks.ts";
 
 /** What listing a folder tells about a video. */
 export interface ListedFile {
@@ -26,11 +27,15 @@ export interface FileFacts extends Content {
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  /** Null for a format that cannot be read. Missing if an older version opened the file. */
+  tracks?: TracksInside | null;
 }
 
 export interface ListedRoot {
   rootId: string;
   files: ListedFile[];
+  /** Stored paths of the subtitle files. */
+  subtitles: string[];
   /** Folders inside it that could not be opened. Nothing in them counts as gone. */
   unreadable: string[];
 }
@@ -43,13 +48,22 @@ export const isUnchanged = (file: ListedFile, facts: FileFacts | undefined): boo
   facts !== undefined && facts.size === file.size && facts.modifiedAt === file.modifiedAt;
 
 export type Change =
-  | { kind: "added"; id: string; rootId: string; path: string; facts: FileFacts }
+  | {
+      kind: "added";
+      id: string;
+      rootId: string;
+      path: string;
+      facts: FileFacts;
+      /** Filled in by the scanner, for new content. */
+      tracks?: Tracks;
+    }
   | {
       kind: "updated";
       id: string;
       rootId: string;
       path: string;
       facts: FileFacts;
+      tracks?: Tracks;
       /** What to tell the person; a file can be found again and moved at once. */
       moved: boolean;
       replaced: boolean;
@@ -102,6 +116,27 @@ export function findGone(roots: ListedRoot[], known: ReadonlyMap<string, FileEnt
     if (!root || root.unreadable.some((folder) => isInFolder(entry.path, folder))) return [];
     return [id];
   });
+}
+
+/**
+ * Whether to read the audio tracks and subtitles of a file in the library
+ * again. `beside` are the languages of its subtitle files now, in short form.
+ */
+export function needsTracks(
+  { missing, titleId, audio, subtitles }: FileEntry,
+  facts: FileFacts | undefined,
+  beside: string[],
+): boolean {
+  if (missing || !facts) return false;
+  if (audio === null && subtitles === null) {
+    // Identification writes the record anyway, and reads them for that.
+    if (titleId === null) return false;
+    return facts.tracks !== null || beside.length > 0;
+  }
+  const inside = new Set(subtitles?.filter((language) => !language.endsWith("+")));
+  const expected = beside.filter((language) => !inside.has(language.slice(0, -1)));
+  const saved = subtitles?.filter((language) => language.endsWith("+")) ?? [];
+  return expected.toSorted().join() !== saved.toSorted().join();
 }
 
 /**

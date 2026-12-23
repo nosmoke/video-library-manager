@@ -11,3 +11,4 @@ export * from "./search.ts";
 export * from "./series.ts";
 export * from "./usage.ts";
 export * from "./scan.ts";
+export * from "./tracks.ts";
