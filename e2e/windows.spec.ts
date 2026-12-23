@@ -1,64 +1,36 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { expect, test } from "@playwright/test";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import versions from "../versions.json" with { type: "json" };
+import { appPage, call, startApp } from "./windows-app.ts";
 
-/** Starts the real app and connects to the web view inside its window. */
-const app = process.env.VLM_WINDOWS_APP;
-const PORT = 9222;
-
-let running: ChildProcess;
-let browser: Browser;
-let page: Page;
-
-test.beforeAll(async () => {
-  if (!app) throw new Error("Set VLM_WINDOWS_APP to the path of the built app");
-  running = spawn(app, {
-    env: {
-      ...process.env,
-      // Ignored when running as an administrator; ci.yml sets a policy instead.
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
-    },
-    stdio: "inherit",
-  });
-  await expect(async () => {
-    expect(running.exitCode, "the app must keep running").toBeNull();
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-    page = browser.contexts()[0]!.pages()[0]!;
-    expect(page).toBeTruthy();
-  }).toPass({ timeout: 25_000 });
-});
-
-test.afterAll(async () => {
-  await browser?.close();
-  running?.kill();
-});
-
-const call = (command: string, args: object = {}) =>
-  page.evaluate(
-    ([name, values]) =>
-      (
-        window as unknown as {
-          __TAURI_INTERNALS__: { invoke(command: string, args: object): Promise<unknown> };
-        }
-      ).__TAURI_INTERNALS__.invoke(name, values),
-    [command, args] as const,
-  );
+startApp();
 
 test("the app starts and shows its version", async () => {
+  const page = appPage();
   await expect(page.getByRole("heading", { name: "Video Library Manager" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText(`Windows app ${versions.windows}`);
 });
 
 test("the native part answers, and Windows-only pages are there", async () => {
+  const page = appPage();
   expect(String(await call("computer_name")).toLowerCase()).toBe(hostname().toLowerCase());
   expect(await call("plugin:app|version")).toBe(versions.windows);
 
   await page.getByRole("link", { name: "About" }).click();
   await expect(page.getByTestId("app-version")).toHaveText(versions.windows);
   await expect(page.getByRole("link", { name: "This PC" })).toBeVisible();
+});
+
+test("the title bar follows the theme", async () => {
+  const page = appPage();
+  const titleBar = () => call("plugin:window|theme", { label: "main" });
+  await page.keyboard.press("t");
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  await expect.poll(titleBar).toBe(theme);
+  await page.keyboard.press("t");
+  await expect.poll(titleBar).toBe(theme === "light" ? "dark" : "light");
 });
 
 test("the app reads real folders with long and non-English names", async () => {

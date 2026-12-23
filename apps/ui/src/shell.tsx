@@ -35,6 +35,7 @@ export function Shell({
   current,
   place,
   databaseVersion,
+  profile,
   children,
 }: {
   /** The page to mark in the menu. */
@@ -42,6 +43,8 @@ export function Shell({
   /** Changes when something else is shown, which then starts at the top. */
   place: string;
   databaseVersion: number | null;
+  /** The button that shows and switches the profile. */
+  profile: ReactNode;
   children: ReactNode;
 }) {
   const isPhone = useIsPhone();
@@ -59,7 +62,7 @@ export function Shell({
       ) : (
         <nav aria-label="Main">
           <span className="brand">
-            <img src="/icon.svg" alt="" width="28" height="28" />
+            <img src="/icon-small.png" alt="" width="28" height="28" />
             Video Library
           </span>
           {PAGES.map((page, index) => (
@@ -76,6 +79,7 @@ export function Shell({
       )}
       <header className="top-bar">
         <SearchBox />
+        {profile}
       </header>
       <main key={place} ref={main} tabIndex={-1}>
         <LimitNotice />

@@ -8,7 +8,7 @@ import { href } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
 import { asIdentifyError, type Reason } from "./problem.ts";
 import { unidentified } from "./runner.ts";
-import { changeSharedSettings, useSharedSettings } from "./shared-settings.ts";
+import { changeSharedSettings, useSharedSettings } from "../shared-settings.ts";
 
 const WHAT_TO_DO: Record<Reason, string> = {
   "not-installed":

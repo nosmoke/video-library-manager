@@ -24,7 +24,7 @@ import { services } from "../firebase.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
 import { asIdentifyError } from "./problem.ts";
 import { correctFiles, removeIfUnused, type Store, type Target } from "./save.ts";
-import { useSharedSettings } from "./shared-settings.ts";
+import { useSharedSettings } from "../shared-settings.ts";
 
 export const KIND_NAMES: Record<TitleKind, string> = {
   movie: "Movie",
@@ -105,7 +105,16 @@ async function targetFor(
 const NONE: Candidate[] = [];
 const numberOrNull = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
 
-export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose: () => void }) {
+export function CorrectDialog({
+  fileIds,
+  onSaved,
+  onClose,
+}: {
+  fileIds: string[];
+  /** Called with the title that the files have now, before onClose. */
+  onSaved?: (titleId: string) => void;
+  onClose: () => void;
+}) {
   const library = useLibrary();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo<Store | null>(
@@ -120,7 +129,10 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
   const first = library.files.get(fileIds[0]!);
   const current = first?.titleId ? library.titles.get(first.titleId) : undefined;
   const [kind, setKind] = useState<TitleKind>(current?.kind ?? "movie");
-  const [role, setRole] = useState<FileRole>(first?.role ?? "main");
+  const roles = new Set(fileIds.map((id) => library.files.get(id)?.role ?? "main"));
+  // A series with its trailers, for example: each file stays what it is.
+  const isMixed = roles.size > 1;
+  const [role, setRole] = useState<FileRole | null>(isMixed ? null : (first?.role ?? "main"));
   const [name, setName] = useState(current?.name ?? "");
   const [year, setYear] = useState(current?.year?.toString() ?? "");
   const [performer, setPerformer] = useState(current?.performer ?? "");
@@ -174,11 +186,18 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
         year: numberOrNull(year),
         performer: performer.trim() || null,
       };
-      const target = await targetFor(selected, typed, role, fileIds[0]!, library, settings);
+      const target = await targetFor(
+        selected,
+        typed,
+        role ?? (roles.has("main") ? "main" : first!.role),
+        fileIds[0]!,
+        library,
+        settings,
+      );
       const single = fileIds.length === 1;
       await correctFiles(store, fileIds, target, (file): Partial<FileLink> => ({
-        type: videoTypeOf(kind, role),
-        role,
+        type: videoTypeOf(kind, role ?? file.role),
+        role: role ?? file.role,
         ...(kind === "series"
           ? single
             ? {
@@ -197,6 +216,7 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
         const used = [...library.files].some(([f, file]) => file.titleId === id && !moved.has(f));
         if (!used) await removeIfUnused(store, id);
       }
+      onSaved?.(target.titleId);
       onClose();
     } catch (failure) {
       setError(asIdentifyError(failure).message);
@@ -225,7 +245,11 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
           </label>
           <label>
             This file is
-            <select value={role} onChange={(e) => setRole(e.target.value as FileRole)}>
+            <select
+              value={role ?? ""}
+              onChange={(e) => setRole((e.target.value || null) as FileRole | null)}
+            >
+              {isMixed && <option value="">Keep as it is</option>}
               {FILE_ROLES.map((value) => (
                 <option key={value} value={value}>
                   {ROLE_NAMES[value]}
@@ -234,7 +258,7 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
             </select>
           </label>
           <label className="wide">
-            {isExtra(role) ? "Belongs to" : "Title"}
+            {role && isExtra(role) ? "Belongs to" : "Title"}
             <input dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
@@ -269,7 +293,7 @@ export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose
                   </label>
                 </>
               )}
-              {isExtra(role) ? (
+              {role && isExtra(role) ? (
                 <label>
                   Name of the extra
                   <input dir="auto" value={label} onChange={(e) => setLabel(e.target.value)} />

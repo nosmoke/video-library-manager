@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useStill } from "./catalog.ts";
 import { plural } from "./text.ts";
 import { href } from "./route.ts";
+import { ItemMarks } from "./watching-parts.tsx";
 
 const POSTERS = "https://image.tmdb.org/t/p/";
 
@@ -56,18 +57,20 @@ export function subtitle(item: Item): string {
 
 export const itemHref = ({ target }: Item): string => href(target.type, target.id);
 
-export function Card({ item }: { item: Item }) {
+/** `more` replaces the line under the name. */
+export function Card({ item, more = subtitle(item) }: { item: Item; more?: string }) {
   return (
     <a className="card" href={itemHref(item)} data-target={item.key}>
       <span className="card-image">
         <Poster item={item} />
         {!item.owned && <span className="badge">Not in library</span>}
+        <ItemMarks target={item.target} />
       </span>
       <span className="card-name" dir="auto">
         {item.name}
       </span>
       <span className="card-more" dir="auto">
-        {subtitle(item)}
+        {more}
       </span>
     </a>
   );

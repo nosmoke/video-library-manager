@@ -70,10 +70,13 @@ test("database use is counted", async ({ page }) => {
     });
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  // The new library and this browser.
-  await expect.poll(async () => (await used())?.writes).toBe(2);
+  // The new library, this browser and the first profile.
+  await expect.poll(async () => (await used())?.writes).toBe(3);
   const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
+  // The marks of the profile are read last.
+  await page.goto("/#/favorites");
+  await expect(page.getByText("0 titles")).toBeVisible();
 
   const before = (await used())!;
   await page.goto("/#/other");
@@ -118,7 +121,7 @@ test("the website shows no Windows-only features", async ({ page, isMobile }) =>
   const bar = page.getByRole("navigation").getByRole("link");
   const first = ["Home", "Movies", "TV series"];
   const others =
-    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Files,Review,Usage,Settings,About".split(
+    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Favorites,Wishlist,History,Files,Review,Usage,Settings,About".split(
       ",",
     );
   if (isMobile) {
@@ -134,9 +137,27 @@ test("the website shows no Windows-only features", async ({ page, isMobile }) =>
   await expect(page.getByText("This PC")).toHaveCount(0);
 });
 
+test("About stays as it is when the library opens", async ({ page }) => {
+  await page.goto("/#/about");
+  await page.getByRole("heading", { name: "About", exact: true }).evaluate((heading) => {
+    heading.dataset["sameElement"] = "yes";
+  });
+  await page.evaluate(
+    (address) =>
+      (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
+    OWNER,
+  );
+  await expect(page.getByRole("button", { name: /^Switch profile/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toHaveAttribute(
+    "data-same-element",
+    "yes",
+  );
+});
+
 test("the layout fits the screen", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
   await openPage(page, "About", isMobile);
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
   const viewport = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 

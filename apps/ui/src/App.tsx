@@ -1,11 +1,12 @@
-import { SECTIONS, type ItemTarget } from "@vlm/core";
+import type { ItemTarget } from "@vlm/core";
 import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
-import { browse, isBrowsing } from "./browsing.ts";
+import { isBrowsing } from "./browsing.ts";
 import { CatalogContext, useBuiltCatalog } from "./catalog.ts";
 import { CommandBox } from "./command-box.tsx";
+import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
@@ -13,14 +14,16 @@ import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
-import { itemHref } from "./poster.tsx";
+import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { go, goBack, href, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
+import { toggleTheme } from "./theme.ts";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
 import { ShortcutHelp } from "./shortcut-list.tsx";
+import { WatchingProvider } from "./watching-provider.tsx";
 
 export function App() {
   const { session, signIn, signOut, retry } = useSession();
@@ -76,23 +79,22 @@ export function App() {
       run: () => showOverlay("filters"),
     },
     {
-      id: "surprise",
-      label: "Surprise me",
-      group: "Find",
-      keys: ["r"],
-      available: isOpen && catalog.items.length > 0,
-      run: () => {
-        // From what is on screen, or from all movies and series.
-        const shown = isBrowsing(page.id) ? browse(catalog, route).items : [];
-        const { movies, series } = SECTIONS;
-        const pool = (
-          shown.length > 0 ? shown : catalog.items.filter((item) => movies(item) || series(item))
-        ).filter((item) => item.owned);
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        if (pick) go(itemHref(pick));
-      },
+      id: "correct",
+      label: "Change what this is",
+      group: "Title",
+      keys: ["c"],
+      available: isOpen,
+      onItem: true,
+      run: (target) => startCorrecting(target, library),
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
+    {
+      id: "theme",
+      label: "Switch between light and dark",
+      group: "App",
+      keys: ["t"],
+      run: toggleTheme,
+    },
     {
       id: "shortcuts",
       label: "Show all shortcuts",
@@ -194,17 +196,35 @@ export function App() {
     email: "user" in session ? session.user.email : null,
     signOut: () => void signOut(),
   };
+  const isReady = session.state === "ready";
+  const content = (
+    <>
+      <Shell
+        current={page.id}
+        place={place}
+        databaseVersion={databaseVersion}
+        profile={isReady && <ProfileButton />}
+      >
+        {page.render({ route, account, databaseVersion })}
+      </Shell>
+      {overlay === "commands" && (
+        <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
+      )}
+      <Correction route={route} />
+      {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
+    </>
+  );
   return (
     <LibraryContext value={library}>
       <RootsContext value={roots}>
         <CatalogContext value={catalog}>
-          <Shell current={page.id} place={place} databaseVersion={databaseVersion}>
-            {page.render({ route, account, databaseVersion })}
-          </Shell>
-          {overlay === "commands" && (
-            <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
-          )}
-          {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
+          <WatchingProvider
+            db={isReady && services ? services.db : null}
+            uid={isReady ? session.user.uid : null}
+            ownerName={isReady ? session.user.displayName : null}
+          >
+            {content}
+          </WatchingProvider>
         </CatalogContext>
       </RootsContext>
     </LibraryContext>
@@ -215,7 +235,7 @@ function Gate({ children }: { children: ReactNode }) {
   return (
     <div className="gate">
       <main>
-        <img src="/icon.svg" alt="" width="72" height="72" />
+        <img src="/icon-192.png" alt="" width="96" height="96" />
         <h1>Video Library Manager</h1>
         {children}
       </main>

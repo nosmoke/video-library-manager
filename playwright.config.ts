@@ -1,10 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const WINDOWS = ["windows.spec.ts", "player.spec.ts", "windows-play.spec.ts"];
+
 /**
  * `desktop` and `phone` test the website against the Firebase emulators.
  * `scan` does the same with the Windows app's interface, on real folders but with
- * a stand-in for the native part; see e2e/scan.spec.ts and several-pcs.spec.ts.
- * `windows` starts the built Windows app itself; see e2e/windows.spec.ts.
+ * a stand-in for the native part; see e2e/scan.spec.ts and
+ * several-pcs.spec.ts.
+ * `windows` starts the built Windows app itself; see e2e/windows-app.ts.
  */
 export default defineConfig({
   testDir: "e2e",
@@ -16,12 +19,12 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testMatch: /(website|about|browsing|review)\.spec\.ts/,
+      testMatch: /(website|about|browsing|watching|correct|review|theme)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
-      testMatch: /(website|about|browsing|review)\.spec\.ts/,
+      testMatch: /(website|about|browsing|watching|correct|review|theme)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {
@@ -29,7 +32,7 @@ export default defineConfig({
       testMatch: ["scan.spec.ts", "identify.spec.ts", "several-pcs.spec.ts"],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },
-    { name: "windows", testMatch: "windows.spec.ts" },
+    { name: "windows", testMatch: WINDOWS },
   ],
   ...(process.env.VLM_WINDOWS_APP
     ? {}

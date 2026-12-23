@@ -1,0 +1,216 @@
+import { SECTIONS, type ProfileItems } from "@vlm/core";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { currentItem, useActions } from "./actions.ts";
+import { browse, isBrowsing } from "./browsing.ts";
+import { useCatalog } from "./catalog.ts";
+import { useLibrary } from "./library-index.ts";
+import type { Firestore } from "./metered.ts";
+import { Notices, notify, reportFailure } from "./notices.tsx";
+import { showOverlay, useOverlay } from "./overlay.ts";
+import { itemHref } from "./poster.tsx";
+import { ProfileDialog, openProfiles } from "./profile-dialog.tsx";
+import { createFirstProfile, followItems, followProfiles, type NamedProfile } from "./profiles.ts";
+import { DEFAULT_SHARED_SETTINGS, followSharedSettings } from "./shared-settings.ts";
+import { go, useRoute } from "./route.ts";
+import {
+  WatchingContext,
+  commands,
+  continueWatching,
+  isWatched,
+  type Watching,
+} from "./watching.ts";
+import { useFacets } from "./watching-parts.tsx";
+
+const EMPTY: ProfileItems = new Map();
+const NOT_LOADED = "Your profiles could not be loaded. Restart the app or reload the page.";
+const chosenKey = (uid: string) => `vlm.profile.${uid}`;
+
+/**
+ * Loads the profiles and the marks of the chosen one, for everything inside.
+ * It is also there before a library is open, without giving anything, so that
+ * the About page does not start again when the library opens.
+ */
+export function WatchingProvider({
+  db,
+  uid,
+  ownerName,
+  children,
+}: {
+  db: Firestore | null;
+  uid: string | null;
+  /** Names the first profile. */
+  ownerName: string | null;
+  children: ReactNode;
+}) {
+  const overlay = useOverlay();
+  const [profiles, setProfiles] = useState<NamedProfile[]>([]);
+  // Each device remembers its own choice.
+  const [choice, setChoice] = useState<{ uid: string; id: string } | null>(null);
+  const chosen =
+    uid === null ? null : choice?.uid === uid ? choice.id : localStorage.getItem(chosenKey(uid));
+  const [marks, setMarks] = useState<{ profileId: string; items: ProfileItems } | null>(null);
+  const [shared, setShared] = useState(DEFAULT_SHARED_SETTINGS);
+
+  useEffect(() => {
+    if (!db || !uid) return;
+    const stop = followSharedSettings({ db, uid }, setShared);
+    return () => {
+      stop();
+      setShared(DEFAULT_SHARED_SETTINGS);
+    };
+  }, [db, uid]);
+  useEffect(() => {
+    if (!db || !uid) return;
+    let isFirst = true;
+    const stop = followProfiles(
+      { db, uid },
+      (all) => {
+        setProfiles(all);
+        if (all.length === 0) {
+          const name = ownerName?.trim().split(/\s+/)[0] || "Me";
+          createFirstProfile({ db, uid }, name.slice(0, 60)).catch(reportFailure(NOT_LOADED));
+        }
+        // Only when starting, and not while someone adds a second profile.
+        if (isFirst && all.length > 1 && localStorage.getItem(chosenKey(uid)) === null)
+          openProfiles();
+        isFirst = false;
+      },
+      reportFailure(NOT_LOADED),
+    );
+    return () => {
+      stop();
+      setProfiles([]);
+    };
+  }, [db, uid, ownerName]);
+
+  const current = profiles.find(({ id }) => id === chosen) ?? profiles[0] ?? null;
+  const profileId = current?.id ?? null;
+  useEffect(() => {
+    if (!db || !uid || profileId === null) return;
+    return followItems(
+      { db, uid, profileId },
+      (items) => setMarks({ profileId, items }),
+      reportFailure(NOT_LOADED),
+    );
+  }, [db, uid, profileId]);
+
+  const watching = useMemo((): Watching | null => {
+    if (!db || !uid) return null;
+    // Never show the marks of one profile under the name of another.
+    const ready = marks !== null && marks.profileId === profileId;
+    return {
+      profile: current && { ...current, ref: { db, uid, profileId: current.id } },
+      profiles,
+      choose: (id) => {
+        localStorage.setItem(chosenKey(uid), id);
+        setChoice({ uid, id });
+      },
+      items: ready ? marks.items : EMPTY,
+      ready,
+      shared,
+    };
+  }, [db, uid, current, profileId, profiles, marks, shared]);
+
+  return (
+    <WatchingContext value={watching}>
+      {watching && <Shortcuts watching={watching} />}
+      {children}
+      {db && uid && overlay === "profiles" && (
+        <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
+      )}
+      <Notices />
+    </WatchingContext>
+  );
+}
+
+function Shortcuts({ watching }: { watching: Watching }) {
+  const library = useLibrary();
+  const catalog = useCatalog();
+  const route = useRoute();
+  const facets = useFacets();
+  const act = commands(library, watching);
+  // Before the marks are loaded, W would mark what is already watched.
+  const available = watching.ready;
+
+  function surprise() {
+    // From what is on screen, or from all movies and series.
+    const shown = isBrowsing(route.page) ? browse(catalog, route, facets).items : [];
+    const { movies, series } = SECTIONS;
+    const pool = (
+      shown.length > 0 ? shown : catalog.items.filter((item) => movies(item) || series(item))
+    ).filter((item) => item.owned);
+    const fresh = pool.filter((item) => !isWatched(library, watching.items, item.target));
+    const from = fresh.length > 0 ? fresh : pool;
+    const pick = from[Math.floor(Math.random() * from.length)];
+    if (pick) go(itemHref(pick));
+  }
+
+  useActions([
+    {
+      id: "play",
+      label: "Play",
+      group: "Title",
+      keys: ["p"],
+      needs: "play",
+      onItem: true,
+      available,
+      run: act.playItem,
+    },
+    {
+      id: "play-next",
+      label: "Play the next episode",
+      group: "Title",
+      keys: ["n"],
+      needs: "play",
+      available,
+      run: () => {
+        const target = currentItem() ?? continueWatching(library, watching.items)[0]?.target;
+        if (target) act.playNext(target);
+        else notify({ text: "You have not started a series yet" });
+      },
+    },
+    {
+      id: "toggle-watched",
+      label: "Mark as watched or unwatched",
+      group: "Title",
+      keys: ["w"],
+      onItem: true,
+      available,
+      run: act.toggleWatched,
+    },
+    {
+      id: "toggle-wishlist",
+      label: "Add to or remove from the wishlist",
+      group: "Title",
+      keys: ["l"],
+      onItem: true,
+      available,
+      run: act.toggleWishlist,
+    },
+    {
+      id: "toggle-favorite",
+      label: "Star or unstar",
+      group: "Title",
+      keys: ["s"],
+      onItem: true,
+      available,
+      run: act.toggleFavorite,
+    },
+    {
+      id: "surprise",
+      label: "Surprise me",
+      group: "Find",
+      keys: ["r"],
+      available: catalog.items.length > 0,
+      run: surprise,
+    },
+    {
+      id: "switch-profile",
+      label: "Switch profile",
+      group: "App",
+      keys: ["u"],
+      run: openProfiles,
+    },
+  ]);
+  return null;
+}

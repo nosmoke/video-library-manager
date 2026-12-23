@@ -1,7 +1,7 @@
 /** Which panel is open over the page. Only one can be. */
 import { useSyncExternalStore } from "react";
 
-type Overlay = "commands" | "shortcuts" | "filters" | null;
+type Overlay = "commands" | "shortcuts" | "filters" | "profiles" | null;
 
 let current: Overlay = null;
 const listeners = new Set<() => void>();

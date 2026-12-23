@@ -1,0 +1,85 @@
+/** Plays a video in the player of this PC, and saves what was watched. */
+import {
+  judgeViewing,
+  sharedSettingsSchema,
+  toLocalPath,
+  type FileEntry,
+  type LocalSettings,
+  type SharedSettings,
+  type ViewingResult,
+} from "@vlm/core";
+import { native, type PlayErrorCode } from "./platform.ts";
+import { endViewing, startViewing, type ProfileRef } from "./profiles.ts";
+
+export type PlayProblem = PlayErrorCode | "folder-unknown";
+
+export class PlayFailure extends Error {
+  readonly problem: PlayProblem;
+  constructor(problem: PlayProblem, detail = "") {
+    super(detail || problem);
+    this.problem = problem;
+  }
+}
+
+const PROBLEMS: Record<PlayProblem, string> = {
+  "folder-unknown":
+    "This PC does not know where this library folder is. Set it on the This PC page.",
+  "folder-unreachable":
+    "The library folder cannot be reached. Check that the drive or the other PC is on.",
+  "file-missing": "The file is not there any more. Scan the library to update it.",
+  "player-missing": "The media player was not found. Choose it on the This PC page.",
+  "start-failed": "The media player could not be started.",
+};
+
+export function describePlayFailure(error: unknown): string {
+  return PROBLEMS[error instanceof PlayFailure ? error.problem : "start-failed"];
+}
+
+function asFailure(error: unknown): PlayFailure {
+  const { code, detail } = (error ?? {}) as { code?: string; detail?: string };
+  return code && code in PROBLEMS
+    ? new PlayFailure(code as PlayProblem, detail)
+    : new PlayFailure("start-failed", String(error));
+}
+
+/** Saving waits for the server, which may be out of reach. The change is safe by then. */
+const SAVING_MS = 5_000;
+
+/**
+ * Starts the player. The returned `ended` settles when it closes and the
+ * viewing is saved: `unknown` means that the person should say whether they
+ * watched it.
+ */
+export async function play(input: {
+  profile: ProfileRef;
+  file: FileEntry & { id: string };
+  local: LocalSettings;
+  shared?: SharedSettings;
+}): Promise<{ ended: Promise<ViewingResult> }> {
+  const { profile, file, local } = input;
+  const { watchedThreshold } = input.shared ?? sharedSettingsSchema.parse({});
+  const folder = local.rootLocations[file.rootId];
+  if (!folder) throw new PlayFailure("folder-unknown");
+
+  const playing = await native
+    .playVideo(folder, toLocalPath(folder, file.path), local.player)
+    .catch((error: unknown) => {
+      throw asFailure(error);
+    });
+  const viewing = startViewing(profile, file, local.deviceId);
+  viewing.saved.catch((error: unknown) => console.error("The history was not saved", error));
+
+  const follow = async (): Promise<ViewingResult> => {
+    try {
+      const report = await native.playbackReport(playing);
+      const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
+      const saved = endViewing(profile, viewing.id, file, report, result === "watched");
+      await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
+      return result;
+    } finally {
+      // The app may have been closed during the video, and waits for this.
+      await native.playbackSaved(playing);
+    }
+  };
+  return { ended: follow() };
+}

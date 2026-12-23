@@ -29,7 +29,7 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
 
       <section className="about-hero" aria-label="Versions">
         <div className="about-name">
-          <img src="/icon.svg" alt="" width="88" height="88" />
+          <img src="/icon-192.png" alt="" width="88" height="88" />
           <div>
             <p className="about-title">Video Library Manager</p>
             <p>Everything you can watch at home, in one place.</p>

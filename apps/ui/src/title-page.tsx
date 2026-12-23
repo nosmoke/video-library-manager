@@ -5,11 +5,13 @@ import {
   fileTitle,
   isExtra,
   describeShortTracks,
+  preferredCopy,
   quality,
   seriesView,
   targetKey,
   titleSchema,
   type CatalogFile,
+  type EpisodeInfo,
   type FileRole,
   type Item,
   type SectionId,
@@ -20,11 +22,13 @@ import {
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
+import { Choose, CorrectButton, CorrectionArea } from "./correct-title.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
+import { FileActions, ItemActions } from "./watching-parts.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
   movie: "movies",
@@ -73,6 +77,8 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const { filesOf } = useCatalog();
   const isTitle = item.target.type === "title";
   const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
+  const isSeries = item.kind === "series";
+  const list = useRecord("episodes", isSeries ? item.target.id : null, episodeListSchema);
   const files = useMemo((): CatalogFile[] => {
     if (isTitle) return filesOf.get(item.target.id) ?? [];
     const file = allFiles.get(item.target.id);
@@ -92,50 +98,54 @@ function Details({ item, route }: { item: Item; route: Route }) {
   ].filter(Boolean);
 
   return (
-    <article className="title-page">
-      <header>
-        <Poster item={item} large />
-        <div>
-          <h1 dir="auto">{item.name}</h1>
-          {item.otherNames.map((name) => (
-            <p key={name} className="other-name" dir="auto">
-              {name}
-            </p>
-          ))}
-          <p className="facts">{facts.join(" · ")}</p>
-          {!item.owned && (
-            <p className="remark">
-              Not in your library.{" "}
-              {item.extras > 0 ? `You have only ${plural(item.extras, "extra")} for it.` : ""}
-            </p>
-          )}
-          {(item.performer || (section && item.genres.length > 0)) && (
-            <div className="chips" data-arrows>
-              {item.performer && (
-                <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
-                  <bdi>{item.performer}</bdi>
-                </a>
-              )}
-              {section &&
-                item.genres.map((genre) => (
-                  <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
-                    {genre}
+    <CorrectionArea target={item.target} route={route}>
+      <article className="title-page">
+        <header>
+          <Poster item={item} large />
+          <div>
+            <h1 dir="auto">{item.name}</h1>
+            {item.otherNames.map((name) => (
+              <p key={name} className="other-name" dir="auto">
+                {name}
+              </p>
+            ))}
+            <p className="facts">{facts.join(" · ")}</p>
+            <ItemActions target={item.target} episodes={list?.episodes} />
+            {!item.owned && (
+              <p className="remark">
+                Not in your library.{" "}
+                {item.extras > 0 ? `You have only ${plural(item.extras, "extra")} for it.` : ""}
+              </p>
+            )}
+            {(item.performer || (section && item.genres.length > 0)) && (
+              <div className="chips" data-arrows>
+                {item.performer && (
+                  <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
+                    <bdi>{item.performer}</bdi>
                   </a>
-                ))}
-            </div>
-          )}
-          {record?.overview && <p dir="auto">{record.overview}</p>}
-        </div>
-      </header>
-      {item.kind === "series" ? (
-        <Series item={item} files={files} route={route} />
-      ) : (
-        <>
-          <Copies files={files.filter((file) => !isExtra(file.role))} />
-          <Extras files={files.filter((file) => isExtra(file.role))} />
-        </>
-      )}
-    </article>
+                )}
+                {section &&
+                  item.genres.map((genre) => (
+                    <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
+                      {genre}
+                    </a>
+                  ))}
+              </div>
+            )}
+            {record?.overview && <p dir="auto">{record.overview}</p>}
+            <CorrectButton target={item.target} />
+          </div>
+        </header>
+        {isSeries ? (
+          <Series files={files} known={list?.episodes} route={route} />
+        ) : (
+          <>
+            <Copies files={files.filter((file) => !isExtra(file.role))} />
+            <Extras files={files.filter((file) => isExtra(file.role))} />
+          </>
+        )}
+      </article>
+    </CorrectionArea>
   );
 }
 
@@ -197,10 +207,12 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
   ].filter(Boolean);
   return (
     <li>
+      <Choose files={[file]} name={name} />
       <span className="file-name" dir="auto">
         {name}
       </span>
       <span className="facts">{facts.join(" · ")}</span>
+      <FileActions file={file} name={name} />
       <Tracks file={file} />
       <FilePath path={file.path} />
     </li>
@@ -209,9 +221,16 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
 
 const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
 
-function Series({ item, files, route }: { item: Item; files: CatalogFile[]; route: Route }) {
-  const list = useRecord("episodes", item.target.id, episodeListSchema);
-  const view = useMemo(() => seriesView(files, list?.episodes), [files, list]);
+function Series({
+  files,
+  known,
+  route,
+}: {
+  files: CatalogFile[];
+  known: EpisodeInfo[] | undefined;
+  route: Route;
+}) {
+  const view = useMemo(() => seriesView(files, known), [files, known]);
   const chosen = route.query.get("season");
   const season =
     view.seasons.find((each) => String(each.season) === chosen) ??
@@ -226,11 +245,11 @@ function Series({ item, files, route }: { item: Item; files: CatalogFile[]; rout
             <button
               key={each.season}
               aria-pressed={each === season}
-              onClick={() =>
-                replace(
-                  href("title", route.id, new URLSearchParams({ season: String(each.season) })),
-                )
-              }
+              onClick={() => {
+                const query = new URLSearchParams(route.query);
+                query.set("season", String(each.season));
+                replace(href("title", route.id, query));
+              }}
             >
               {seasonName(each.season)}
             </button>
@@ -259,6 +278,13 @@ function Season({ season }: { season: SeriesSeason }) {
   return (
     <section className="file-list">
       <h2>
+        <Choose
+          files={[
+            ...season.episodes.flatMap(({ files, extras }) => [...files, ...extras]),
+            ...season.extras,
+          ]}
+          name={`all of ${seasonName(season.season)}`}
+        />
         {seasonName(season.season)}{" "}
         <small>
           {owned === out.length
@@ -279,6 +305,8 @@ function Season({ season }: { season: SeriesSeason }) {
 function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean }) {
   const { info, files, extras } = episode;
   const [first] = files;
+  const best = preferredCopy(files);
+  const name = info?.name ?? `Episode ${episode.episode}`;
   const facts = [
     info?.airDate && formatDay(info.airDate),
     first?.durationSeconds && formatDuration(first.durationSeconds),
@@ -293,17 +321,20 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
   return (
     <li className={first ? undefined : "absent"}>
       <span className="episode-number">{episode.episode}</span>
+      {files.length === 1 && <Choose files={files} name={`episode ${episode.episode}`} />}
       <span className="file-name" dir="auto">
-        {info?.name ?? `Episode ${episode.episode}`}
+        {name}
       </span>
       <span className="facts">
         {[...facts, !first && (isOut ? "Not in your library" : "Not out yet")]
           .filter(Boolean)
           .join(" · ")}
       </span>
+      {best && <FileActions file={best} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
         <Fragment key={file.id}>
+          {files.length > 1 && <Choose files={[file]} name={file.path} />}
           <Tracks file={file} />
           <FilePath path={file.path} />
         </Fragment>

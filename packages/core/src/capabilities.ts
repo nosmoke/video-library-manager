@@ -8,6 +8,8 @@ export const CAPABILITIES = [
   "play",
   "local-settings",
   "install-updates",
+  /** It has a window of its own, with a title bar. */
+  "window",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type Platform = "windows" | "web";

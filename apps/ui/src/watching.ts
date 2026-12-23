@@ -1,0 +1,309 @@
+/**
+ * The current profile and what it can do with a title: play, mark as watched,
+ * star and put on the wishlist. WatchingProvider makes it available, and
+ * components use it through useWatching.
+ */
+import {
+  episodesOf,
+  isExtra,
+  marksOf,
+  nextEpisode,
+  preferredCopy,
+  targetKey,
+  watchKey,
+  watchedAt,
+  type FileEntry,
+  type ItemTarget,
+  type NextEpisode,
+  type ProfileItem,
+  type ProfileItems,
+  type SharedSettings,
+} from "@vlm/core";
+import { createContext, useContext } from "react";
+import type { LibraryIndex } from "./library-index.ts";
+import { getLocalSettings } from "./local-settings.ts";
+import { closeNotice, notify, reportFailure } from "./notices.tsx";
+import { describePlayFailure, play } from "./playback.ts";
+import {
+  setFileWatched,
+  setMark,
+  setWatchedTimes,
+  type NamedProfile,
+  type ProfileRef,
+} from "./profiles.ts";
+
+export type LibraryFile = FileEntry & { id: string };
+
+export interface Watching {
+  /** Null until the profiles are loaded. */
+  profile: (NamedProfile & { ref: ProfileRef }) | null;
+  profiles: NamedProfile[];
+  choose: (profileId: string) => void;
+  items: ProfileItems;
+  /** False until the marks of the profile are loaded. */
+  ready: boolean;
+  shared: SharedSettings;
+}
+
+export const WatchingContext = createContext<Watching | null>(null);
+
+export function useWatching(): Watching {
+  const watching = useContext(WatchingContext);
+  if (!watching) throw new Error("useWatching needs a WatchingProvider");
+  return watching;
+}
+
+const NO_FILES: readonly LibraryFile[] = [];
+const byTitle = new WeakMap<LibraryIndex["files"], Map<string, LibraryFile[]>>();
+
+/** All files of a title, extras included. Grouped once for each state of the library. */
+export function filesOf(library: LibraryIndex, target: ItemTarget): readonly LibraryFile[] {
+  if (target.type === "file") {
+    const file = library.files.get(target.id);
+    return file ? [{ ...file, id: target.id }] : NO_FILES;
+  }
+  let groups = byTitle.get(library.files);
+  if (!groups) {
+    groups = new Map();
+    for (const [id, file] of library.files) {
+      if (file.titleId === null) continue;
+      const group = groups.get(file.titleId);
+      if (group) group.push({ ...file, id });
+      else groups.set(file.titleId, [{ ...file, id }]);
+    }
+    byTitle.set(library.files, groups);
+  }
+  return groups.get(target.id) ?? NO_FILES;
+}
+
+export function itemName(library: LibraryIndex, target: ItemTarget): string {
+  if (target.type === "title")
+    return library.titles.get(target.id)?.name ?? "No longer in the library";
+  const path = library.files.get(target.id)?.path;
+  return path ? path.slice(path.lastIndexOf("/") + 1) : "No longer in the library";
+}
+
+export const episodeLabel = (episode: { season: number; episode: number }): string =>
+  `S${episode.season} E${episode.episode}`;
+
+const isSeries = (library: LibraryIndex, target: ItemTarget): boolean =>
+  target.type === "title" && library.titles.get(target.id)?.kind === "series";
+
+/** The person's own calendar day, not the one in UTC. */
+export function localDay(date = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** Marks of a series, with those its files got before they were identified. */
+function watchedEpisodes(items: ProfileItems, target: string, files: readonly LibraryFile[]) {
+  const watched: Record<string, number> = { ...items.get(target)?.watched };
+  for (const file of files) {
+    const at = items.has(`file_${file.id}`) ? watchedAt(items, file) : null;
+    if (at !== null && !isExtra(file.role))
+      for (const number of episodesOf(file))
+        watched[watchKey({ type: "episode", ...number })] ??= at;
+  }
+  return watched;
+}
+
+export function nextOf(
+  library: LibraryIndex,
+  items: ProfileItems,
+  target: ItemTarget,
+  episodes?: Parameters<typeof nextEpisode>[0]["episodes"],
+): NextEpisode {
+  const files = filesOf(library, target);
+  const watched = watchedEpisodes(items, targetKey(target), files);
+  return nextEpisode({ files, watched, today: localDay(), ...(episodes && { episodes }) });
+}
+
+export interface InProgress {
+  target: ItemTarget;
+  next: Extract<NextEpisode, { state: "play" }>;
+  lastWatched: number;
+}
+
+/** Series that were started and have a next episode here, the latest first. */
+export function continueWatching(library: LibraryIndex, items: ProfileItems): InProgress[] {
+  const found: InProgress[] = [];
+  for (const [id, title] of library.titles) {
+    if (title.kind !== "series") continue;
+    const target: ItemTarget = { type: "title", id };
+    const watched = items.get(targetKey(target))?.watched;
+    if (!watched || Object.keys(watched).length === 0) continue;
+    const next = nextOf(library, items, target);
+    if (next.state === "play" && next.started)
+      found.push({ target, next, lastWatched: Math.max(...Object.values(watched)) });
+  }
+  return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
+}
+
+/** What W changes: the keys of the item that are in the library, or its only one. */
+function watchableKeys(library: LibraryIndex, target: ItemTarget): string[] {
+  const files = filesOf(library, target).filter((file) => !isExtra(file.role));
+  if (isSeries(library, target)) return [...new Set(files.flatMap((file) => marksOf(file).keys))];
+  return [watchKey({ type: "main" })];
+}
+
+/** Whether all of it is watched. An empty series is not. */
+export function isWatched(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
+  const files = filesOf(library, target).filter((file) => !isExtra(file.role));
+  if (files.length === 0 && !isSeries(library, target))
+    return items.get(targetKey(target))?.watched.main !== undefined;
+  if (!isSeries(library, target)) return files.some((file) => watchedAt(items, file) !== null);
+  return files.length > 0 && files.every((file) => watchedAt(items, file) !== null);
+}
+
+const NOT_SAVED = "This change could not be saved. Try again in a moment.";
+
+/** Everything a person can do with an item in the current profile. */
+export function commands(library: LibraryIndex, watching: Watching) {
+  const { items, shared } = watching;
+  const profile = watching.profile?.ref;
+  const itemOf = (target: ItemTarget): ProfileItem | undefined => items.get(targetKey(target));
+
+  const nameOf = (target: ItemTarget): string => {
+    const file = target.type === "file" ? filesOf(library, target)[0] : undefined;
+    return file ? fileName(library, file) : itemName(library, target);
+  };
+
+  function toggleMark(target: ItemTarget, kind: "favoriteAt" | "wishlistAt"): void {
+    if (!profile) return;
+    const on = !itemOf(target)?.[kind];
+    const list = kind === "favoriteAt" ? "favorites" : "your wishlist";
+    setMark(profile, targetKey(target), kind, on).catch(reportFailure(NOT_SAVED));
+    const name = nameOf(target);
+    notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
+  }
+
+  function setWatchedByHand(file: LibraryFile, watched: boolean): void {
+    if (profile) setFileWatched(profile, items, file, watched).catch(reportFailure(NOT_SAVED));
+  }
+
+  function toggleWatched(target: ItemTarget): void {
+    if (!profile) return;
+    const name = nameOf(target);
+    const watched = !isWatched(library, items, target);
+    const files = filesOf(library, target).filter((file) => !isExtra(file.role));
+    const only = isSeries(library, target)
+      ? null
+      : (files.find((file) => watchedAt(items, file) !== null) ?? preferredCopy(files) ?? files[0]);
+    if (only) {
+      setWatchedByHand(only, watched);
+      notify({
+        text: `Marked ${name} as ${watched ? "watched" : "unwatched"}`,
+        actions: [{ label: "Undo", run: () => setWatchedByHand(only, !watched) }],
+      });
+      return;
+    }
+
+    const key = targetKey(target);
+    const before = watchedEpisodes(items, key, files);
+    const keys = watchableKeys(library, target).filter(
+      (k) => watched === (before[k] === undefined),
+    );
+    if (keys.length === 0) {
+      notify({ text: `${name} has no episodes to mark` });
+      return;
+    }
+    const now = Date.now();
+    const change = (times: Record<string, number | null>) =>
+      setWatchedTimes(profile, key, times).catch(reportFailure(NOT_SAVED));
+    void change(Object.fromEntries(keys.map((k) => [k, watched ? now : null])));
+    // Marks from before the files were identified are kept under each file.
+    if (!watched)
+      for (const file of files)
+        if (items.get(targetKey({ type: "file", id: file.id }))?.watched.main)
+          setWatchedTimes(profile, targetKey({ type: "file", id: file.id }), { main: null }).catch(
+            reportFailure(NOT_SAVED),
+          );
+    const amount = keys.length === 1 ? "1 episode" : `${keys.length} episodes`;
+    notify({
+      text: `Marked ${amount} of ${name} as ${watched ? "watched" : "unwatched"}`,
+      actions: [
+        {
+          label: "Undo",
+          run: () => void change(Object.fromEntries(keys.map((k) => [k, before[k] ?? null]))),
+        },
+      ],
+    });
+  }
+
+  async function playFile(file: LibraryFile): Promise<void> {
+    if (!profile) return;
+    const name = fileName(library, file);
+    const notice = notify({ text: `Opening ${name} in your player`, stays: true });
+    try {
+      const { ended } = await play({ profile, file, local: getLocalSettings(), shared });
+      setTimeout(() => closeNotice(notice), 3000);
+      const result = await ended.catch((error: unknown) => {
+        reportFailure(NOT_SAVED)(error);
+        return "partly" as const;
+      });
+      if (result === "watched") notify({ text: `Marked ${name} as watched` });
+      if (result === "unknown")
+        notify({
+          text: `Did you watch ${name}?`,
+          stays: true,
+          actions: [
+            { label: "Yes", run: () => setWatchedByHand(file, true) },
+            { label: "No", run: () => {} },
+          ],
+        });
+    } catch (error) {
+      closeNotice(notice);
+      console.error("Could not play", error);
+      notify({ text: describePlayFailure(error), isProblem: true });
+    }
+  }
+
+  function playNext(target: ItemTarget): void {
+    const name = nameOf(target);
+    if (!isSeries(library, target)) {
+      notify({ text: `${name} is not a series` });
+      return;
+    }
+    const next = nextOf(library, items, target);
+    const file = next.state === "play" ? filesOf(library, target).find(isFile(next.fileId)) : null;
+    if (file) void playFile(file);
+    else if (next.state === "none") notify({ text: `${name} has no episodes in your library` });
+    else if (next.state === "finished")
+      notify({ text: `You have watched every episode of ${name} in your library` });
+    else notify({ text: `The next episode of ${name} is not in your library` });
+  }
+
+  function playItem(target: ItemTarget): void {
+    if (isSeries(library, target)) {
+      playNext(target);
+      return;
+    }
+    const files = filesOf(library, target);
+    const file = preferredCopy(
+      target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
+    );
+    if (file) void playFile(file);
+    else notify({ text: `${nameOf(target)} is not in your library` });
+  }
+
+  return {
+    toggleFavorite: (target: ItemTarget) => toggleMark(target, "favoriteAt"),
+    toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
+    toggleWatched,
+    setWatchedByHand,
+    playFile,
+    playNext,
+    playItem,
+  };
+}
+
+const isFile = (id: string) => (file: LibraryFile) => file.id === id;
+
+/** A file as a person would call it: its title, with the episode if it is one. */
+export function fileName(library: LibraryIndex, file: LibraryFile): string {
+  if (file.titleId === null) return itemName(library, { type: "file", id: file.id });
+  const title = itemName(library, { type: "title", id: file.titleId });
+  const episodes = episodesOf(file);
+  if (isExtra(file.role)) return `${title}: ${itemName(library, { type: "file", id: file.id })}`;
+  return episodes.length > 0 ? `${title} ${episodeLabel(episodes[0]!)}` : title;
+}
