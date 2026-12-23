@@ -5,6 +5,7 @@ import { useArrowKeys } from "./arrows.ts";
 import { browse, isBrowsing } from "./browsing.ts";
 import { CatalogContext, useBuiltCatalog } from "./catalog.ts";
 import { CommandBox } from "./command-box.tsx";
+import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
@@ -88,6 +89,15 @@ export function App() {
         const pick = pool[Math.floor(Math.random() * pool.length)];
         if (pick) go(itemHref(pick));
       },
+    },
+    {
+      id: "correct",
+      label: "Change what this is",
+      group: "Title",
+      keys: ["c"],
+      available: isOpen,
+      onItem: true,
+      run: (target) => startCorrecting(target, library),
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
     {
@@ -208,6 +218,7 @@ export function App() {
           {overlay === "commands" && (
             <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
           )}
+          <Correction route={route} />
           {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
         </CatalogContext>
       </RootsContext>
