@@ -33,6 +33,7 @@ export function Shell({
   current,
   place,
   databaseVersion,
+  profile,
   children,
 }: {
   /** The page to mark in the menu. */
@@ -40,6 +41,8 @@ export function Shell({
   /** Changes when something else is shown, which then starts at the top. */
   place: string;
   databaseVersion: number | null;
+  /** The button that shows and switches the profile. */
+  profile: ReactNode;
   children: ReactNode;
 }) {
   const isPhone = useIsPhone();
@@ -74,6 +77,7 @@ export function Shell({
       )}
       <header className="top-bar">
         <SearchBox />
+        {profile}
       </header>
       <main key={place} ref={main} tabIndex={-1}>
         {children}

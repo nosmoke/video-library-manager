@@ -1,0 +1,146 @@
+import type { LocalSettings } from "@vlm/core";
+import { useEffect, useState } from "react";
+import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
+import { reportFailure } from "./notices.tsx";
+import { native } from "./platform.ts";
+import { changeSharedSettings } from "./shared-settings.ts";
+import { useWatching } from "./watching.ts";
+
+type Player = LocalSettings["player"];
+const PRESETS: Record<Player["preset"], string> = {
+  mpc: "MPC (MPC-HC or MPC-BE)",
+  vlc: "VLC",
+  custom: "Another player",
+};
+
+/** One argument on each line, so that spaces and quotes need no rules. */
+const toLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+/** For the This PC page: which player opens videos. */
+export function PlayerSettings() {
+  const { player } = useLocalSettings();
+  const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
+  /** Undefined while it is still looking. */
+  const found = search?.preset === player.preset ? search.path : undefined;
+  const change = (part: Partial<Player>) =>
+    updateLocalSettings((now) => ({ player: { ...now.player, ...part } }));
+
+  useEffect(() => {
+    let current = true;
+    native
+      .findPlayer(player.preset)
+      .catch(() => null)
+      .then((path) => current && setSearch({ preset: player.preset, path }))
+      .catch(console.error);
+    return () => {
+      current = false;
+    };
+  }, [player.preset]);
+
+  async function pick() {
+    const path = await native.pickProgram();
+    if (path) change({ path });
+  }
+
+  return (
+    <section>
+      <h2>Media player</h2>
+      <label className="field">
+        Player
+        <select
+          value={player.preset}
+          // A path or an option of one player means nothing to another.
+          onChange={(event) =>
+            change({ preset: event.target.value as Player["preset"], path: "", arguments: [] })
+          }
+        >
+          {Object.entries(PRESETS).map(([preset, name]) => (
+            <option key={preset} value={preset}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p data-testid="player-path">
+        {player.path ? (
+          <span className="selectable">{player.path}</span>
+        ) : found ? (
+          <>
+            Found at <span className="selectable">{found}</span>
+          </>
+        ) : found === null ? (
+          player.preset === "custom" ? (
+            "Choose the program that should open your videos."
+          ) : (
+            "Not found on this PC. Install it, or choose where it is."
+          )
+        ) : (
+          "Looking for it…"
+        )}
+      </p>
+      <div className="row">
+        <button
+          onClick={() => void pick().catch(reportFailure("The program could not be chosen."))}
+        >
+          Choose program…
+        </button>
+        {player.path && player.preset !== "custom" && (
+          <button onClick={() => change({ path: "" })}>Find it automatically</button>
+        )}
+      </div>
+      <details>
+        <summary>Extra options for the player</summary>
+        <label className="field">
+          One option on each line. The video goes last, or where you write {"{file}"}.
+          <textarea
+            key={player.preset}
+            rows={3}
+            spellCheck={false}
+            defaultValue={player.arguments.join("\n")}
+            onBlur={(event) => change({ arguments: toLines(event.target.value) })}
+          />
+        </label>
+      </details>
+    </section>
+  );
+}
+
+/** For the Settings page: when a video counts as watched, on every device. */
+export function WatchedSetting() {
+  const { profile, shared } = useWatching();
+  const percent = Math.round(shared.watchedThreshold * 100);
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function save(text: string) {
+    setDraft(null);
+    const value = Math.round(Number(text));
+    if (!profile || !(value >= 5 && value <= 100) || value === percent) return;
+    changeSharedSettings(profile.ref.db, profile.ref.uid, { watchedThreshold: value / 100 }).catch(
+      reportFailure("The setting could not be saved. Try again in a moment."),
+    );
+  }
+  return (
+    <section>
+      <h2>Watching</h2>
+      <label className="field">
+        A video counts as watched after this much of its running time, in percent
+        <input
+          type="number"
+          min={5}
+          max={100}
+          value={draft ?? percent}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={(event) => save(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") save(event.currentTarget.value);
+          }}
+        />
+      </label>
+      <p>This applies to all profiles, on every device. You can correct any video by hand.</p>
+    </section>
+  );
+}

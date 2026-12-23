@@ -4,10 +4,12 @@ import type { ReactNode } from "react";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
 import { HomePage } from "./home-page.tsx";
+import { ICONS } from "./icons.ts";
 import { AboutPage, SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
 import type { Route } from "./route.ts";
 import { TitlePage } from "./title-page.tsx";
+import { FavoritesPage, HistoryPage, WishlistPage } from "./watching-pages.tsx";
 
 export interface Account {
   email: string | null;
@@ -78,6 +80,30 @@ const ALL_PAGES: Page[] = [
   ),
   section("home-videos", "p", "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
   section("other", "e", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
+  {
+    id: "favorites",
+    label: "Favorites",
+    icon: ICONS.star,
+    group: "personal",
+    goKey: "f",
+    render: () => <FavoritesPage />,
+  },
+  {
+    id: "wishlist",
+    label: "Wishlist",
+    icon: ICONS.wishlist,
+    group: "personal",
+    goKey: "l",
+    render: () => <WishlistPage />,
+  },
+  {
+    id: "history",
+    label: "History",
+    icon: ICONS.history,
+    group: "personal",
+    goKey: "h",
+    render: () => <HistoryPage />,
+  },
   {
     id: "this-pc",
     label: "This PC",

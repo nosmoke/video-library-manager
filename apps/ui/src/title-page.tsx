@@ -4,11 +4,13 @@ import {
   episodeListSchema,
   fileTitle,
   isExtra,
+  preferredCopy,
   quality,
   seriesView,
   targetKey,
   titleSchema,
   type CatalogFile,
+  type EpisodeInfo,
   type FileRole,
   type Item,
   type SectionId,
@@ -24,6 +26,7 @@ import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
+import { FileActions, ItemActions } from "./watching-parts.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
   movie: "movies",
@@ -72,6 +75,8 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const { filesOf } = useCatalog();
   const isTitle = item.target.type === "title";
   const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
+  const isSeries = item.kind === "series";
+  const list = useRecord("episodes", isSeries ? item.target.id : null, episodeListSchema);
   const files = useMemo((): CatalogFile[] => {
     if (isTitle) return filesOf.get(item.target.id) ?? [];
     const file = allFiles.get(item.target.id);
@@ -102,6 +107,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
             </p>
           ))}
           <p className="facts">{facts.join(" · ")}</p>
+          <ItemActions target={item.target} episodes={list?.episodes} />
           {!item.owned && (
             <p className="notice">
               Not in your library.{" "}
@@ -126,8 +132,8 @@ function Details({ item, route }: { item: Item; route: Route }) {
           {record?.overview && <p dir="auto">{record.overview}</p>}
         </div>
       </header>
-      {item.kind === "series" ? (
-        <Series item={item} files={files} route={route} />
+      {isSeries ? (
+        <Series files={files} known={list?.episodes} route={route} />
       ) : (
         <>
           <Copies files={files.filter((file) => !isExtra(file.role))} />
@@ -194,6 +200,7 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
         {name}
       </span>
       <span className="facts">{facts.join(" · ")}</span>
+      <FileActions file={file} name={name} />
       <FilePath path={file.path} />
     </li>
   );
@@ -201,9 +208,16 @@ function FileRow({ file, name }: { file: CatalogFile; name: string }) {
 
 const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
 
-function Series({ item, files, route }: { item: Item; files: CatalogFile[]; route: Route }) {
-  const list = useRecord("episodes", item.target.id, episodeListSchema);
-  const view = useMemo(() => seriesView(files, list?.episodes), [files, list]);
+function Series({
+  files,
+  known,
+  route,
+}: {
+  files: CatalogFile[];
+  known: EpisodeInfo[] | undefined;
+  route: Route;
+}) {
+  const view = useMemo(() => seriesView(files, known), [files, known]);
   const chosen = route.query.get("season");
   const season =
     view.seasons.find((each) => String(each.season) === chosen) ??
@@ -271,6 +285,8 @@ function Season({ season }: { season: SeriesSeason }) {
 function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean }) {
   const { info, files, extras } = episode;
   const [first] = files;
+  const best = preferredCopy(files);
+  const name = info?.name ?? `Episode ${episode.episode}`;
   const facts = [
     info?.airDate && calendarDay(info.airDate),
     first?.durationSeconds && duration(first.durationSeconds),
@@ -286,13 +302,14 @@ function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean })
     <li className={first ? undefined : "absent"}>
       <span className="episode-number">{episode.episode}</span>
       <span className="file-name" dir="auto">
-        {info?.name ?? `Episode ${episode.episode}`}
+        {name}
       </span>
       <span className="facts">
         {[...facts, !first && (isOut ? "Not in your library" : "Not out yet")]
           .filter(Boolean)
           .join(" · ")}
       </span>
+      {best && <FileActions file={best} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
         <FilePath key={file.id} path={file.path} />

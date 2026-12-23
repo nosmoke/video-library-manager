@@ -1,0 +1,175 @@
+import { expect, test, type Page } from "@playwright/test";
+import { emptyDatabase, list, openLibrary, write } from "./library.ts";
+
+type Packed = Record<string, unknown[]>;
+
+/** Three episodes of a series, with one missing, and one movie. */
+const TITLES: Packed = {
+  series: [1, "Example Series"],
+  movie: [0, "סרט לדוגמה"],
+};
+const episode = (number: number) => ["root", `s/${number}.mkv`, 1, "series", 1, null, 1, number];
+const FILES: Packed = {
+  e1: episode(1),
+  e2: episode(2),
+  e4: episode(4),
+  m: ["root", "m/movie.mkv", 1, "movie", 0],
+};
+
+/** Signs in with the library above, and returns the name of the library. */
+async function open(page: Page): Promise<string> {
+  const library = await openLibrary(page);
+  const pack = (packed: Packed) =>
+    Object.fromEntries(Object.entries(packed).map(([id, entry]) => [id, JSON.stringify(entry)]));
+  await write({
+    [`${library}/index/00`]: { titles: pack(TITLES), files: pack(FILES), updatedAt: new Date() },
+  });
+  // The shortcuts of the profile work once its marks are loaded.
+  await go(page, "favorites");
+  await expect(page.getByText("0 titles")).toBeVisible();
+  await go(page, "home");
+  await expect(names(page)).not.toHaveCount(0);
+  return library;
+}
+
+/** The names on the posters. */
+const names = (page: Page) => page.locator("main .card-name");
+
+/** Pages under More on a phone are reached by their address, as a link would. */
+const go = (page: Page, id: string) =>
+  page.evaluate((to) => (window.location.hash = `#/${to}`), id);
+
+/** Stands in for a poster in focus. */
+async function onItem(page: Page, target: string, key: string) {
+  await page.evaluate((name) => {
+    document.querySelector("#poster")?.remove();
+    const poster = document.createElement("button");
+    poster.id = "poster";
+    poster.dataset.target = name;
+    document.querySelector("main")!.append(poster);
+    poster.focus();
+  }, target);
+  await page.keyboard.press(key);
+}
+
+test.beforeEach(emptyDatabase);
+
+test("each profile has its own favorites, wishlist and history", async ({ page }) => {
+  await open(page);
+  await onItem(page, "title_movie", "s");
+  await expect(page.getByText("Added סרט לדוגמה to favorites")).toBeVisible();
+  await onItem(page, "title_series", "l");
+  await onItem(page, "title_movie", "w");
+
+  await go(page, "favorites");
+  await expect(names(page)).toHaveText(["סרט לדוגמה"]);
+  await expect(page.getByRole("img", { name: "Watched" })).toBeVisible();
+  await go(page, "wishlist");
+  await expect(names(page)).toHaveText(["Example Series"]);
+  await go(page, "history");
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(page.getByText("Marked by hand")).toBeVisible();
+
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Add a profile" }).click();
+  await page.getByLabel("Name").fill("Ben");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Ben", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Switch profile, now Ben" })).toBeVisible();
+  for (const id of ["history", "favorites", "wishlist"]) {
+    await go(page, id);
+    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+  }
+
+  // This device remembers the choice, and the marks are still there for the first profile.
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch profile, now Ben" })).toBeVisible();
+  await page.keyboard.press("u");
+  await page.locator(".profile-choice").first().click();
+  await go(page, "favorites");
+  await expect(names(page)).toHaveText(["סרט לדוגמה"]);
+});
+
+test("marking a series can be undone, and Home offers the next episode", async ({ page }) => {
+  const library = await open(page);
+  await onItem(page, "title_series", "w");
+  await expect(page.getByText("Marked 3 episodes of Example Series as watched")).toBeVisible();
+  // Everything is watched, so there is nothing to continue.
+  await expect(page.getByRole("heading", { name: "Continue watching" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  const watched = async () => {
+    const items = await list(`${library}/profiles/first/items`);
+    const item = items.find(({ name }) => name.endsWith("/title_series"));
+    const field = item?.fields.watched as { mapValue: { fields?: object } } | undefined;
+    return field ? Object.keys(field.mapValue.fields ?? {}) : null;
+  };
+  await expect.poll(watched).toEqual([]);
+
+  await onItem(page, "file_e1", "w");
+  await expect(page.getByRole("heading", { name: "Continue watching" })).toBeVisible();
+  await expect(page.getByText("Next: S1 E2")).toBeVisible();
+  // The website does not play.
+  await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+  await onItem(page, "file_e2", "w");
+  await expect(page.getByText("Next: S1 E4")).toBeVisible();
+});
+
+test("a profile is renamed and deleted, but never the last one", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Switch profile" }).click();
+  await page.getByRole("button", { name: /^Edit/ }).click();
+  await expect(page.getByRole("button", { name: "Delete…" })).toHaveCount(0);
+  await page.getByLabel("Name").fill("Ann");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".profile-choice")).toHaveText(["AAnn"]);
+
+  await page.getByRole("button", { name: "Add a profile" }).click();
+  await page.getByLabel("Name").fill("Ben");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Edit Ben" }).click();
+  await page.getByRole("button", { name: "Delete…" }).click();
+  await page.getByRole("button", { name: "Delete profile" }).click();
+  await expect(page.locator(".profile-choice")).toHaveText(["AAnn"]);
+});
+
+test("the watched threshold is changed for every device", async ({ page }) => {
+  await open(page);
+  await go(page, "settings");
+  const percent = page.getByLabel(/counts as watched/);
+  await expect(percent).toHaveValue("85");
+  await percent.fill("70");
+  await percent.press("Enter");
+  await expect(percent).toHaveValue("70");
+  // Out of range is not saved.
+  await percent.fill("0");
+  await percent.press("Enter");
+  await expect(percent).toHaveValue("70");
+  await page.reload();
+  await expect(percent).toHaveValue("70");
+  await expect(page.getByText("Media player")).toHaveCount(0);
+});
+
+test("title pages have the buttons, and what is watched can be filtered", async ({ page }) => {
+  await open(page);
+  await go(page, "title/series");
+  await page.getByRole("button", { name: "Watched Episode 1" }).click();
+  await expect(page.getByRole("button", { name: "Watched Episode 1" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const all = page.locator(".item-actions").getByRole("button", { name: "Watched" });
+  await expect(all).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+
+  await go(page, "title/movie");
+  await page.locator(".item-actions").getByRole("button", { name: "Watched" }).click();
+  await go(page, "movies?watched=Watched");
+  await expect(names(page)).toHaveText(["סרט לדוגמה"]);
+  await go(page, "movies?watched=Not+watched");
+  await expect(names(page)).toHaveCount(0);
+
+  // The only movie is watched, so the surprise is the series.
+  await go(page, "home");
+  await page.keyboard.press("r");
+  await expect(page.getByRole("heading", { level: 1, name: "Example Series" })).toBeVisible();
+});

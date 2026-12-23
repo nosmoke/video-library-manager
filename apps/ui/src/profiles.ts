@@ -221,18 +221,21 @@ export function setFileWatched(
 }
 
 /**
- * Marks many parts of one title at once, such as a season. This leaves the
- * history alone, where it would only push out what was really watched.
+ * Sets when many parts of one title were watched, such as a season; null means
+ * unwatched. This leaves the history alone, where it would only push out what
+ * was really watched.
  */
-export function setKeysWatched(
+export function setWatchedTimes(
   profile: ProfileRef,
   target: string,
-  keys: readonly string[],
-  watched: boolean,
+  times: Readonly<Record<string, number | null>>,
 ): Promise<void> {
-  if (keys.length === 0) return Promise.resolve();
+  if (Object.keys(times).length === 0) return Promise.resolve();
   const batch = writeBatch(profile.db);
-  mark(batch, profile, target, watchedChange(keys, watched ? Date.now() : null));
+  const watched = Object.fromEntries(
+    Object.entries(times).map(([key, at]) => [key, at ?? deleteField()]),
+  );
+  mark(batch, profile, target, { watched });
   return batch.commit();
 }
 

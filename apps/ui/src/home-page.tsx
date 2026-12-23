@@ -9,6 +9,7 @@ import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
 import { Card } from "./poster.tsx";
 import { href } from "./route.ts";
+import { ContinueWatching } from "./watching-parts.tsx";
 
 /** The sections that get a row on Home, when they have anything. */
 const ROWS: SectionId[] = ["movies", "series", "stand-up", "music", "shorts", "home-videos"];
@@ -33,6 +34,7 @@ export function HomePage() {
     <>
       <h1>Home</h1>
       <LibraryStatus />
+      <ContinueWatching />
       {ready && files.size === 0 && (
         <section className="empty">
           <h2>Your library is empty</h2>

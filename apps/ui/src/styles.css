@@ -812,3 +812,248 @@ dialog::backdrop {
     font-size: 1.45rem;
   }
 }
+
+/* Profiles, marks and messages. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.quiet-text {
+  color: var(--quiet);
+}
+button.danger {
+  color: #ff9c92;
+}
+button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.field {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 32rem;
+  margin: 0.75rem 0;
+}
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+:is(.field, .profiles) :is(input:not([type="radio"]), select, textarea) {
+  padding: 0.5rem 0.75rem;
+}
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-weight: 600;
+  color: #10131a;
+  border-radius: 50%;
+}
+.profile-button {
+  flex: none;
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 14rem;
+  padding: 0 0.75rem 0 0.4rem;
+  border-radius: 999px;
+}
+.profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profiles {
+  width: min(26rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.5rem;
+  border-radius: 16px;
+}
+.profiles h2 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.profiles ul,
+.rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+.profiles li {
+  display: flex;
+  gap: 0.5rem;
+}
+.profile-choice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 52px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.profile-choice[aria-current] {
+  border-color: var(--accent);
+}
+.profiles form > label {
+  display: grid;
+  gap: 0.35rem;
+}
+.profiles fieldset {
+  display: flex;
+  gap: 0.25rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.color {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+.color input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.color span {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.color input:checked + span {
+  box-shadow:
+    0 0 0 3px var(--panel),
+    0 0 0 5px var(--text);
+}
+.color input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 52px;
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  background: var(--panel);
+  border-radius: 10px;
+}
+.rows a,
+.rows li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.item-actions p {
+  flex-basis: 100%;
+}
+.file-actions {
+  display: inline-flex;
+  gap: 0.5rem;
+}
+.file-actions button {
+  padding: 0;
+}
+.continue button {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.item-actions button,
+.file-actions button,
+.continue button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 44px;
+}
+.marks {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.25rem 0.4rem;
+  color: var(--accent);
+  background: rgb(10 12 18 / 0.85);
+  border-radius: 4px;
+}
+.marks span {
+  display: grid;
+}
+.marks .icon {
+  width: 18px;
+  height: 18px;
+}
+.toasts {
+  position: fixed;
+  z-index: 10;
+  inset: auto 1rem 3rem;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(36rem, 100%);
+  padding: 0.35rem 0.35rem 0.35rem 1rem;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+.toast.problem {
+  border-color: #ff9c92;
+}
+.toast p {
+  min-width: 0;
+}
+.toast button {
+  flex: none;
+}
+.toast button.quiet {
+  padding: 0 0.75rem;
+  background: none;
+  border-color: transparent;
+}
+@media (max-width: 720px) {
+  .toasts {
+    bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .profile-name {
+    display: none;
+  }
+  .profile-button {
+    padding-inline-end: 0.4rem;
+  }
+  .rows li {
+    flex-wrap: wrap;
+  }
+}
