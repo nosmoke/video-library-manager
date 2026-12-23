@@ -259,6 +259,8 @@ test("a trial identifies only what Claude chooses, and shows it", async ({ page 
   await expect(trial.getByText("2 videos of 2 identified")).toBeVisible();
   await expect(page.getByText("1 videos are not identified yet.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Found in the trial" })).toBeVisible();
+  // The grid draws only what is near the screen.
+  await page.getByRole("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
   await expect(page.getByRole("link", { name: /The Matrix/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Lost/ })).toBeVisible();
   const files = await readFiles();
