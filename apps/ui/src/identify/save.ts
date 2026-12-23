@@ -10,9 +10,11 @@ import {
   packTitle,
   refreshTitle,
   shardOf,
+  TITLE_CONFIDENCE,
   titleSchema,
   withoutDetails,
   type EpisodeInfo,
+  type EpisodeNumber,
   type FileLink,
   type FilmList,
   type Rating,
@@ -178,6 +180,51 @@ export async function saveIdentified(
         index.title(snapshot.id, title);
         if (item.films) index.films(item.films.id, item.films.list);
         if (item.episodes) writeEpisodes(transaction, store, snapshot.id, item.episodes, now);
+      }
+      index.write(transaction, store);
+    });
+  }
+}
+
+export async function readEpisodes({ db, uid }: Store, titleId: string): Promise<EpisodeInfo[]> {
+  const record = await getDoc(doc(db, libraryPath(uid, "episodes", titleId)));
+  return episodeListSchema.safeParse(record.data()).data?.episodes ?? [];
+}
+
+export type Numbered = EpisodeNumber & { fileId: string; titleId: string };
+
+/** What the title of the episode settles. Other doubts are about the series itself. */
+const SETTLED = new Set<VideoFile["reviewReason"]>(["no-number", "episodes", "unsure"]);
+
+/** Saves the numbers of episodes that were found by their titles, but never over a person's. */
+export async function saveNumbers(
+  store: Store,
+  found: Numbered[],
+  now = Date.now(),
+): Promise<void> {
+  for (let start = 0; start < found.length; start += FILES_AT_ONCE) {
+    const part = found.slice(start, start + FILES_AT_ONCE);
+    await runTransaction(store.db, async (transaction) => {
+      const files = await readFiles(
+        transaction,
+        store,
+        part.map(({ fileId }) => fileId),
+      );
+      const index = new IndexChanges();
+      for (const { fileId, titleId, season, episode } of part) {
+        const file = files.get(fileId);
+        if (!file || file.titleId !== titleId || file.identifiedBy === "user") continue;
+        const isSettled = SETTLED.has(file.reviewReason);
+        const change = {
+          season,
+          episode,
+          episodeEnd: null,
+          confidence: Math.max(file.confidence ?? 0, TITLE_CONFIDENCE),
+          ...(isSettled ? { needsReview: false, reviewReason: null } : {}),
+          updatedAt: now,
+        };
+        transaction.set(at(store, "files", fileId), change, { merge: true });
+        index.file(fileId, { ...file, ...change });
       }
       index.write(transaction, store);
     });

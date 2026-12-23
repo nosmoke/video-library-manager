@@ -10,12 +10,16 @@ import {
   SeriesFolders,
   answerFromName,
   groupItems,
+  episodeByTitle,
   episodesFor,
   fetchAgain,
   findTitle,
   lookAgain,
+  parseEpisode,
   placeItem,
+  withEpisodeTitle,
   type Answer,
+  type EpisodeInfo,
   type FileEntry,
   type FilmList,
   type Looked,
@@ -30,7 +34,7 @@ import {
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
 import { IdentifyError, asIdentifyError } from "./problem.ts";
-import { writesFor, type Identified, type StillImage } from "./save.ts";
+import { writesFor, type Identified, type Numbered, type StillImage } from "./save.ts";
 
 /** What the runner needs from the rest of the app; replaced in tests. */
 export interface Backend {
@@ -43,6 +47,9 @@ export interface Backend {
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
+  /** The saved episodes of a series. */
+  episodes(titleId: string): Promise<EpisodeInfo[]>;
+  saveNumbers(found: Numbered[]): Promise<void>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
   still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
   saveStills(stills: StillImage[]): Promise<void>;
@@ -113,6 +120,18 @@ export function filmsDue(
   };
 }
 
+/** Episodes without numbers in the file name, by series. Their numbers are missing or a guess. */
+export function numberedByGuess(library: LibraryIndex): Map<string, [string, FileEntry][]> {
+  const found = new Map<string, [string, FileEntry][]>();
+  for (const [id, file] of library.files) {
+    if (!file.titleId || file.type !== "episode" || file.missing) continue;
+    if (library.ignored.has(id) || !library.titles.has(file.titleId)) continue;
+    if (parseEpisode(file.path)) continue;
+    found.set(file.titleId, [...(found.get(file.titleId) ?? []), [id, file]]);
+  }
+  return found;
+}
+
 const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
 
 export class Runner {
@@ -128,6 +147,8 @@ export class Runner {
   readonly #handled = new Set<string>();
   /** The same for still images, which come after identification. */
   readonly #tried = new Set<string>();
+  /** Episodes whose title was compared with those of the series. */
+  readonly #compared = new Set<string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
   /** When it saved each list of the movies of a film series. */
@@ -150,6 +171,7 @@ export class Runner {
     this.stop();
     this.#handled.clear();
     this.#tried.clear();
+    this.#compared.clear();
     this.#renewed.clear();
     this.#listed.clear();
     this.#library = null;
@@ -185,6 +207,7 @@ export class Runner {
     return (
       unidentified(library).some(([id]) => !this.#handled.has(id)) ||
       wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
+      this.#toCompare(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
@@ -250,10 +273,36 @@ export class Runner {
 
   async #work(backend: Backend, active: () => boolean): Promise<void> {
     const settings = await backend.settings();
-    await this.#identify(backend, settings, active);
+    await this.#numberByTitle(backend, active);
+    if (active()) await this.#identify(backend, settings, active);
     if (active()) await this.#listFilms(backend, settings, active);
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
+  }
+
+  #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
+    return [...numberedByGuess(library)].filter(([, files]) =>
+      files.some(([id]) => !this.#compared.has(id)),
+    );
+  }
+
+  /** Corrects episodes that were identified before their titles were compared. */
+  async #numberByTitle(backend: Backend, active: () => boolean): Promise<void> {
+    const library = this.#library!;
+    for (const [titleId, files] of this.#toCompare(library)) {
+      if (!active()) return;
+      this.#needRoom(writesFor(files.length, 0), files.length + 1);
+      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const episodes = await backend.episodes(titleId);
+      const found = files.flatMap(([fileId, file]): Numbered[] => {
+        const names = [name, originalName, englishName];
+        const number = episodeByTitle(file.path, names, episodes, file);
+        const isKnown = number?.season === file.season && number?.episode === file.episode;
+        return number && !(isKnown && !file.needsReview) ? [{ fileId, titleId, ...number }] : [];
+      });
+      if (found.length > 0) await backend.saveNumbers(found);
+      for (const [id] of files) this.#compared.add(id);
+    }
   }
 
   async #identify(
@@ -297,7 +346,10 @@ export class Runner {
         })),
       );
       for (const { links, films } of found) {
-        for (const { fileId } of links) this.#handled.add(fileId);
+        for (const { fileId } of links) {
+          this.#handled.add(fileId);
+          this.#compared.add(fileId);
+        }
         if (films) this.#listed.set(films.id, Date.now());
       }
       this.#set({ done: this.#state.done + count });
@@ -348,7 +400,8 @@ export class Runner {
         });
       if (active())
         await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
-      for (const { item, answer, found: match } of looked) {
+      for (const one of looked) {
+        const { item, answer, found: match } = await withEpisodeTitle(sources, one);
         const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
         const episodes = details && (await episodesFor(sources, details));
         const series = details?.filmSeries?.tmdbId;
