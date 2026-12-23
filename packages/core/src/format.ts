@@ -116,6 +116,7 @@ export const REVIEW_REASONS = [
   "episodes",
   "second-guess",
   "no-number",
+  "disagreed",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -239,8 +240,31 @@ export const titleSchema = z.looseObject({
     })
     .nullable()
     .default(null),
-  /** Fields the user typed; identification and TMDB must leave them alone. */
+  /** The show in TVmaze. Null when it was never looked up there, and always null for a movie. */
+  tvmaze: z
+    .looseObject({
+      /** Null when TVmaze does not have it, or numbers its episodes differently from the files. */
+      id: z.number().int().positive().nullable().default(null),
+      posterPath: z.string().nullable().default(null),
+      /** When to fetch it again. Null when `tmdb` says so. */
+      refreshAt: timestamp.nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  /** The movies it belongs with, such as "Rocky". Null when nobody has looked yet. */
+  filmSeries: z
+    .looseObject({
+      /** Null when it is in none. */
+      name: z.string().min(1).nullable().default(null),
+      /** Null when Claude named it, because TMDB has none for this movie. */
+      tmdbId: z.number().int().positive().nullable().default(null),
+      posterPath: z.string().nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  /** Fields the user typed; identification and the sources must leave them alone. */
   userFields: z.array(z.string()).default([]),
+  /** `tmdb` means looked up, also in TVmaze. */
   source: sourceSchema,
   createdAt: timestamp,
   updatedAt: timestamp,

@@ -5,7 +5,7 @@
  *   node scripts/accuracy.ts [model]
  *
  * It uses the sign-in and the plan of whoever runs it, so CI does not run it.
- * TMDB is left out, which makes the app itself more careful than this result.
+ * TVmaze and TMDB are left out, which makes the app itself more careful than this result.
  */
 import { spawn } from "node:child_process";
 import {
@@ -67,14 +67,21 @@ const answers = await Promise.all(
   batches.map(async (batch) => readAnswers(await ask(questionFor(batch)), batch)),
 );
 
-const nothing = { search: () => Promise.resolve([]), details: () => Promise.resolve(null) };
+const none = {
+  search: () => Promise.resolve([]),
+  details: () => Promise.resolve(null),
+  episodes: () => Promise.resolve([]),
+  findSeries: () => Promise.resolve(null),
+  lookup: () => Promise.resolve(null),
+};
+const nothing = { tmdb: none, tvmaze: none };
 const count = { right: 0, wrong: 0, asks: 0 };
 for (const [index, item] of batches.flat().entries()) {
   const answer = answers.flat()[index] ?? answerFromName(item.files[0]!);
   const { links } = await resolveItem(item, answer, new TitleFinder(), nothing, "US", 0);
   for (const { fileId, link } of links) {
     const expected = cases[Number(fileId)]!;
-    // Without TMDB every movie would need a review, so only Claude's own doubt counts.
+    // Without them every movie would need a review, so only Claude's own doubt counts.
     const needsReview = answer.confidence < REVIEW_BELOW;
     const verdict = judge(expected, answer, { ...link, needsReview });
     count[verdict]++;

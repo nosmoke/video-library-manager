@@ -22,6 +22,8 @@ const title = titleSchema.parse({
   genres: ["Drama"],
   minimumAge: 12,
   tmdb: { type: "tv", id: 1, posterPath: "/poster.jpg", fetchedAt: now },
+  tvmaze: { id: 526, posterPath: "481/12.jpg" },
+  filmSeries: { name: null },
   source: "tmdb",
   createdAt: now,
   updatedAt: now,
@@ -63,8 +65,11 @@ test("a title survives packing", () => {
     performer: null,
     genres: ["Drama"],
     minimumAge: 12,
-    posterPath: "/poster.jpg",
+    posterPath: "481/12.jpg",
     tmdb: "t1",
+    tvmaze: 526,
+    filmSeries: "",
+    filmSeriesPoster: null,
     addedAt: now,
   });
 });

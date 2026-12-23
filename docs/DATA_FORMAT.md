@@ -52,7 +52,14 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
-- `tmdb.refreshAt` says when TMDB's content is fetched again. The runner queries it once a day.
+- Series come from TVmaze, and `tmdb` then holds what filled the gaps. `tvmaze.id` is null for a series
+  that TVmaze lacks or numbers differently from its files. `tvmaze` itself is null when nobody looked
+  there yet, and the runner then does so once.
+- `filmSeries` works the same way for movies: null when nobody looked, and a null `name` when the movie
+  is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
+- `tmdb.refreshAt` says when a title is fetched again, or `tvmaze.refreshAt` when it is not in TMDB. The
+  runner queries them once a day.
+- `posterPath` is short: with a slash in front it is TMDB's, else TVmaze's. See `posterAddress`.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that

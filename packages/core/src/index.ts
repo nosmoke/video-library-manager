@@ -10,6 +10,7 @@ export * from "./limits.ts";
 export * from "./rating.ts";
 export * from "./next-episode.ts";
 export * from "./paths.ts";
+export * from "./posters.ts";
 export * from "./quota.ts";
 export * from "./search.ts";
 export * from "./series.ts";

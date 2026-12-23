@@ -2,6 +2,7 @@ import {
   ANSWER_JSON_SCHEMA,
   INSTRUCTIONS,
   RETRY_INSTRUCTIONS,
+  RETRY_JSON_SCHEMA,
   questionFor,
   retryQuestionFor,
   readAnswers,
@@ -39,18 +40,21 @@ export function readClaudeOutput(output: string): unknown {
   throw new IdentifyError("failed", message);
 }
 
-export const askClaude = (items: QuestionItem[]) => ask(INSTRUCTIONS, questionFor(items), items);
+export const askClaude = (items: QuestionItem[]) =>
+  ask(INSTRUCTIONS, ANSWER_JSON_SCHEMA, questionFor(items), items);
 
-/** Asks for another reading of names whose first answer could not be confirmed. */
+/** Asks to check the shows that were found, and to read names again that were not. */
 export const askClaudeAgain = (retries: Retry[]) =>
   ask(
     RETRY_INSTRUCTIONS,
+    RETRY_JSON_SCHEMA,
     retryQuestionFor(retries),
     retries.map(({ item }) => item),
   );
 
 async function ask(
   instructions: string,
+  schema: object,
   question: string,
   items: QuestionItem[],
 ): Promise<(Answer | null)[]> {
@@ -59,7 +63,7 @@ async function ask(
     output = await native.askClaude({
       model: getLocalSettings().identification.model,
       instructions,
-      schema: JSON.stringify(ANSWER_JSON_SCHEMA),
+      schema: JSON.stringify(schema),
       question,
     });
   } catch (error) {
