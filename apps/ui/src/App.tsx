@@ -193,18 +193,13 @@ export function App() {
     <LibraryContext value={library}>
       <RootsContext value={roots}>
         <CatalogContext value={catalog}>
-          {isReady && services ? (
-            <WatchingProvider
-              key={session.user.uid}
-              db={services.db}
-              uid={session.user.uid}
-              ownerName={session.user.displayName}
-            >
-              {content}
-            </WatchingProvider>
-          ) : (
-            content
-          )}
+          <WatchingProvider
+            db={isReady && services ? services.db : null}
+            uid={isReady ? session.user.uid : null}
+            ownerName={isReady ? session.user.displayName : null}
+          >
+            {content}
+          </WatchingProvider>
         </CatalogContext>
       </RootsContext>
     </LibraryContext>

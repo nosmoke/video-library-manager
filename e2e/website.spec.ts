@@ -118,10 +118,26 @@ test("the website shows no Windows-only features", async ({ page }) => {
   await expect(page.getByText("This PC")).toHaveCount(0);
 });
 
+test("About stays as it is when the library opens", async ({ page }) => {
+  await page.goto("/#/about");
+  await page.getByRole("heading", { name: "About", exact: true }).evaluate((heading) => {
+    heading.dataset["sameElement"] = "yes";
+  });
+  await page.evaluate(
+    (address) =>
+      (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
+    OWNER,
+  );
+  await expect(page.getByRole("button", { name: /^Switch profile/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toHaveAttribute(
+    "data-same-element",
+    "yes",
+  );
+});
+
 test("the layout fits the screen", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
   await page.goto("/#/about");
-  // The start page is drawn first, and its links must be gone before links are measured.
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
   const viewport = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);

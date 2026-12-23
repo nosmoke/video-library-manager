@@ -25,15 +25,19 @@ const EMPTY: ProfileItems = new Map();
 const NOT_LOADED = "Your profiles could not be loaded. Restart the app or reload the page.";
 const chosenKey = (uid: string) => `vlm.profile.${uid}`;
 
-/** Loads the profiles and the marks of the chosen one, for everything inside. */
+/**
+ * Loads the profiles and the marks of the chosen one, for everything inside.
+ * It is also there before a library is open, without giving anything, so that
+ * the About page does not start again when the library opens.
+ */
 export function WatchingProvider({
   db,
   uid,
   ownerName,
   children,
 }: {
-  db: Firestore;
-  uid: string;
+  db: Firestore | null;
+  uid: string | null;
   /** Names the first profile. */
   ownerName: string | null;
   children: ReactNode;
@@ -41,14 +45,24 @@ export function WatchingProvider({
   const overlay = useOverlay();
   const [profiles, setProfiles] = useState<NamedProfile[]>([]);
   // Each device remembers its own choice.
-  const [chosen, setChosen] = useState(() => localStorage.getItem(chosenKey(uid)));
+  const [choice, setChoice] = useState<{ uid: string; id: string } | null>(null);
+  const chosen =
+    uid === null ? null : choice?.uid === uid ? choice.id : localStorage.getItem(chosenKey(uid));
   const [marks, setMarks] = useState<{ profileId: string; items: ProfileItems } | null>(null);
   const [shared, setShared] = useState(DEFAULT_SHARED_SETTINGS);
 
-  useEffect(() => followSharedSettings(db, uid, setShared), [db, uid]);
   useEffect(() => {
+    if (!db || !uid) return;
+    const stop = followSharedSettings(db, uid, setShared);
+    return () => {
+      stop();
+      setShared(DEFAULT_SHARED_SETTINGS);
+    };
+  }, [db, uid]);
+  useEffect(() => {
+    if (!db || !uid) return;
     let isFirst = true;
-    return followProfiles(
+    const stop = followProfiles(
       { db, uid },
       (all) => {
         setProfiles(all);
@@ -63,12 +77,16 @@ export function WatchingProvider({
       },
       reportFailure(NOT_LOADED),
     );
+    return () => {
+      stop();
+      setProfiles([]);
+    };
   }, [db, uid, ownerName]);
 
   const current = profiles.find(({ id }) => id === chosen) ?? profiles[0] ?? null;
   const profileId = current?.id ?? null;
   useEffect(() => {
-    if (profileId === null) return;
+    if (!db || !uid || profileId === null) return;
     return followItems(
       { db, uid, profileId },
       (items) => setMarks({ profileId, items }),
@@ -76,7 +94,8 @@ export function WatchingProvider({
     );
   }, [db, uid, profileId]);
 
-  const watching = useMemo((): Watching => {
+  const watching = useMemo((): Watching | null => {
+    if (!db || !uid) return null;
     // Never show the marks of one profile under the name of another.
     const ready = marks !== null && marks.profileId === profileId;
     return {
@@ -84,7 +103,7 @@ export function WatchingProvider({
       profiles,
       choose: (id) => {
         localStorage.setItem(chosenKey(uid), id);
-        setChosen(id);
+        setChoice({ uid, id });
       },
       items: ready ? marks.items : EMPTY,
       ready,
@@ -94,9 +113,9 @@ export function WatchingProvider({
 
   return (
     <WatchingContext value={watching}>
-      <Shortcuts watching={watching} />
+      {watching && <Shortcuts watching={watching} />}
       {children}
-      {overlay === "profiles" && (
+      {db && uid && overlay === "profiles" && (
         <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
       )}
       <Notices />
