@@ -12,6 +12,12 @@ function hue(key: string): number {
   return hash;
 }
 
+/** For a title without a poster: the same two colors every time. */
+export const colorWithoutPoster = (key: string): [from: string, to: string] => [
+  `hsl(${hue(key)} 60% 45%)`,
+  `hsl(${hue(key) + 40} 60% 35%)`,
+];
+
 /** The poster, else a still from the video, else the name on a color. */
 export function Poster({
   item,

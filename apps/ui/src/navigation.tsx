@@ -35,6 +35,8 @@ export interface Page {
   label: string;
   /** An SVG path in a 24 × 24 box, drawn as lines. */
   icon: string;
+  /** The color of its icon and page, as a hue in degrees. Without one, its icon is gray. */
+  hue?: number;
   /** Groups are separated in the menu. */
   group: "library" | "personal" | "app";
   /** Pages that need an ability are left out where it is missing. */
@@ -46,8 +48,15 @@ export interface Page {
   render: (context: PageContext) => ReactNode;
 }
 
-const section = (id: SectionId, goKey: string, icon: string, inPhoneBar = false): Page => ({
+const section = (
+  id: SectionId,
+  goKey: string,
+  hue: number,
+  icon: string,
+  inPhoneBar = false,
+): Page => ({
   id,
+  hue,
   label: SECTION_INFO[id].label,
   icon,
   group: "library",
@@ -59,6 +68,7 @@ const section = (id: SectionId, goKey: string, icon: string, inPhoneBar = false)
 const ALL_PAGES: Page[] = [
   {
     id: "home",
+    hue: 275,
     label: "Home",
     icon: "M3 11 12 4l9 7v9h-6v-6H9v6H3z",
     group: "library",
@@ -69,26 +79,30 @@ const ALL_PAGES: Page[] = [
   section(
     "movies",
     "m",
+    32,
     "M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
     true,
   ),
-  section("series", "s", "M3 7h18v12H3zM8 3l4 4 4-4", true),
-  section("shorts", "c", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l2.5 2.5"),
-  section("trailers", "t", "M4 10h16v10H4zM4 10l1-5 15-1v3zM9 5l2 4M14 4.5l2 4"),
+  section("series", "s", 260, "M3 7h18v12H3zM8 3l4 4 4-4", true),
+  section("shorts", "c", 200, "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l2.5 2.5"),
+  section("trailers", "t", 295, "M4 10h16v10H4zM4 10l1-5 15-1v3zM9 5l2 4M14 4.5l2 4"),
   section(
     "music",
     "v",
+    355,
     "M9 18V6l11-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
   ),
   section(
     "stand-up",
     "d",
+    55,
     "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
   ),
-  section("home-videos", "p", "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
-  section("other", "e", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
+  section("home-videos", "p", 150, "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
+  section("other", "e", 110, "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
   {
     id: "missing",
+    hue: 330,
     label: "Missing",
     icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5",
     group: "library",
@@ -97,6 +111,7 @@ const ALL_PAGES: Page[] = [
   },
   {
     id: "favorites",
+    hue: 80,
     label: "Favorites",
     icon: ICONS.star,
     group: "personal",
@@ -105,6 +120,7 @@ const ALL_PAGES: Page[] = [
   },
   {
     id: "wishlist",
+    hue: 225,
     label: "Wishlist",
     icon: ICONS.wishlist,
     group: "personal",
@@ -113,6 +129,7 @@ const ALL_PAGES: Page[] = [
   },
   {
     id: "history",
+    hue: 285,
     label: "History",
     icon: ICONS.history,
     group: "personal",
@@ -184,6 +201,9 @@ const ALL_PAGES: Page[] = [
     render: ({ databaseVersion }) => <AboutPage databaseVersion={databaseVersion} />,
   },
 ];
+
+/** For pages without a hue of their own. */
+export const DEFAULT_HUE = 275;
 
 /** Reached from other pages, so not in the menu. */
 const HIDDEN_PAGES: Record<string, Page["render"]> = {

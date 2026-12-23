@@ -1,6 +1,7 @@
 /** What surrounds every page: the menu, the top bar and the versions. */
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { PAGES, phoneBar, type Page } from "./navigation.tsx";
+import { DEFAULT_HUE, PAGES, phoneBar, type Page } from "./navigation.tsx";
+import { usePageHue } from "./page-colors.ts";
 import { appVersion, platform } from "./platform.ts";
 import { SearchBox } from "./search-box.tsx";
 import { UpdateButton } from "./update-button.tsx";
@@ -25,8 +26,15 @@ export const Icon = ({ path }: { path: string }) => (
 );
 
 const PageLink = ({ page, current }: { page: Page; current: string }) => (
-  <a href={`#/${page.id}`} aria-current={page.id === current ? "page" : undefined}>
-    <Icon path={page.icon} />
+  <a
+    href={`#/${page.id}`}
+    className={page.hue === undefined ? "gray" : undefined}
+    style={{ "--own-hue": page.hue } as React.CSSProperties}
+    aria-current={page.id === current ? "page" : undefined}
+  >
+    <span className="page-icon">
+      <Icon path={page.icon} />
+    </span>
     {page.label}
   </a>
 );
@@ -48,6 +56,7 @@ export function Shell({
   children: ReactNode;
 }) {
   const isPhone = useIsPhone();
+  usePageHue(PAGES.find(({ id }) => id === current)?.hue ?? DEFAULT_HUE);
   const main = useRef<HTMLElement>(null);
   // Page Down should scroll the new page at once, but typing in the search box goes on.
   useEffect(() => {
@@ -102,10 +111,12 @@ function PhoneMenu({ current }: { current: string }) {
         {more.length > 0 && (
           <button
             aria-haspopup="dialog"
-            className={more.some((page) => page.id === current) ? "current" : undefined}
+            className={more.some((page) => page.id === current) ? "gray current" : "gray"}
             onClick={() => sheet.current?.showModal()}
           >
-            <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
+            <span className="page-icon">
+              <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
+            </span>
             More
           </button>
         )}

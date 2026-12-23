@@ -21,14 +21,18 @@ function shownTheme(): "light" | "dark" {
   return theme === "system" ? (systemIsLight.matches ? "light" : "dark") : theme;
 }
 
+/** A phone's browser colors its own bars like the page. */
+export function colorBrowser(): void {
+  const ground = getComputedStyle(document.documentElement).backgroundColor;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
+}
+
 function apply(): void {
   const theme = getTheme();
   const root = document.documentElement;
   if (theme === "system") delete root.dataset.theme;
   else root.dataset.theme = theme;
-  // A phone's browser colors its own bars with this.
-  const ground = getComputedStyle(root).backgroundColor;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
+  colorBrowser();
   for (const listener of listeners) listener();
 }
 

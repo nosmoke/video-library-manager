@@ -1,15 +1,22 @@
 :root {
   color-scheme: light dark;
+  /* The hue of the page: of its poster, else of its place in the menu. See page-colors.ts. */
+  --hue: var(--poster-hue, var(--page-hue, 275));
   /* Every color of the interface is here, once for light and once for dark. */
-  --ground: light-dark(#f3f5f9, #11141b);
-  --panel: light-dark(#ffffff, #1b2130);
-  --line: light-dark(#d6dbe6, #2c3447);
-  --text: light-dark(#171c28, #f4f6fb);
-  --quiet: light-dark(#566079, #a3aec6);
+  --ground: light-dark(oklch(0.975 0.014 var(--hue)), oklch(0.175 0.022 var(--hue)));
+  --panel: light-dark(oklch(1 0 0), oklch(0.235 0.03 var(--hue)));
+  --line: light-dark(oklch(0.89 0.03 var(--hue)), oklch(0.345 0.045 var(--hue)));
+  --text: light-dark(oklch(0.22 0.025 var(--hue)), oklch(0.97 0.008 var(--hue)));
+  --quiet: light-dark(oklch(0.47 0.04 var(--hue)), oklch(0.78 0.035 var(--hue)));
+  /* Behind short details, with --link on it. */
+  --tint: light-dark(oklch(0.925 0.05 var(--hue)), oklch(0.31 0.06 var(--hue)));
+  /* The top of a page with posters, always with --on-hero on it. Their picture lies over it. */
+  --hero: oklch(0.42 0.1 var(--hue));
+  --on-hero: #ffffff;
   /* A filled button, always with --on-accent on it. For text and outlines, --link. */
   --accent: #f2b84b;
   --on-accent: #1b1404;
-  --link: light-dark(#865600, #f2b84b);
+  --link: light-dark(oklch(0.43 0.13 var(--hue)), oklch(0.86 0.09 var(--hue)));
   --danger: light-dark(#cf4038, #ef6a61);
   --danger-text: light-dark(#ad2820, #ffb4a8);
   --high: light-dark(#c98500, #f2b84b);
@@ -130,19 +137,46 @@ button.primary:hover {
   align-items: center;
   gap: 0.75rem;
   min-height: 44px;
-  padding: 0 0.75rem;
-  color: var(--quiet);
+  padding: 0 0.5rem;
+  color: var(--text);
   background: none;
   border: 0;
   text-decoration: none;
-  border-radius: 8px;
+  border-radius: 12px;
 }
 .shell > nav :is(a, button):hover {
   color: var(--text);
 }
-:is(.shell > nav, .menu-sheet) :is([aria-current], .current) {
-  color: var(--text);
-  background: var(--line);
+/* Each page has its own color in the menu, the same in both themes. */
+:is(.shell > nav, .menu-sheet) :is(a, button) {
+  --own: oklch(0.54 0.17 var(--own-hue));
+}
+:is(.shell > nav, .menu-sheet) .gray {
+  --own: oklch(0.5 0.03 270);
+}
+.page-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: #ffffff;
+  background: var(--own);
+  border-radius: 10px;
+}
+.page-icon .icon {
+  width: 19px;
+  height: 19px;
+}
+:is(.shell > nav, .menu-sheet) :is([aria-current], .current),
+.shell > nav :is([aria-current], .current):hover {
+  color: #ffffff;
+  background: var(--own);
+  font-weight: 600;
+}
+:is([aria-current], .current) > .page-icon {
+  color: var(--own);
+  background: #ffffff;
 }
 .icon {
   flex: none;
@@ -251,6 +285,69 @@ select {
   opacity: 1;
 }
 
+/* The top of a page with posters. The picture runs on behind the top bar. */
+.hero {
+  --bar: 68px;
+  position: relative;
+  margin: -1.5rem -2rem 1.5rem;
+  padding: 1.5rem 2rem;
+  color: var(--on-hero);
+  background: var(--glow, none) 0 calc(-1 * var(--bar)) / 100% max(40rem, 100% + var(--bar))
+    var(--hero);
+}
+/* After a notice there is no room to move up. */
+.notice ~ .hero,
+.notice ~ * > .hero {
+  margin-top: 0;
+}
+.top-bar:has(~ main .hero) {
+  color: var(--on-hero);
+  background: var(--glow, none) 0 0 / 100% 40rem var(--hero);
+  border-bottom-color: transparent;
+}
+.hero :is(.other-name, a, p) {
+  color: inherit;
+}
+:is(.hero, .top-bar:has(~ main .hero))
+  :is(button:not(.primary), select, input[type="search"], .chips a):not(dialog *) {
+  color: var(--on-hero);
+  background: rgb(10 6 16 / 0.36);
+  border-color: rgb(255 255 255 / 0.36);
+}
+.top-bar:has(~ main .hero) .icon,
+.top-bar:has(~ main .hero) ::placeholder {
+  color: inherit;
+}
+:is(.hero, .top-bar:has(~ main .hero))
+  :is(button:not(.primary), select, .chips a):not(dialog *):hover {
+  border-color: var(--on-hero);
+}
+.hero button[aria-pressed="true"]:not(dialog *) {
+  color: #1b1822;
+  background: var(--on-hero);
+}
+.hero option {
+  color: var(--text);
+  background: var(--panel);
+}
+.hero dialog {
+  color: var(--text);
+}
+:is(.hero, .top-bar:has(~ main .hero)) :focus-visible:not(dialog *) {
+  outline-color: var(--on-hero);
+}
+/* The first posters lie over the picture. */
+.hero:has(+ .grid) {
+  margin-bottom: 0;
+  padding-bottom: 7.5rem;
+}
+.hero + .grid {
+  margin-top: -6rem;
+}
+.hero + .grid > .first {
+  color: var(--on-hero);
+}
+
 /* Browsing */
 .page-header {
   flex-wrap: wrap;
@@ -259,8 +356,12 @@ select {
   max-width: none;
   margin: 0;
   flex: 1;
-  color: var(--quiet);
+  font-size: 1.1rem;
+  font-weight: 600;
   white-space: nowrap;
+}
+.page-header h1 {
+  font-size: 2.4rem;
 }
 .tools {
   display: flex;
@@ -281,7 +382,6 @@ select {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--quiet);
 }
 .tools select {
   padding: 0 0.6rem;
@@ -343,7 +443,10 @@ select {
 .grid > h2 {
   margin: 0;
   padding-top: 0.9rem;
+  overflow: hidden;
   font-size: 1.1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .card {
   display: block;
@@ -362,7 +465,8 @@ select {
   aspect-ratio: 2 / 3;
   object-fit: cover;
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: 0 5px 16px rgb(12 6 20 / 0.24);
 }
 .shape-wide .poster {
   aspect-ratio: 16 / 9;
@@ -424,13 +528,15 @@ select {
 .card-name {
   margin-top: 0.4rem;
   font-size: 0.95rem;
+  font-weight: 600;
   line-height: 1.4;
 }
 .card-more {
   min-height: 1.4em;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
+  font-weight: 600;
   line-height: 1.4;
-  color: var(--quiet);
+  color: var(--link);
 }
 .poster-row > header {
   display: flex;
@@ -482,8 +588,8 @@ select {
   overflow-wrap: anywhere;
 }
 .release-date {
-  color: var(--quiet);
-  font-size: 0.92rem;
+  color: var(--link);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .other-movies ul {
@@ -500,14 +606,27 @@ select {
 /* A title and its files */
 .title-page > header {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
   gap: 2rem;
+  align-items: center;
+  padding-bottom: 2.25rem;
+}
+.title-page > header > div {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.title-page > header > div > :is(p, .chips) {
+  margin: 0;
+}
+.title-page > header > div > p[dir="auto"]:not(.other-name) {
+  font-size: 1.05rem;
 }
 .title-page > header .no-poster {
   font-size: 1.4rem;
 }
 .title-page h1 {
-  font-size: 2.1rem;
+  font-size: clamp(2.1rem, 4vw, 3.3rem);
 }
 /* A right-to-left name keeps its own order, but starts where the others do. */
 :is(h1, h2, .other-name, .file-name, .card-name, .card-more)[dir="auto"] {
@@ -516,14 +635,87 @@ select {
 .other-name {
   color: var(--quiet);
 }
-.facts {
+/* Short details: what a title or file is, and the languages in it. */
+:is(.facts, .tracks) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.facts li,
+.tracks > span > span {
+  padding: 0.15rem 0.65rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+  background: var(--tint);
+  border-radius: 8px;
+}
+.facts .strong {
+  color: var(--ground);
+  background: var(--link);
+}
+.title-page > header .facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.title-page > header .facts li {
+  font-size: 1.05rem;
+  color: var(--on-hero);
+  background: rgb(10 6 16 / 0.32);
+}
+.title-page > header .facts .strong {
+  color: #1b1822;
+  background: var(--on-hero);
+}
+.tracks {
+  gap: 0.4rem 1rem;
+}
+.tracks > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.9rem;
   color: var(--quiet);
-  font-size: 0.92rem;
+}
+.tracks .icon {
+  width: 19px;
+  height: 19px;
+  color: var(--link);
+}
+/* What is missing from a series, and what comes next. */
+.series-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 1rem;
+}
+.series-notes p {
+  display: grid;
+  align-content: center;
+  max-width: none;
+  margin: 0;
+  padding: 0.9rem 1.25rem;
+  color: var(--link);
+  background: var(--tint);
+  border-radius: 12px;
+}
+.series-notes strong {
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+.series-notes span:first-child {
+  font-weight: 600;
+}
+.series-notes .missing-here {
+  color: var(--ground);
+  background: var(--link);
 }
 .people {
   align-items: start;
-  gap: 0 1.5rem;
-  margin: 1rem 0;
+  gap: 0.5rem 1.5rem;
+  margin: 1.5rem 0;
 }
 .people :is(dt, a) {
   display: inline-flex;
@@ -536,7 +728,18 @@ select {
   flex-wrap: wrap;
   align-items: center;
   min-height: 36px;
-  gap: 0 1rem;
+  gap: 0.4rem 0.5rem;
+}
+.people a {
+  padding: 0 0.75rem;
+  font-weight: 500;
+  color: var(--link);
+  text-decoration: none;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.people a:hover {
+  text-decoration: underline;
 }
 .about-song {
   max-width: 70ch;
@@ -546,14 +749,27 @@ select {
   color: var(--quiet);
 }
 .seasons {
-  margin-top: 2rem;
+  align-items: center;
+  margin-top: 1.5rem;
+}
+.seasons > span {
+  margin-inline-end: 0.25rem;
+  font-weight: 600;
+}
+.seasons[role="group"] button {
+  justify-content: center;
+  min-width: 44px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .seasons + .seasons {
   margin-top: 0.75rem;
 }
 .file-list h2 small {
-  font-weight: 400;
-  color: var(--quiet);
+  margin-inline-start: 0.35rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--link);
 }
 .file-list :is(ul, ol) {
   margin: 0;
@@ -563,36 +779,51 @@ select {
 .file-list li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1rem;
-  align-items: baseline;
-  padding: 0.65rem 0;
-  border-top: 1px solid var(--line);
+  gap: 0.4rem 1rem;
+  align-items: center;
+}
+.file-list > * > li {
+  margin-bottom: 0.5rem;
+  padding: 0.8rem 1rem;
+  background: var(--panel);
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+.file-list li ul:not(.facts) > li {
+  padding: 0.5rem 0;
 }
 .file-name {
   flex: 1;
-  min-width: 12rem;
+  min-width: min(12rem, 100%);
+  font-weight: 600;
 }
-.file-list :is(.path, .tracks, li > p, li > ul) {
+.file-list :is(.path, .tracks, li > p, li > ul:not(.facts)) {
   flex-basis: 100%;
 }
-.file-list :is(.path, .tracks) {
-  font-size: 0.82rem;
+.file-list li > p {
+  margin: 0;
+}
+.file-list .path {
+  font-size: 0.85rem;
   color: var(--quiet);
 }
-.episodes > li {
+.file-list .episodes > li {
   position: relative;
-  padding-inline-start: 3rem;
+  padding-inline-start: 4rem;
 }
 .episode-number {
   position: absolute;
-  inset-inline-start: 0;
-  width: 2rem;
-  text-align: end;
-  color: var(--quiet);
+  inset-inline-start: 0.5rem;
+  width: 2.75rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--link);
   font-variant-numeric: tabular-nums;
 }
-.absent .file-name {
-  color: var(--quiet);
+.file-list > * > .absent {
+  background: none;
+  border-color: var(--line);
 }
 
 .correct-buttons {
@@ -1259,8 +1490,42 @@ details {
     padding: 0;
     font-size: 0.8rem;
   }
+  .page-icon {
+    height: 28px;
+    background: none;
+    color: inherit;
+  }
+  .page-icon .icon {
+    width: 22px;
+    height: 22px;
+  }
+  /* In the bar, only the icon of this page has its color. */
+  .shell > nav :is([aria-current], .current),
+  .shell > nav :is([aria-current], .current):hover {
+    color: var(--text);
+    background: none;
+  }
+  .shell > nav :is([aria-current], .current) > .page-icon {
+    width: 44px;
+    color: #ffffff;
+    background: var(--own);
+  }
+  .menu-sheet .page-icon {
+    height: 32px;
+    color: #ffffff;
+    background: var(--own);
+  }
+  .menu-sheet .page-icon .icon {
+    width: 19px;
+    height: 19px;
+  }
   .shell > main {
     padding: 1.25rem 1rem;
+  }
+  .hero {
+    --bar: 64px;
+    margin: -1.25rem -1rem 1.25rem;
+    padding: 1rem 1rem 1.25rem;
   }
   .review li {
     grid-template-columns: 46px 1fr;
@@ -1277,7 +1542,17 @@ details {
     padding: max(0.6rem, env(safe-area-inset-top)) 1rem 0.6rem;
   }
   .page-header h1 {
-    font-size: 1.4rem;
+    font-size: 1.8rem;
+  }
+  /* The name is beside the poster, and the rest below both. */
+  .title-page > header > div {
+    display: contents;
+  }
+  .title-page > header > div > :not(h1) {
+    grid-column: 1 / -1;
+  }
+  .title-page > header h1 {
+    align-self: end;
   }
   .tools {
     width: 100%;
