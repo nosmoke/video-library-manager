@@ -1,5 +1,5 @@
 /** A section such as Movies, and the search results. */
-import { SORTS, type Item, type SortId } from "@vlm/core";
+import { SORTS, isFilmSeries, type Shown, type SortId } from "@vlm/core";
 import { useEffect, useMemo, useRef } from "react";
 import { useActions } from "./actions.ts";
 import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
@@ -15,7 +15,8 @@ import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { useFacets } from "./watching-parts.tsx";
 
-const byPerformer = (item: Item) => item.performer ?? "Unknown performer";
+const byPerformer = (item: Shown) =>
+  (isFilmSeries(item) ? null : item.performer) ?? "Unknown performer";
 
 export function BrowsePage({ route }: { route: Route }) {
   const catalog = useCatalog();
@@ -23,7 +24,7 @@ export function BrowsePage({ route }: { route: Route }) {
   const { page, query } = route;
   const info = isSection(page) ? SECTION_INFO[page] : null;
   const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
-  const { items, pool, selection, sort, descending } = browsing;
+  const { items, shown, pool, selection, sort, descending } = browsing;
   const overlay = useOverlay();
   const filtersOpen = overlay === "filters";
   const canRate = items.some((item) => item.target.type === "title");
@@ -146,7 +147,7 @@ export function BrowsePage({ route }: { route: Route }) {
       <LibraryStatus />
       {items.length > 0 ? (
         <Grid
-          items={items}
+          items={shown}
           shape={info?.shape}
           groupOf={sort === "performer" ? byPerformer : null}
         />

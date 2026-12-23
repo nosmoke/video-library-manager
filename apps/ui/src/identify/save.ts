@@ -215,6 +215,30 @@ export async function correctFiles(
   }
 }
 
+/** Which film series a movie belongs to, or null for none. Only a person changes it again. */
+export async function setFilmSeries(
+  store: Store,
+  titleId: string,
+  name: string | null,
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const record = await transaction.get(at(store, "titles", titleId));
+    const title = titleSchema.parse(record.data());
+    const next: Title = {
+      ...title,
+      filmSeries: { name, tmdbId: null, posterPath: null },
+      userFields: [...new Set([...title.userFields, "filmSeries"])],
+      updatedAt: now,
+    };
+    const { filmSeries, userFields, updatedAt } = next;
+    transaction.update(record.ref, { filmSeries, userFields, updatedAt });
+    const index = new IndexChanges();
+    index.title(titleId, next);
+    index.write(transaction, store);
+  });
+}
+
 /** Removes a title that lost its last file, unless a profile has marked it. */
 export async function removeIfUnused(store: Store, titleId: string): Promise<void> {
   const { db, uid } = store;

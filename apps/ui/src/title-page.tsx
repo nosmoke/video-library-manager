@@ -25,6 +25,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
+import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
@@ -153,6 +154,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
               </p>
             ))}
             <p className="facts">{facts.join(" · ")}</p>
+            <PartOf item={item} />
             <ItemActions target={item.target} episodes={list?.episodes} />
             {!item.owned && (
               <p className="remark">
@@ -182,7 +184,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 <a href={href("ignored")}>ignored</a>.
               </p>
             )}
-            <CorrectButtons target={item.target} />
+            <CorrectButtons target={item.target}>
+              <FilmSeriesButton item={item} />
+            </CorrectButtons>
           </div>
         </header>
         {isSeries ? (

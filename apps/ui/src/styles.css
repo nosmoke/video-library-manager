@@ -385,6 +385,25 @@ select {
   outline: 3px solid var(--link);
   outline-offset: 3px;
 }
+/* The edges of more posters behind the first. */
+.stacked::before,
+.stacked::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4px 6% auto;
+  height: 20px;
+  background: var(--quiet);
+  border-radius: 8px;
+  opacity: 0.6;
+}
+.stacked::after {
+  inset: -8px 12% auto;
+  opacity: 0.35;
+}
+.stacked {
+  isolation: isolate;
+}
 .badge {
   position: absolute;
   top: 8px;

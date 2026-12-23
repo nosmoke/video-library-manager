@@ -7,6 +7,7 @@ import { AboutPage } from "./about-page.tsx";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
 import { FilesPage, IgnoredPage } from "./files-page.tsx";
+import { FilmSeriesPage } from "./film-series.tsx";
 import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
@@ -178,6 +179,7 @@ const ALL_PAGES: Page[] = [
 /** Reached from other pages, so not in the menu. */
 const HIDDEN_PAGES: Record<string, Page["render"]> = {
   search: ({ route }) => <BrowsePage route={route} />,
+  films: ({ route }) => <FilmSeriesPage route={route} />,
   title: ({ route }) => <TitlePage route={route} />,
   file: ({ route }) => <TitlePage route={route} />,
 };
