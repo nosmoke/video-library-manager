@@ -1,4 +1,4 @@
-import { TmdbError } from "@vlm/core";
+import { LookupError } from "@vlm/core";
 
 /** Why identification cannot go on, and with that, what would help. */
 export type Reason =
@@ -20,7 +20,7 @@ export class IdentifyError extends Error {
 
 export function asIdentifyError(error: unknown): IdentifyError {
   if (error instanceof IdentifyError) return error;
-  if (error instanceof TmdbError)
+  if (error instanceof LookupError)
     return new IdentifyError(error.reason === "key" ? "tmdb-key" : error.reason, error.message);
   const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
   if (code === "unavailable")

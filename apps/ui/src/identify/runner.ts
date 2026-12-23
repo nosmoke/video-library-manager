@@ -12,7 +12,12 @@ import {
   groupItems,
   betterOf,
   deservesRetry,
-  findInTmdb,
+  afterCheck,
+  chosenShow,
+  deservesCheck,
+  episodesFor,
+  fetchAgain,
+  findTitle,
   isSameTitle,
   placeItem,
   type Answer,
@@ -20,9 +25,9 @@ import {
   type Found,
   type QuestionItem,
   type Retry,
-  type Tmdb,
-  type TmdbDetails,
-  type TmdbRef,
+  type Sources,
+  type TitleDetails,
+  type TitleRefs,
   type Tracks,
   type UnidentifiedFile,
 } from "@vlm/core";
@@ -32,11 +37,11 @@ import { writesFor, type Identified, type StillImage } from "./save.ts";
 
 /** What the runner needs from the rest of the app; replaced in tests. */
 export interface Backend {
-  /** The TMDB key and the country for age ratings. */
-  settings(): Promise<{ tmdb: Tmdb; country: string }>;
+  /** Where to look titles up, and the country for age ratings. */
+  settings(): Promise<{ sources: Sources; country: string }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   ask(items: QuestionItem[]): Promise<(Answer | null)[]>;
-  /** For answers that TMDB did not confirm. */
+  /** For answers that nothing confirmed, and to check the shows that were found. */
   askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
@@ -46,9 +51,9 @@ export interface Backend {
   saveStills(stills: StillImage[]): Promise<void>;
   /** Files that gave no still on this PC, so that they are not tried at every start. */
   noStill: { has(fileId: string): boolean; add(fileId: string): void };
-  toRefresh(): Promise<{ id: string; tmdb: TmdbRef }[]>;
+  toRefresh(): Promise<({ id: string } & TitleRefs)[]>;
   saveRefreshed(
-    fresh: { id: string; details: TmdbDetails | null; episodes: Identified["episodes"] }[],
+    fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
   ): Promise<void>;
   room(): { reads: number; writes: number; resetsAt: Date };
 }
@@ -106,6 +111,8 @@ export class Runner {
   readonly #handled = new Set<string>();
   /** The same for still images, which come after identification. */
   readonly #tried = new Set<string>();
+  /** And for titles that an older version saved. */
+  readonly #renewed = new Set<string>();
   readonly #listeners = new Set<() => void>();
   #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
 
@@ -124,6 +131,7 @@ export class Runner {
     this.stop();
     this.#handled.clear();
     this.#tried.clear();
+    this.#renewed.clear();
     this.#library = null;
     this.#backend = backend;
   }
@@ -228,7 +236,7 @@ export class Runner {
 
   async #identify(
     backend: Backend,
-    { tmdb, country }: Awaited<ReturnType<Backend["settings"]>>,
+    { sources, country }: Awaited<ReturnType<Backend["settings"]>>,
     active: () => boolean,
   ): Promise<void> {
     const library = this.#library!;
@@ -307,13 +315,12 @@ export class Runner {
         looked.push({
           item,
           answer: answers[n]!,
-          found: await findInTmdb(tmdb, item, answers[n]!, country),
+          found: await findTitle(sources, item, answers[n]!, country),
         });
-      if (active()) await lookAgain(backend, tmdb, country, looked);
+      if (active()) await lookAgain(backend, sources, country, looked);
       for (const { item, answer, found: match } of looked) {
-        const { seasons, ...result } = await placeItem(item, answer, match, catalog, Date.now());
-        const ref = result.newTitle?.tmdb;
-        const episodes = ref?.type === "tv" ? await tmdb.episodes(ref.id, seasons) : null;
+        const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
+        const episodes = details && (await episodesFor(sources, details));
         found.push({ ...result, episodes });
       }
       if (this.#backend === backend) await save(found);
@@ -352,24 +359,40 @@ export class Runner {
     await save();
   }
 
+  /** Titles that were saved before this app knew TVmaze and film series. */
+  #outdated(): ({ id: string } & TitleRefs)[] {
+    return [...this.#library!.titles]
+      .flatMap(([id, { tmdb, tvmaze, filmSeries }]) => {
+        if (!tmdb || this.#renewed.has(id)) return [];
+        const type = tmdb.startsWith("t") ? "tv" : "movie";
+        if ((type === "tv" ? tvmaze : filmSeries) !== null) return [];
+        return [{ id, tmdb: { type, id: Number(tmdb.slice(1)) } as const, tvmaze: null }];
+      })
+      .slice(0, 50);
+  }
+
   async #refresh(
     backend: Backend,
-    { tmdb, country }: Awaited<ReturnType<Backend["settings"]>>,
+    { sources, country }: Awaited<ReturnType<Backend["settings"]>>,
     active: () => boolean,
   ): Promise<void> {
     while (active()) {
       this.#needRoom(200, 200);
-      const due = await backend.toRefresh();
+      let due = await backend.toRefresh();
+      if (due.length === 0) due = this.#outdated();
       if (due.length === 0) {
         this.#lastRefresh = Date.now();
         return;
       }
       this.#set({ working: "refreshing", done: 0, total: due.length });
       const fresh = [];
-      for (const { id, tmdb: ref } of due) {
-        const details = await tmdb.details(ref, country);
-        const episodes =
-          details && ref.type === "tv" ? await tmdb.episodes(ref.id, details.seasons) : null;
+      const files = new Map<string, FileEntry[]>(due.map(({ id }) => [id, []]));
+      for (const file of this.#library!.files.values())
+        if (file.role === "main") files.get(file.titleId ?? "")?.push(file);
+      for (const { id, ...refs } of due) {
+        const details = await fetchAgain(sources, refs, files.get(id)!, country);
+        const episodes = details && (await episodesFor(sources, details));
+        this.#renewed.add(id);
         fresh.push({ id, details, episodes });
         this.#set({ done: fresh.length });
       }
@@ -384,25 +407,46 @@ interface Looked {
   found: Found;
 }
 
-/** Lets Claude read the names again where nothing in TMDB fits, and keeps the better answer. */
+/**
+ * Lets Claude check the series that TVmaze found, and read the names again
+ * where nothing fits. Keeps the better answer.
+ */
 async function lookAgain(
   backend: Backend,
-  tmdb: Tmdb,
+  sources: Sources,
   country: string,
   looked: Looked[],
 ): Promise<void> {
-  const open = looked.filter(({ answer, found }) => deservesRetry(answer, found));
-  for (let i = 0; i < open.length; i += ITEMS_PER_QUESTION) {
-    const part = open.slice(i, i + ITEMS_PER_QUESTION);
-    const answers = await backend.askAgain(
-      part.map(({ item, answer }) => ({ item, previous: answer })),
-    );
-    for (const [n, first] of part.entries()) {
-      const answer = answers[n];
-      if (!answer || isSameTitle(answer, first.answer)) continue;
-      const found = await findInTmdb(tmdb, first.item, answer, country);
-      Object.assign(first, betterOf(first, { answer, found }));
+  const open = looked.filter(
+    ({ answer, found }) => deservesRetry(answer, found) || deservesCheck(answer, found),
+  );
+  const parts = Array.from({ length: Math.ceil(open.length / ITEMS_PER_QUESTION) }, (_, n) =>
+    open.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
+  );
+  const answers = await Promise.all(
+    parts.map((part) =>
+      backend.askAgain(
+        part.map(({ item, answer, found }) => ({ item, previous: answer, shows: found.shows })),
+      ),
+    ),
+  );
+  for (const [n, first] of open.entries()) {
+    const answer = answers.flat()[n];
+    if (!answer) continue;
+    const { item, found } = first;
+    const chosen = found.shows?.find((show) => show.id === answer.show);
+    if (chosen) {
+      const isSame = chosen.id === found.details?.tvmaze?.id;
+      const other = isSame ? null : await chosenShow(sources, item, answer, chosen.id, country);
+      Object.assign(first, afterCheck(first, { answer, found: other }, isSame));
+      continue;
     }
+    let better: Pick<Looked, "answer" | "found"> = first;
+    if (!isSameTitle(answer, first.answer))
+      better = betterOf(first, { answer, found: await findTitle(sources, item, answer, country) });
+    if (better === first && answer.show === 0)
+      better = afterCheck(first, { answer, found: null }, false);
+    Object.assign(first, better);
   }
 }
 

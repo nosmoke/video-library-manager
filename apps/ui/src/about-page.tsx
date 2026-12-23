@@ -75,6 +75,12 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               This product uses the TMDB API but is not endorsed or certified by TMDB.
             </span>
           </Credit>
+          <Credit role="Series details">
+            <span>
+              <Outside href="https://www.tvmaze.com">TVmaze</Outside>, licensed under{" "}
+              <Outside href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Outside>
+            </span>
+          </Credit>
         </dl>
       </section>
 

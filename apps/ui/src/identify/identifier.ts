@@ -1,5 +1,5 @@
-/** The one runner of this app, connected to Claude Code, TMDB and the database. */
-import { createTmdb, libraryPath, rootSchema, toLocalPath } from "@vlm/core";
+/** The one runner of this app, connected to Claude Code, TVmaze, TMDB and the database. */
+import { createTmdb, createTvmaze, libraryPath, rootSchema, toLocalPath } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { services } from "../firebase.ts";
 import type { LibraryIndex } from "../library-index.ts";
@@ -41,7 +41,10 @@ function backendFor(store: Store): Backend {
     async settings() {
       const { tmdbKey, ratingCountry } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
-      return { tmdb: createTmdb(tmdbKey), country: ratingCountry };
+      return {
+        sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze() },
+        country: ratingCountry,
+      };
     },
     async rootNames() {
       const roots = await getDocs(collection(store.db, libraryPath(store.uid, "roots")));
