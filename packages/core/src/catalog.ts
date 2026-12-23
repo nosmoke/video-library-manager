@@ -3,7 +3,9 @@
  * say about it, and one for every file that has not been identified yet.
  */
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
+import { findFilmSeries, type FilmSeries } from "./film-series.ts";
 import { isExtra, type TitleKind } from "./format.ts";
+import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 
 export interface CatalogFile extends FileEntry {
@@ -25,6 +27,8 @@ export interface Item {
   genres: string[];
   minimumAge: number | null;
   posterPath: string | null;
+  /** The movies it belongs with, also when no others are in the library. */
+  filmSeries: { id: string; name: string; posterPath: string | null } | null;
   /** The file whose still image stands in for a poster. */
   stillFrom: string | null;
   /** True when the movie, episode or video itself is there, and not only extras. */
@@ -52,6 +56,8 @@ export interface Catalog {
   /** In alphabetical order. */
   items: Item[];
   byKey: ReadonlyMap<string, Item>;
+  /** By ID. Only those with several movies here. */
+  filmSeries: ReadonlyMap<string, FilmSeries>;
   /** The present files of every title, by path. Missing files are left out. */
   filesOf: ReadonlyMap<string, CatalogFile[]>;
 }
@@ -89,6 +95,7 @@ function fileItem(file: CatalogFile): Item {
     genres: [],
     minimumAge: null,
     posterPath: null,
+    filmSeries: null,
     stillFrom: file.hasThumbnail ? file.id : null,
     owned: true,
     addedAt: file.addedAt,
@@ -120,6 +127,14 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     genres: title.genres,
     minimumAge: title.minimumAge,
     posterPath: title.posterPath,
+    filmSeries: title.filmSeries
+      ? {
+          // A name of signs only has no simple form.
+          id: normalizeName(title.filmSeries) || title.filmSeries,
+          name: title.filmSeries,
+          posterPath: title.filmSeriesPoster,
+        }
+      : null,
     stillFrom: [...main, ...files].find((file) => file.hasThumbnail)?.id ?? null,
     owned: main.length > 0,
     addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
@@ -183,5 +198,10 @@ export function buildCatalog(
       (a, b) => alphabetical.compare(a.name, b.name) || (a.item.year ?? 0) - (b.item.year ?? 0),
     )
     .map(({ item }) => item);
-  return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), filesOf };
+  return {
+    items: sorted,
+    byKey: new Map(sorted.map((item) => [item.key, item])),
+    filmSeries: findFilmSeries(sorted),
+    filesOf,
+  };
 }

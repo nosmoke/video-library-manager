@@ -1,4 +1,4 @@
-import { SECTIONS, sortItems, type Item, type SectionId } from "@vlm/core";
+import { SECTIONS, sortItems, gather, type Shown, type SectionId } from "@vlm/core";
 import { useMemo } from "react";
 import { SECTION_INFO } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
@@ -7,7 +7,7 @@ import type { GridShape } from "./grid.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
-import { Card } from "./poster.tsx";
+import { ShownCard } from "./poster.tsx";
 import { href } from "./route.ts";
 import { ContinueWatching } from "./watching-parts.tsx";
 
@@ -39,7 +39,8 @@ export function HomePage() {
     );
     return ROWS.map((section) => {
       const items = newest.filter(SECTIONS[section]);
-      return { section, count: items.length, items: items.slice(0, ROW_LENGTH) };
+      const shown = section === "movies" ? gather(catalog, items, "added", true) : items;
+      return { section, count: items.length, items: shown.slice(0, ROW_LENGTH) };
     }).filter(({ count }) => count > 0);
   }, [catalog]);
 
@@ -98,7 +99,7 @@ export function PosterRow({
 }: {
   title: string;
   link?: { label: string; href: string };
-  items: Item[];
+  items: readonly Shown[];
   shape: GridShape;
 }) {
   return (
@@ -110,7 +111,7 @@ export function PosterRow({
       <ul className={`shape-${shape}`}>
         {items.map((item) => (
           <li key={item.key}>
-            <Card item={item} />
+            <ShownCard item={item} />
           </li>
         ))}
       </ul>
