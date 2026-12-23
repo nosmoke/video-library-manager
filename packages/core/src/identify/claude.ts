@@ -142,7 +142,7 @@ Return exactly one item for every entry, with the same "n":
 - label: for an extra, what it is called, such as "Trailer 2". For a home video, a short readable name.
 - confidence: 0 to 1, how likely it is that kind, role, title and numbers are all right. Use less than 0.7 when a person should check, for example when several titles have this name and nothing tells which one it is.
 
-Use the folders and the neighbouring entries as hints: a file called "trailer" belongs to the movie of its folder. Do not invent a title. If a name says nothing, use kind "other", the file name as title and a low confidence.`;
+Read the whole path, from the first folder to the file name, and use the neighbouring entries as hints. When a file name says nothing, such as "movie", "video", "cd1" or "title_02", the folders decide. A number in a folder can be the place in a film series: "rocky/rocky 2/movie.mkv" is Rocky II. An extra belongs to the movie or series whose folder holds it, also when it is some folders deeper: "rocky/rocky 2/extras/video.mkv" is an extra of Rocky II. Do not invent a title. If a name says nothing, use kind "other", the file name as title and a low confidence.`;
 
 /** An item to look at again, with the first answer. */
 export interface Retry {
