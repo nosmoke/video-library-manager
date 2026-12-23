@@ -103,7 +103,10 @@ export function WatchingProvider({
   }, [db, uid, profileId]);
 
   const library = useWholeLibrary();
-  const whole = useMemo(() => buildCatalog(library.titles, library.files), [library]);
+  const whole = useMemo(
+    () => buildCatalog(library.titles, library.files, library.ignored),
+    [library],
+  );
   const limits = current?.limits ?? null;
   const visible = useMemo(() => {
     // Until the profile is known, nothing may be shown that it should not see.
@@ -111,7 +114,8 @@ export function WatchingProvider({
     return limitLibrary(library, limits);
   }, [library, limits, profileId, uid]);
   const catalog = useMemo(
-    () => (visible === library ? whole : buildCatalog(visible.titles, visible.files)),
+    () =>
+      visible === library ? whole : buildCatalog(visible.titles, visible.files, visible.ignored),
     [visible, library, whole],
   );
 

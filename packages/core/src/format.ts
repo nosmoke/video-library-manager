@@ -91,6 +91,22 @@ export const sharedSettingsSchema = z.looseObject({
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
+/** A folder in the library. The path "" is the whole library folder. */
+export const ignoredFolderSchema = z.object({ rootId: id, path: z.string().max(4096) });
+export type IgnoredFolder = z.infer<typeof ignoredFolderSchema>;
+
+/**
+ * settings/ignored: videos that the person does not want to see, such as raw
+ * footage. They stay in the library, for every profile. See ignored.ts.
+ */
+export const ignoredMarksSchema = z.looseObject({
+  /** By file ID. False shows a video although its folder is ignored. */
+  files: z.record(z.string(), z.boolean()).default({}),
+  /** Videos that are added to these later are ignored too. */
+  folders: z.array(ignoredFolderSchema).default([]),
+});
+export type IgnoredMarks = z.infer<typeof ignoredMarksSchema>;
+
 /**
  * roots/{rootId}: one library folder. Its location is different on every PC,
  * so locations are kept on each PC (see localSettingsSchema), never here.

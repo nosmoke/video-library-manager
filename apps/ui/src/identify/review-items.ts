@@ -12,6 +12,7 @@ export function reviewItems(library: LibraryIndex): ReviewItem[] {
   const items = new Map<string, ReviewItem>();
   for (const entry of library.files) {
     const [id, file] = entry;
+    if (library.ignored.has(id)) continue;
     if (!file.needsReview || file.missing || file.titleId === null) continue;
     const isNumbered = file.type === "episode" && file.episode !== null;
     const key = isNumbered ? `series ${file.titleId}` : id;
