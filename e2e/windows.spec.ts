@@ -16,11 +16,13 @@ test.beforeAll(async () => {
   running = spawn(app, {
     env: {
       ...process.env,
+      // Ignored when running as an administrator; ci.yml sets a policy instead.
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
     },
     stdio: "inherit",
   });
   await expect(async () => {
+    expect(running.exitCode, "the app must keep running").toBeNull();
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
     page = browser.contexts()[0]!.pages()[0]!;
     expect(page).toBeTruthy();

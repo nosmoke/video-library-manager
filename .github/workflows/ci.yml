@@ -93,6 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/windows/src-tauri
+          cache-on-failure: true
       - run: npm ci
       - name: Require the real settings
         if: inputs.release
@@ -112,6 +113,11 @@ jobs:
         run: |
           $installer = Get-ChildItem apps/windows/src-tauri/target/release/bundle/nsis/*-setup.exe
           Start-Process $installer -ArgumentList /S -Wait
+          # The test reaches the app's window through this port. Everything here runs as an
+          # administrator, where WebView2 takes such settings only from a machine-wide policy.
+          $policy = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy "video-library-manager.exe" "--remote-debugging-port=9222"
           $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
           npx playwright test --project=windows
           exit $LASTEXITCODE
