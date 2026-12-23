@@ -2,9 +2,9 @@
  * A grid of posters that draws only the rows near the screen, so that it stays
  * quick with thousands of titles.
  */
-import type { Item } from "@vlm/core";
+import type { Shown } from "@vlm/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Card } from "./poster.tsx";
+import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
 import { useIsPhone } from "./shell.tsx";
 
@@ -26,10 +26,10 @@ const CAPTION = 54;
 const EXTRA_ROWS = 3;
 
 export function layOut(
-  items: Item[],
+  items: Shown[],
   columns: number,
   rowHeight: number,
-  groupOf: ((item: Item) => string) | null,
+  groupOf: ((item: Shown) => string) | null,
 ): Row[] {
   const rows: Row[] = [];
   let top = 0;
@@ -61,9 +61,9 @@ export function Grid({
   shape = "poster",
   groupOf = null,
 }: {
-  items: Item[];
+  items: Shown[];
   shape?: GridShape;
-  groupOf?: ((item: Item) => string) | null;
+  groupOf?: ((item: Shown) => string) | null;
 }) {
   const isPhone = useIsPhone();
   const grid = useRef<HTMLDivElement>(null);
@@ -202,7 +202,7 @@ export function Grid({
               aria-posinset={row.from + column + 1}
               style={{ top: row.top, left: column * (cardWidth + space), width: cardWidth }}
             >
-              <Card item={item} />
+              <ShownCard item={item} />
             </div>
           ))
         ),

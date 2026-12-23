@@ -136,7 +136,14 @@ export function CorrectionArea({
 }
 
 /** Corrects or ignores videos from a title's page. */
-export function CorrectButtons({ target }: { target: ItemTarget }) {
+export function CorrectButtons({
+  target,
+  children,
+}: {
+  target: ItemTarget;
+  /** More buttons for the same row. */
+  children?: ReactNode;
+}) {
   const library = useLibrary();
   // Ignoring goes for every profile.
   const whole = useWholeLibrary();
@@ -147,6 +154,7 @@ export function CorrectButtons({ target }: { target: ItemTarget }) {
   return (
     <div className="correct-buttons">
       <button onClick={correct}>Change what this is…</button>
+      {children}
       {/* Of several videos, a person first chooses which. */}
       <button onClick={count > 1 ? correct : () => toggleIgnored(whole, target)}>
         {count > 1 ? "Ignore…" : "Ignore"}

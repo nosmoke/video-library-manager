@@ -7,6 +7,7 @@ import {
   facetOptions,
   fileTitle,
   filterItems,
+  gather,
   packFile,
   packTitle,
   quality,
@@ -224,4 +225,46 @@ test("20,000 videos open, search and filter quickly", () => {
   expect(time(() => searchCatalog(big, "harbor"))).toBeLessThan(2000); // prepares the text
   expect(time(() => searchCatalog(big, "S02E05 lantern"))).toBeLessThan(200);
   expect(time(() => facetOptions(big.items, FACETS, new Map()))).toBeLessThan(300);
+});
+
+test("movies of one film series share a poster in Movies, in release order inside it", () => {
+  const movie = (name: string, year: number, filmSeries: string | null) =>
+    title({ name, year, filmSeries, filmSeriesPoster: filmSeries && `/${year}.jpg` });
+  const titles = new Map([
+    ["l3", movie("Lantern: The End", 1990, "The Lantern")],
+    ["l1", movie("Lantern", 1976, "Lantern")],
+    ["l2", movie("Return of the Lantern", 1979, "Lantern")],
+    ["l4", movie("Lantern 4", 2001, "Lantern")], // only its trailer is here
+    ["alone", movie("Meadow", 1980, "Meadow")],
+    ["none", movie("Kite", 1981, "")],
+    ["zoo", movie("Zoo", 1982, null)],
+  ]);
+  const files = new Map(
+    [...titles.keys()].map((id) => [
+      id,
+      file(id, `${id}.mkv`, {
+        role: id === "l4" ? "trailer" : "main",
+        addedAt: id === "l2" ? 9 : 5,
+      }),
+    ]),
+  );
+  const built = buildCatalog(titles, files);
+  expect([...built.filmSeries.keys()]).toEqual(["lantern"]);
+  const series = built.filmSeries.get("lantern")!;
+  expect(series.movies.map(({ year }) => year)).toEqual([1976, 1979, 1990]);
+  expect(series.posterPath).toBe("/1976.jpg");
+
+  const owned = built.items.filter((item) => item.owned);
+  const seriesNames = (items: Item[], sort: "name" | "added", descending = false) =>
+    gather(built, items, sort, descending).map((shown) => shown.name);
+  expect(seriesNames(owned, "name")).toEqual(["Kite", "Lantern", "Meadow", "Zoo"]);
+  expect(seriesNames(owned, "name", true)).toEqual(["Zoo", "Meadow", "Lantern", "Kite"]);
+  expect(seriesNames(owned, "added", true)[0]).toBe("Lantern");
+  // A filter that leaves one of them shows that movie itself.
+  const seventies = owned.filter(({ year }) => year === 1979);
+  expect(seriesNames(seventies, "name")).toEqual(["Return of the Lantern"]);
+  expect(searchCatalog(built, "return lantern").map(({ name }) => name)).toEqual([
+    "Return of the Lantern",
+  ]);
+  expect(buildCatalog(titles, files, new Set(["l1", "l3"])).filmSeries.size).toBe(0);
 });
