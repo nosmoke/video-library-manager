@@ -22,6 +22,9 @@ Everything fits the free Spark plan.
 | `FIREBASE_SERVICE_ACCOUNT` | The service account's JSON              |
 | `ALLOWED_EMAIL`            | The one Google address that may sign in |
 
+The console may show the `apiKey` as dots. Reveal it before copying: a release checks the key and stops
+if it does not work.
+
 None of these belong in the repository. The web settings and the desktop client end up inside the
 published apps, which Google expects; the access rules are what protects the data.
 

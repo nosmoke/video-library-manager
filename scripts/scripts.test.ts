@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseFirebaseConfig } from "./firebase-config.ts";
+import { checkOnline, parseFirebaseConfig } from "./firebase-config.ts";
 import { findProblems, findReleases, releaseCommand, tagFor } from "./release.ts";
 
 const versions = { windows: "0.10.0", web: "0.9.1", database: 2 };
@@ -52,4 +52,32 @@ test("Firebase settings are read from JSON and from the console's snippet", () =
   ).toEqual(expected);
   expect(parseFirebaseConfig("")).toBeNull();
   expect(() => parseFirebaseConfig("{}")).toThrow("no apiKey");
+});
+
+// 0.1.0 was published with the dots that the Firebase console shows instead of the key, so nobody
+// could sign in.
+test("a key copied while it was hidden stops the build", () => {
+  for (const apiKey of [`AIzaSyA9${"•".repeat(31)}`, "AIzaSyA9...", "AIzaSyA9*******"]) {
+    const snippet = `const firebaseConfig = {
+      apiKey: "${apiKey}",
+      authDomain: "p.firebaseapp.com",
+      projectId: "p",
+      appId: "1:2"
+    };`;
+    expect(() => parseFirebaseConfig(snippet)).toThrow("copy the full key");
+  }
+});
+
+test("a complete key that Google refuses stops the release", async () => {
+  const config = { apiKey: "AIza-wrong", authDomain: "a", projectId: "p", appId: "1:2" };
+  const asked: string[] = [];
+  const answer = (status: number, body: object) => async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return Response.json(body, { status });
+  };
+  await expect(
+    checkOnline(config, answer(400, { error: { message: "API key not valid." } })),
+  ).rejects.toThrow("API key not valid.");
+  await expect(checkOnline(config, answer(200, { projectId: "1" }))).resolves.toBeUndefined();
+  expect(asked[0]).toContain("key=AIza-wrong");
 });

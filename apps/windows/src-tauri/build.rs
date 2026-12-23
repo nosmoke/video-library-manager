@@ -21,6 +21,10 @@ fn main() {
             let text = client[key]
                 .as_str()
                 .unwrap_or_else(|| panic!("GOOGLE_DESKTOP_CLIENT has no {key}"));
+            assert!(
+                text.chars().all(|c| c.is_ascii_graphic() && c != '*'),
+                "the {key} in GOOGLE_DESKTOP_CLIENT is hidden or damaged"
+            );
             println!("cargo:rustc-env={name}={text}");
         }
     }
