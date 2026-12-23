@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { LibraryFolders } from "./library-folders.tsx";
 import { useLibrary } from "./library-index.ts";
 import type { Account } from "./navigation.tsx";
-import { appVersion, native, platform } from "./platform.ts";
+import { appVersion, can, native, platform } from "./platform.ts";
 import { releaseNotes, type Component } from "./release-notes.ts";
 
 export function HomePage() {
@@ -20,14 +21,21 @@ export function HomePage() {
       {files.size === 0 ? (
         <section className="empty">
           <h2>Your library is empty</h2>
-          <p>
-            You are signed in and connected. Choosing folders and scanning them arrives in version
-            0.2 of the Windows app.
-          </p>
+          {can("scan") ? (
+            <p>
+              Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>,
+              and scan them.
+            </p>
+          ) : (
+            <p>
+              Open the Windows app on the PC that holds your videos, choose their folders and scan
+              them. They then appear here.
+            </p>
+          )}
         </section>
       ) : (
         <p>
-          {files.size} videos and {titles.size} titles
+          <a href="#/files">{files.size} videos</a> and {titles.size} titles
         </p>
       )}
     </>
@@ -68,7 +76,7 @@ export function ThisPcPage() {
         <dt>Computer</dt>
         <dd data-testid="computer-name">{name}</dd>
       </dl>
-      <p>Library folders and your media player will be set up here from version 0.2.</p>
+      <LibraryFolders />
     </>
   );
 }
