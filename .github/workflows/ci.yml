@@ -121,18 +121,6 @@ jobs:
           $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
           npx playwright test --project=windows
           exit $LASTEXITCODE
-      - name: Temporary update trial
-        shell: pwsh
-        run: |
-          Push-Location apps/windows
-          '{"version":"0.0.9"}' | Set-Content trial.json
-          node ../../node_modules/@tauri-apps/cli/tauri.js build --config trial.json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Pop-Location
-          Start-Process (Get-ChildItem apps/windows/src-tauri/target/release/bundle/nsis/*0.0.9*-setup.exe) -ArgumentList /S -Wait
-          $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
-          node e2e/update-trial.mjs
-          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         with:
           name: installer
