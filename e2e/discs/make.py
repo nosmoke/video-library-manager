@@ -138,7 +138,9 @@ def make_blu_ray():
 
     def plays(*playlists):
         commands = b"".join(big("III", 0x22800000, number, 0) for number in playlists)
-        return big("HH", 0x8000, len(playlists)) + commands
+        # And then starts over, because VLC hangs on a disc whose program just ends.
+        commands += big("III", 0x21800000, 0, 0)
+        return big("HH", 0x8000, len(playlists) + 1) + commands
 
     programs = sized(big("IH", 0, 2) + plays(0, 1) + plays(1))
     write("MovieObject.bdmv", b"MOBJ0200" + big("I", 0) + bytes(28) + programs)
