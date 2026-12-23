@@ -37,6 +37,14 @@ export function updateLocalSettings(
   return current;
 }
 
+/** This PC no longer knows where the library folder is. */
+export function forgetLocation(rootId: string): void {
+  updateLocalSettings(({ rootLocations }) => {
+    const { [rootId]: _, ...others } = rootLocations;
+    return { rootLocations: others };
+  });
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

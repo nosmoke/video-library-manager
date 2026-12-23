@@ -1,4 +1,5 @@
 mod claude;
+mod find;
 mod google;
 mod matroska;
 mod media;
@@ -78,6 +79,7 @@ pub fn run() {
             open_link,
             picker::pick_folder,
             picker::pick_program,
+            find::find_folders,
             player::play_video,
             player::playback_report,
             player::playback_saved,

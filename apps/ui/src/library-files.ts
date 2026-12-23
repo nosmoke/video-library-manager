@@ -1,6 +1,7 @@
 /** Writes the results of a scan. Each record goes together with its compact index entry. */
 import {
   fileEntry,
+  checkChange,
   fileSchema,
   indexShardSchema,
   libraryPath,
@@ -12,6 +13,7 @@ import {
   type Content,
   type FileEntry,
   type Tracks,
+  type Outcome,
   type VideoFile,
 } from "@vlm/core";
 import {
@@ -23,7 +25,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
+  updateDoc,
   where,
   writeBatch,
   type Firestore,
@@ -38,8 +40,12 @@ type Files = ReadonlyMap<string, FileEntry>;
 export interface FileWriter {
   /** Reads what the database holds for these files. Costs one read for each. */
   loadContents(ids: string[]): Promise<Map<string, Content>>;
-  /** Resolves when the server has everything. */
-  save(changes: Change[], library: Files): Promise<void>;
+  /**
+   * Resolves when the server has everything, with the outcome for each file ID.
+   * `planned` is the library that the changes were worked out from. Fails when
+   * the server cannot be reached.
+   */
+  save(changes: Change[], planned: Files): Promise<Map<string, Outcome>>;
   /** Saves audio tracks and subtitles. Fails without a connection. */
   saveTracks(tracks: ReadonlyMap<string, Tracks>): Promise<void>;
   remove(ids: string[], library: Files): Promise<void>;
@@ -96,6 +102,16 @@ export function applyChange(
   };
 }
 
+/** A damaged entry counts as unchanged, so that saving repairs it. */
+function unpacked(text: string | undefined, planned: FileEntry | undefined) {
+  if (text === undefined) return undefined;
+  try {
+    return unpackFile(text);
+  } catch {
+    return planned;
+  }
+}
+
 export function fileWriter(db: Firestore, uid: string): FileWriter {
   const at = (...segments: string[]) => doc(db, libraryPath(uid, ...segments));
   /** Adds index changes to a batch: one write for each index record involved. */
@@ -110,6 +126,15 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
     }
     for (const [shard, files] of shards)
       batch.set(at("index", shard), { files, updatedAt: serverTimestamp() }, { merge: true });
+  }
+
+  /** The packed entries of the index records that hold these files. */
+  async function readIndex(transaction: Transaction, ids: string[]) {
+    const records = await Promise.all(
+      [...new Set(ids.map(shardOf))].map((shard) => transaction.get(at("index", shard))),
+    );
+    const files = records.map((record) => indexShardSchema.safeParse(record.data()).data?.files);
+    return Object.assign({}, ...files) as Record<string, string | undefined>;
   }
 
   return {
@@ -127,35 +152,40 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
       return contents;
     },
 
-    async save(changes, library) {
-      const batch = writeBatch(db);
-      const entries = new Map<string, string>();
-      const now = Date.now();
-      for (const change of changes) {
-        const result = applyChange(change, library.get(change.id), now);
-        if (!result) continue;
-        batch.set(at("files", change.id), result.record, { merge: true });
-        entries.set(change.id, packFileEntry(result.entry));
-      }
-      addIndex(batch, entries);
-      await batch.commit();
+    // An index entry also holds what the video was identified as. Another PC may
+    // have written that, or moved the file, since this one last heard from the
+    // server. So the entries are read again here, which costs one read for each
+    // index record and not for each file.
+    save(changes, planned) {
+      return runTransaction(db, async (transaction) => {
+        const packed = await readIndex(
+          transaction,
+          changes.map(({ id }) => id),
+        );
+        const outcomes = new Map<string, Outcome>();
+        const entries = new Map<string, string>();
+        const now = Date.now();
+        for (const change of changes) {
+          const before = planned.get(change.id);
+          const current = unpacked(packed[change.id], before);
+          const outcome = checkChange(change, before, current);
+          outcomes.set(change.id, outcome);
+          const result = outcome === "saved" && applyChange(change, current, now);
+          if (!result) continue;
+          transaction.set(at("files", change.id), result.record, { merge: true });
+          entries.set(change.id, packFileEntry(result.entry));
+        }
+        addIndex(transaction, entries);
+        return outcomes;
+      });
     },
 
-    // Identification may be writing the same entries, so they are read here
-    // again. That costs one read for each index record.
     saveTracks(tracks) {
       return runTransaction(db, async (transaction) => {
-        const shards = new Set([...tracks.keys()].map(shardOf));
-        const records = await Promise.all(
-          [...shards].map((shard) => transaction.get(at("index", shard))),
-        );
-        const packed = Object.assign(
-          {},
-          ...records.map((record) => indexShardSchema.safeParse(record.data()).data?.files),
-        ) as Record<string, string>;
+        const packed = await readIndex(transaction, [...tracks.keys()]);
         const entries = new Map<string, string>();
         for (const [id, found] of tracks) {
-          if (packed[id] === undefined) continue;
+          if (!packed[id]) continue;
           const entry = { ...unpackFile(packed[id]), ...shortTracks(found) };
           transaction.set(
             at("files", id),
@@ -182,7 +212,10 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
       const now = Date.now();
       await Promise.all(
         rootIds.map((id) =>
-          setDoc(at("roots", id), { lastScanAt: now, updatedAt: now }, { merge: true }),
+          // Not setDoc, which would bring back a folder that another PC has just removed.
+          updateDoc(at("roots", id), { lastScanAt: now, updatedAt: now }).catch((error: unknown) =>
+            console.warn("The time of the scan was not saved", error),
+          ),
         ),
       );
     },

@@ -2,12 +2,14 @@ import type { ItemTarget } from "@vlm/core";
 import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
+import { useAutomaticScans } from "./automatic-scans.ts";
 import { isBrowsing } from "./browsing.ts";
 import { CatalogContext, useBuiltCatalog } from "./catalog.ts";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
+import { useFolderFinder } from "./folder-finder.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -32,7 +34,9 @@ export function App() {
   const db = services?.db ?? null;
   const library = useLibraryIndex(db, uid);
   const roots = useLibraryRoots(db, uid);
-  useScanner(db, uid, library);
+  useScanner(db, uid, library, roots);
+  useFolderFinder(db, uid, library, roots);
+  useAutomaticScans(roots);
   useIdentifier(library, uid);
 
   const catalog = useBuiltCatalog(library);

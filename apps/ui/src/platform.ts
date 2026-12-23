@@ -65,6 +65,9 @@ export const native = {
   /** Opens files; the answers are in the order of `paths`. */
   inspectVideos: (folder: string, paths: string[]) =>
     invoke<(FileFacts | { error: string })[]>("inspect_videos", { folder, paths }),
+  /** Looks for library folders on this PC and near it; use findFolders in folder-finder.ts. */
+  findFolders: (wanted: string[][], near: string[]) =>
+    invoke<FolderCandidate[]>("find_folders", { wanted, near }),
   /** Audio tracks and subtitles; use readTracks in tracks.ts. */
   readTracks: (folder: string, paths: string[]) =>
     invoke<TrackReport>("read_tracks", { folder, paths }),
@@ -84,6 +87,15 @@ export const native = {
   findPlayer: (preset: LocalSettings["player"]["preset"]) =>
     invoke<string | null>("find_player", { preset }),
 };
+
+/** A folder with a marker file, or with most of the names in some of the `wanted` lists. */
+export interface FolderCandidate {
+  location: string;
+  /** The text of the marker file. */
+  marker: string | null;
+  /** Positions in `wanted`. */
+  resembles: number[];
+}
 
 /** The commands that library folders need, so that tests can replace them. */
 export type FolderAccess = Pick<
