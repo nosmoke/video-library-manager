@@ -1,0 +1,110 @@
+import { SECTIONS, sortItems, type Item, type SectionId } from "@vlm/core";
+import { useMemo } from "react";
+import { SECTION_INFO } from "./browsing.ts";
+import { useCatalog } from "./catalog.ts";
+import { plural } from "./text.ts";
+import type { GridShape } from "./grid.tsx";
+import { useLibrary } from "./library-index.ts";
+import { LibraryStatus } from "./library-status.tsx";
+import { can } from "./platform.ts";
+import { Card } from "./poster.tsx";
+import { href } from "./route.ts";
+
+/** The sections that get a row on Home, when they have anything. */
+const ROWS: SectionId[] = [
+  "movies",
+  "series",
+  "stand-up",
+  "music",
+  "shorts",
+  "home-videos",
+  "other",
+];
+const ROW_TITLES: Partial<Record<SectionId, string>> = {
+  series: "New in TV series",
+  other: "Other new videos",
+};
+const ROW_LENGTH = 24;
+
+export function HomePage() {
+  const { ready, files } = useLibrary();
+  const catalog = useCatalog();
+  const rows = useMemo(() => {
+    const newest = sortItems(
+      catalog.items.filter((item) => item.owned),
+      "added",
+      true,
+    );
+    return ROWS.map((section) => {
+      const items = newest.filter(SECTIONS[section]);
+      return { section, count: items.length, items: items.slice(0, ROW_LENGTH) };
+    }).filter(({ count }) => count > 0);
+  }, [catalog]);
+
+  return (
+    <>
+      <h1>Home</h1>
+      <LibraryStatus />
+      {ready && files.size === 0 && (
+        <section className="empty">
+          <h2>Your library is empty</h2>
+          {can("scan") ? (
+            <p>
+              Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>,
+              and scan them.
+            </p>
+          ) : (
+            <p>
+              Open the Windows app on the PC that holds your videos, choose their folders and scan
+              them. They then appear here.
+            </p>
+          )}
+        </section>
+      )}
+      {rows.map(({ section, count, items }) => {
+        const { label, noun, plural: many, shape } = SECTION_INFO[section];
+        return (
+          <PosterRow
+            key={section}
+            title={ROW_TITLES[section] ?? `New in ${label.toLowerCase()}`}
+            link={{
+              label: `All ${plural(count, noun, many)}`,
+              href: href(section, null, new URLSearchParams({ sort: "added" })),
+            }}
+            items={items}
+            shape={shape}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** One line of posters that scrolls sideways. */
+export function PosterRow({
+  title,
+  link,
+  items,
+  shape,
+}: {
+  title: string;
+  link?: { label: string; href: string };
+  items: Item[];
+  shape: GridShape;
+}) {
+  return (
+    <section className="poster-row" data-arrows>
+      <header>
+        <h2>{title}</h2>
+        {link && <a href={link.href}>{link.label}</a>}
+      </header>
+      <ul className={`shape-${shape}`}>
+        {items.map((item) => (
+          <li key={item.key}>
+            <Card item={item} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

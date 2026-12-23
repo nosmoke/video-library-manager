@@ -17,6 +17,8 @@ import {
 import { createContext, useContext, useEffect, useState } from "react";
 
 export interface LibraryIndex {
+  /** Whose library it is. Null while nobody is signed in. */
+  uid: string | null;
   /** False until there is something to show, from the server or this device. */
   ready: boolean;
   /** Why the library may be out of date, or null. */
@@ -26,6 +28,7 @@ export interface LibraryIndex {
 }
 
 export const EMPTY_INDEX: LibraryIndex = {
+  uid: null,
   ready: false,
   problem: null,
   titles: new Map(),
@@ -85,7 +88,7 @@ export function openLibraryIndex(
 ): () => void {
   const records = collection(db, libraryPath(uid, "index"));
   const shards = new Map<string, Shard>();
-  let current = EMPTY_INDEX;
+  let current: LibraryIndex = { ...EMPTY_INDEX, uid };
   let stop: (() => void) | null = null;
   let closed = false;
 

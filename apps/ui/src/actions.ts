@@ -2,21 +2,29 @@
  * Everything the app can do on command. A component registers its actions with
  * useActions, and they then work by key, in the command box and in the list of
  * shortcuts, for as long as that component is on screen.
+ *
+ * Register an action that has keys from App, or from something else that is
+ * always there, so that its keys can be seen and changed from every page.
  */
 import { parseTargetKey, type Capability, type ItemTarget } from "@vlm/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { keyNames, matchKeys } from "./keys.ts";
 import { can } from "./platform.ts";
 
+/** In the order they are listed. */
+export const GROUPS = ["Title", "Find", "Go to", "App"] as const;
+
 interface ActionBase {
   /** Permanent, because the user's own keys are saved under it. */
   id: string;
   label: string;
-  group: "Go to" | "Find" | "Title" | "App";
+  group: (typeof GROUPS)[number];
   /** See keys.ts for how to write them. */
   keys?: string[];
   /** Left out entirely where this ability is missing. */
   needs?: Capability;
+  /** False while there is nothing to do. The list of shortcuts still shows it. */
+  available?: boolean;
 }
 
 export type Action =
@@ -51,7 +59,6 @@ let registered: Registered = { actions: [], customKeys: readCustomKeys() };
 const listeners = new Set<() => void>();
 
 function publish(customKeys = registered.customKeys): void {
-  // The newest registration of an ID wins, so a page can replace a general action.
   const byId = new Map(registrations.flat().map((action) => [action.id, action]));
   registered = {
     actions: [...byId.values()].filter((action) => !action.needs || can(action.needs)),
@@ -142,7 +149,7 @@ export function runAction(action: Action, target = currentItem()): boolean {
   return true;
 }
 
-function isTyping(element: Element | null): boolean {
+export function isTyping(element: Element | null): boolean {
   if (element instanceof HTMLInputElement)
     return !["checkbox", "radio", "button", "range"].includes(element.type);
   return (
@@ -169,7 +176,7 @@ export function useShortcutKeys(): void {
       if (plain && isTyping(document.activeElement)) return;
 
       const bindings = new Map<string, Action>();
-      for (const action of registered.actions)
+      for (const action of registered.actions.filter(({ available }) => available !== false))
         for (const keys of keysOf(action, registered.customKeys)) bindings.set(keys, action);
 
       const waiting = first && event.timeStamp - first.at < PAIR_MS ? first.name : null;

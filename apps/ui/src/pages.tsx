@@ -1,51 +1,8 @@
 import { useEffect, useState } from "react";
 import { LibraryFolders } from "./library-folders.tsx";
-import { useLibrary } from "./library-index.ts";
 import type { Account } from "./navigation.tsx";
-import { can, native } from "./platform.ts";
-
-export function HomePage() {
-  const { ready, problem, titles, files } = useLibrary();
-  if (!ready) {
-    return (
-      <>
-        <h1>Home</h1>
-        <p role="status">{problem ? LIBRARY_PROBLEMS[problem] : "Loading your library…"}</p>
-      </>
-    );
-  }
-  return (
-    <>
-      <h1>Home</h1>
-      {files.size === 0 ? (
-        <section className="empty">
-          <h2>Your library is empty</h2>
-          {can("scan") ? (
-            <p>
-              Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>,
-              and scan them.
-            </p>
-          ) : (
-            <p>
-              Open the Windows app on the PC that holds your videos, choose their folders and scan
-              them. They then appear here.
-            </p>
-          )}
-        </section>
-      ) : (
-        <p>
-          <a href="#/files">{files.size} videos</a> and {titles.size} titles
-        </p>
-      )}
-    </>
-  );
-}
-
-export const LIBRARY_PROBLEMS = {
-  offline: "You are offline. Connect to the internet to load your library on this device.",
-  limit: "Today’s free Firebase limit is used up. The library loads again after it resets.",
-  failed: "The library could not be loaded. Restart the app or reload the page to try again.",
-};
+import { native } from "./platform.ts";
+import { ShortcutSettings } from "./shortcut-list.tsx";
 
 export function SettingsPage({ account }: { account: Account }) {
   return (
@@ -56,6 +13,7 @@ export function SettingsPage({ account }: { account: Account }) {
         Signed in as <span className="selectable">{account.email}</span>
       </p>
       <button onClick={account.signOut}>Sign out</button>
+      <ShortcutSettings />
     </>
   );
 }

@@ -1,6 +1,6 @@
 /** Lets a person say what one or more files are. Any page can open it. */
 import {
-  Catalog,
+  TitleFinder,
   FILE_ROLES,
   TITLE_KINDS,
   createTmdb,
@@ -79,7 +79,7 @@ async function targetFor(
   settings: SharedSettings,
 ): Promise<Target> {
   if (choice.from === "library") return { titleId: choice.id, newTitle: null, episodes: null };
-  const catalog = new Catalog();
+  const catalog = new TitleFinder();
   for (const [id, title] of library.titles) catalog.add(id, title);
   const now = Date.now();
   if (choice.from === "typed") {
