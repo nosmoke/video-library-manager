@@ -20,8 +20,6 @@
 }
 .about-name img {
   flex: none;
-  border-radius: 20px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 .about-name p {
   margin: 0;
@@ -171,7 +169,6 @@
   .about-name img {
     width: 64px;
     height: 64px;
-    border-radius: 14px;
   }
   .about-update {
     padding: 1rem 1.25rem;
