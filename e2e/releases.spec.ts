@@ -111,16 +111,17 @@ test("Home and the pages of the series and film series say it too", async ({ pag
   await expect(page.getByText(`S3 E2 · Out ${short(RECENT)}`)).toBeVisible();
   await expect(page.getByText(`S3 E3 · On ${short(SOON)}`)).toBeVisible();
   await page.goto("/#/title/harbor?season=3");
-  await expect(
-    page.getByText(`Missing 4 episodes: S1 E3, season 2, and S3 E2. Coming up: S3 E3 on`),
-  ).toBeVisible();
+  await expect(page.locator(".missing-here")).toHaveText(
+    "Missing4 episodesS1 E3, season 2, and S3 E2",
+  );
+  await expect(page.locator(".coming-up")).toHaveText(`Coming up${shown(SOON)}S3 E3`);
   await expect(line(page, "Part 2")).toContainText("Not in your library");
   await expect(line(page, "Part 4")).toContainText("Not out yet");
 
   await page.goto("/#/title/lantern");
   await expect(page.getByText("Movie 1 of 2 in Lantern")).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Lantern", exact: true }).click();
-  await expect(page.getByText("Film series · 1 of 2 movies")).toBeVisible();
+  await expect(page.locator(".facts")).toContainText("Film series1 of 2 movies");
   await expect(page.getByRole("link", { name: "Lantern II, 1 May 1979" })).toHaveAttribute(
     "href",
     "https://www.themoviedb.org/movie/2",
@@ -134,7 +135,7 @@ test("an ignored episode is not missing", async ({ page }) => {
   });
   await page.goto("/#/title/harbor");
   await expect(line(page, "Part 4")).toContainText("Ignored");
-  await expect(page.getByText("Missing 4 episodes")).toBeVisible();
+  await expect(page.locator(".missing-here")).toContainText("4 episodes");
 });
 
 test("a limited profile sees no movies whose rating is not known", async ({ page }) => {
@@ -167,11 +168,11 @@ test("a series page can show only what is in the library, and remembers it", asy
   const seasons = main.getByRole("group", { name: "Seasons" }).getByRole("button");
   const names = main.locator(".episodes > li .file-name");
   const only = main.getByRole("button", { name: "Only episodes I have" });
-  await expect(seasons).toHaveText(["Season 1", "Season 2", "Season 3"]);
+  await expect(seasons).toHaveText(["1", "2", "3"]);
   await expect(names).toHaveText(["Part 1", "Part 2", "Part 3", "Part 4"]);
   await only.click();
   await expect(only).toHaveAttribute("aria-pressed", "true");
-  await expect(seasons).toHaveText(["Season 1", "Season 3"]);
+  await expect(seasons).toHaveText(["1", "3"]);
   await expect(names).toHaveText(["Part 1", "Part 2", "Part 4"]);
   await expect(main.getByText("3 of 4 episodes")).toBeVisible();
 

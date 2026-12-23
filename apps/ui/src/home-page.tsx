@@ -6,6 +6,7 @@ import { plural } from "./text.ts";
 import type { GridShape } from "./grid.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
+import { usePosterColors } from "./page-colors.ts";
 import { can } from "./platform.ts";
 import { ShownCard } from "./poster.tsx";
 import { ReleasesRow } from "./releases.tsx";
@@ -45,9 +46,20 @@ export function HomePage() {
     }).filter(({ count }) => count > 0);
   }, [catalog]);
 
+  const newest = useMemo(() => {
+    const longest = Math.max(0, ...rows.map(({ items }) => items.length));
+    // The first of every row, then the second.
+    return Array.from({ length: longest }, (_, i) => rows.flatMap(({ items }) => items[i] ?? []))
+      .flat()
+      .slice(0, 6);
+  }, [rows]);
+  usePosterColors(newest);
+
   return (
     <>
-      <h1>Home</h1>
+      <header className="page-header hero">
+        <h1>Home</h1>
+      </header>
       <LibraryStatus />
       <ContinueWatching />
       <ReleasesRow />

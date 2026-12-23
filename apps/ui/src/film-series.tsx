@@ -3,6 +3,7 @@ import { isOut, normalizeName, type FilmSeries, type Item } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
+import { Facts } from "./facts.tsx";
 import { services } from "./firebase.ts";
 import { Grid } from "./grid.tsx";
 import { setFilmSeries } from "./identify/save.ts";
@@ -10,6 +11,7 @@ import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
 import { OtherMovies } from "./releases.tsx";
+import { usePosterColors } from "./page-colors.ts";
 import { Poster, filmSeriesPoster, yearsOf } from "./poster.tsx";
 import { href, type Route } from "./route.ts";
 import { plural } from "./text.ts";
@@ -18,6 +20,10 @@ import { localDay } from "./watching.ts";
 export function FilmSeriesPage({ route }: { route: Route }) {
   const { ready } = useLibrary();
   const series = useCatalog().filmSeries.get(route.id ?? "");
+  usePosterColors(
+    useMemo(() => (series ? [series] : []), [series]),
+    true,
+  );
   if (!series)
     return (
       <>
@@ -37,21 +43,19 @@ export function FilmSeriesPage({ route }: { route: Route }) {
   const missing = missingFrom(series).length;
   return (
     <article className="title-page film-series">
-      <header>
+      <header className="hero">
         <Poster item={filmSeriesPoster(series)} large />
         <div>
           <h1 dir="auto">{series.name}</h1>
-          <p className="facts">
-            {[
+          <Facts
+            facts={[
               "Film series",
               missing > 0
                 ? `${series.movies.length} of ${plural(series.movies.length + missing, "movie")}`
                 : plural(series.movies.length, "movie"),
               years,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+            ]}
+          />
         </div>
       </header>
       <Grid items={series.movies} />

@@ -404,17 +404,25 @@ export function SeriesNote({ item, isEnded }: { item: Item; isEnded: boolean }) 
   const { missing, upcoming } = releases;
   const [next] = upcoming;
   return (
-    <p className="series-note">
-      {missing.length > 0
-        ? `Missing ${plural(missing.length, "episode")}: ${inShort(describeEpisodes(releases))}.`
-        : "You have every episode that is out."}{" "}
-      {next
-        ? `Coming up: ${inShort(describeRuns(upcoming.filter(({ date }) => date === next.date)))}${
-            next.date === null ? ", with no date yet" : ` on ${formatDay(next.date)}`
-          }.`
-        : isEnded
-          ? "The series has ended."
-          : "No later episode has been announced."}
-    </p>
+    <div className="series-notes">
+      {next ? (
+        <p className="coming-up">
+          <span>Coming up</span>
+          <strong>{dateText(next.date)}</strong>
+          <span>{inShort(describeRuns(upcoming.filter(({ date }) => date === next.date)))}</span>
+        </p>
+      ) : (
+        <p>{isEnded ? "The series has ended." : "No later episode has been announced."}</p>
+      )}
+      {missing.length > 0 ? (
+        <p className="missing-here">
+          <span>Missing</span>
+          <strong>{plural(missing.length, "episode")}</strong>
+          <span>{capital(inShort(describeEpisodes(releases)))}</span>
+        </p>
+      ) : (
+        <p>You have every episode that is out.</p>
+      )}
+    </div>
   );
 }

@@ -104,7 +104,9 @@ test("filters find audio languages and videos without subtitles", async ({ page 
   expect(wanted.length).toBeGreaterThan(0);
   await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
   await cards(page).first().click();
-  await expect(page.locator(".tracks").first()).toHaveText("Audio: Hebrew 5.1 · No subtitles");
+  const tracks = page.locator(".tracks").first();
+  await expect(tracks.getByRole("group", { name: "Audio" })).toHaveText("Hebrew 5.1");
+  await expect(tracks.getByRole("group", { name: "Subtitles" })).toHaveText("No subtitles");
 });
 
 test("the people of a movie lead to all their titles, and filter them", async ({ page }) => {

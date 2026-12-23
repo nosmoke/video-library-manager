@@ -18,6 +18,7 @@ import { ICONS } from "./icons.ts";
 import { Grid } from "./grid.tsx";
 import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
+import { usePosterColors } from "./page-colors.ts";
 import { RateTitles } from "./rating.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
@@ -33,6 +34,7 @@ export function BrowsePage({ route }: { route: Route }) {
   const info = isSection(page) ? SECTION_INFO[page] : null;
   const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
   const { items, shown, pool, selection, sort, descending } = browsing;
+  usePosterColors(shown);
   const overlay = useOverlay();
   const filtersOpen = overlay === "filters";
   const canRate = items.some((item) => item.target.type === "title");
@@ -86,7 +88,7 @@ export function BrowsePage({ route }: { route: Route }) {
 
   return (
     <>
-      <header className="page-header" ref={header}>
+      <header className="page-header hero" ref={header}>
         <h1>{info?.label ?? "Search"}</h1>
         <p role="status">
           {info

@@ -238,13 +238,14 @@ const CHANNEL_NAMES: Record<string, string> = { "1.0": "mono", "2.0": "stereo" }
  * The short form in words: "Audio: English 5.1" and "Subtitles: Hebrew,
  * French (separate file)". What is not known is left out.
  */
-export function describeShortTracks({
+/** The languages of a file, each once. Null where nobody has looked. */
+export function trackNames({
   audio,
   subtitles,
 }: {
   audio: string[] | null;
   subtitles: string[] | null;
-}): string[] {
+}): { audio: string[] | null; subtitles: string[] | null } {
   const spoken = audio?.map((track) => {
     const [tag, channels] = track.split(" ");
     return [languageName(tag!), channels && (CHANNEL_NAMES[channels] ?? channels)]
@@ -256,8 +257,14 @@ export function describeShortTracks({
       ? `${languageName(track.slice(0, -1))} (separate file)`
       : languageName(track),
   );
+  return { audio: spoken ? unique(spoken) : null, subtitles: written ? unique(written) : null };
+}
+
+/** The same in words. */
+export function describeShortTracks(file: Parameters<typeof trackNames>[0]): string[] {
+  const { audio, subtitles } = trackNames(file);
   return [
-    spoken && (spoken.length > 0 ? `Audio: ${unique(spoken).join(", ")}` : "No audio"),
-    written && (written.length > 0 ? `Subtitles: ${written.join(", ")}` : "No subtitles"),
-  ].filter((part) => part !== undefined);
+    audio && (audio.length > 0 ? `Audio: ${audio.join(", ")}` : "No audio"),
+    subtitles && (subtitles.length > 0 ? `Subtitles: ${subtitles.join(", ")}` : "No subtitles"),
+  ].filter((part) => part !== null);
 }
