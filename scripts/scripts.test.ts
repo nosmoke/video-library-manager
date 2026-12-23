@@ -52,4 +52,6 @@ test("Firebase settings are read from JSON and from the console's snippet", () =
   ).toEqual(expected);
   expect(parseFirebaseConfig("")).toBeNull();
   expect(() => parseFirebaseConfig("{}")).toThrow("no apiKey");
+  const hidden = JSON.stringify({ ...expected, apiKey: "AIzaSy••••" });
+  expect(() => parseFirebaseConfig(hidden)).toThrow("copy the full key");
 });
