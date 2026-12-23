@@ -351,4 +351,28 @@ mod tests {
         let disc = find(&folder).unwrap().unwrap();
         assert_eq!(disc.read().0.duration_seconds, Some(6.0));
     }
+
+    /// Discs that the players open too, in e2e/player.spec.ts. Each has a
+    /// trailer of 5 seconds and a film of 30.
+    #[test]
+    fn the_film_is_found_on_playable_discs() {
+        let root = tempfile::tempdir().unwrap();
+        for (packed, name) in [("dvd", "VIDEO_TS"), ("blu-ray", "BDMV")] {
+            let packed = format!(
+                "{}/../../../e2e/discs/{packed}.tar.gz",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let unpacked = std::process::Command::new("tar")
+                .args(["-xzf", "-"])
+                .stdin(File::open(packed).unwrap())
+                .current_dir(root.path())
+                .status();
+            assert!(unpacked.unwrap().success());
+            let disc = find(&root.path().join(name)).unwrap().unwrap();
+            let (info, tracks) = disc.read();
+            let seconds = info.duration_seconds.unwrap();
+            assert!((29.0..31.0).contains(&seconds), "{name}: {seconds}");
+            assert!(tracks.is_some(), "{name}");
+        }
+    }
 }
