@@ -4,7 +4,11 @@ import { useLocalSettings } from "./local-settings.ts";
 import { scanner, useScanStatus, type ScanResult, type ScanStatus } from "./scanner.ts";
 
 export const isWorking = ({ state }: ScanStatus): boolean =>
-  state === "listing" || state === "reading" || state === "saving" || state === "removing";
+  state === "listing" ||
+  state === "reading" ||
+  state === "saving" ||
+  state === "tracks" ||
+  state === "removing";
 
 export function describeResult(result: ScanResult): string {
   const parts = [
@@ -13,6 +17,7 @@ export function describeResult(result: ScanResult): string {
     result.replaced && `${formatNumber(result.replaced)} replaced`,
     result.returned && `${formatNumber(result.returned)} found again`,
     result.missing && `${formatNumber(result.missing)} missing`,
+    result.tracks && `${formatNumber(result.tracks)} with new audio or subtitle details`,
   ].filter(Boolean);
   return parts.length > 0 ? `Scan finished: ${parts.join(", ")}.` : "Scan finished: no changes.";
 }
@@ -27,9 +32,17 @@ function describe(status: ScanStatus): string {
       return `Reading new and changed videos: ${progress}`;
     case "saving":
       return `Saving: ${progress}`;
+    case "tracks":
+      return `Reading audio tracks and subtitles: ${progress}`;
     case "removing":
       return `Removing from the library: ${progress}`;
     case "paused":
+      if (status.yields)
+        return (
+          `Paused, because new videos are being identified first within today’s free Firebase limit. ` +
+          `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +
+          `It continues by itself after that, or else ${formatMoment(new Date(status.until))}.`
+        );
       return (
         `Paused to stay within today’s free Firebase limit. ` +
         `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +

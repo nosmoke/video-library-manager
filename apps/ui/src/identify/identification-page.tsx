@@ -1,0 +1,237 @@
+import { CLAUDE_MODELS, createTmdb, type LocalSettings } from "@vlm/core";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { services } from "../firebase.ts";
+import { useLibrary } from "../library-index.ts";
+import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
+import { native, openLink } from "../platform.ts";
+import { href } from "../route.ts";
+import { identifier, useRunnerState } from "./identifier.ts";
+import { asIdentifyError, type Reason } from "./problem.ts";
+import { unidentified } from "./runner.ts";
+import { changeSharedSettings, useSharedSettings } from "./shared-settings.ts";
+
+const WHAT_TO_DO: Record<Reason, string> = {
+  "not-installed":
+    "Install Claude Code from claude.com/claude-code, sign in to it once, and start again.",
+  "signed-out": "Open Claude Code on this PC and sign in, or check your API key, and start again.",
+  "claude-limit": "Your Claude plan has reached its limit for now.",
+  "daily-limit": "Identification goes on after the daily reset.",
+  "tmdb-key": "Check your TMDB key below.",
+  offline: "Check the internet connection.",
+  failed: "",
+};
+
+const WORKING = {
+  identifying: "Identifying videos",
+  stills: "Making still images",
+  refreshing: "Updating details from TMDB",
+};
+
+type Model = LocalSettings["identification"]["model"];
+const MODEL_NAMES: Record<Model, string> = {
+  haiku: "Haiku: fastest, uses the least of your plan",
+  sonnet: "Sonnet: recommended",
+  opus: "Opus: uses the most of your plan",
+};
+
+const time = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export function IdentificationPage() {
+  const library = useLibrary();
+  const { identification } = useLocalSettings();
+  const { working, done, total, problem, retryAt } = useRunnerState();
+  const uid = services?.auth.currentUser?.uid ?? null;
+  const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
+  const settings = useSharedSettings(store);
+
+  const waiting = useMemo(() => unidentified(library).length, [library]);
+  const toReview = useMemo(
+    () => [...library.files.values()].filter((file) => file.needsReview && !file.missing).length,
+    [library],
+  );
+  const turn = (on: boolean) => {
+    updateLocalSettings((now) => ({ identification: { ...now.identification, on } }));
+    if (on) void identifier.start();
+    else identifier.stop();
+  };
+  const active = identification.on && (!problem || retryAt !== null);
+
+  return (
+    <>
+      <h1>Identification</h1>
+      <p>
+        Claude reads the names of your files and folders and works out what each video is. Only the
+        names are sent, never the videos.
+      </p>
+
+      <section className="status-panel" aria-label="Progress">
+        {working ? (
+          <>
+            <p role="status">
+              {WORKING[working]}: {done.toLocaleString()} of {total.toLocaleString()}
+            </p>
+            <progress value={done} max={Math.max(1, total)} aria-label={WORKING[working]} />
+          </>
+        ) : (
+          <p role="status">
+            {waiting === 0
+              ? "Every video in your library has been identified."
+              : `${waiting.toLocaleString()} videos are not identified yet.`}
+          </p>
+        )}
+        {problem && (
+          <p role="alert">
+            {problem.message} {WHAT_TO_DO[problem.reason]}
+            {retryAt !== null && ` Next try: ${time.format(retryAt)}.`}
+          </p>
+        )}
+        <p>
+          {active ? (
+            <button onClick={() => turn(false)}>Stop</button>
+          ) : (
+            <button className="primary" disabled={!settings?.tmdbKey} onClick={() => turn(true)}>
+              {problem ? "Start again" : "Start"}
+            </button>
+          )}{" "}
+          {toReview > 0 && <a href={href("review")}>{toReview.toLocaleString()} to review</a>}
+        </p>
+        <p className="hint">
+          {settings && !settings.tmdbKey
+            ? "Add your TMDB key below to start."
+            : identification.on
+              ? "New videos are identified by themselves while the app is open."
+              : "After you start it once, new videos are identified by themselves."}
+        </p>
+      </section>
+
+      <h2>Claude</h2>
+      <p>
+        The app uses the Claude Code that you installed and signed in to on this PC, and with it
+        your own Claude plan.
+      </p>
+      <label className="field">
+        Model
+        <select
+          value={identification.model}
+          onChange={(event) => {
+            const model = event.target.value as Model;
+            updateLocalSettings((now) => ({ identification: { ...now.identification, model } }));
+          }}
+        >
+          {CLAUDE_MODELS.map((model) => (
+            <option key={model} value={model}>
+              {MODEL_NAMES[model]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ApiKey />
+
+      <h2>The Movie Database (TMDB)</h2>
+      <p>
+        Posters, descriptions and episode lists come from TMDB. It needs a free key of your own.
+        Read its terms first, and then create the key. Either the API key or the read access token
+        works. It is saved in your library, so your other devices can use it too.
+      </p>
+      <div className="buttons">
+        <button onClick={() => void openLink("https://www.themoviedb.org/api-terms-of-use")}>
+          Read the terms
+        </button>
+        <button onClick={() => void openLink("https://www.themoviedb.org/settings/api")}>
+          Create a key
+        </button>
+      </div>
+      <SecretField
+        label="TMDB key"
+        saved={Boolean(settings?.tmdbKey)}
+        save={async (key) => {
+          if (!store) return;
+          if (key) await createTmdb(key).search("movie", "Metropolis");
+          await changeSharedSettings(store, { tmdbKey: key });
+        }}
+      />
+    </>
+  );
+}
+
+function ApiKey() {
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    native
+      .hasClaudeApiKey()
+      .then(setSaved)
+      .catch((error: unknown) => console.warn("The API key could not be read", error));
+  }, []);
+  return (
+    <details>
+      <summary>Use an API key instead</summary>
+      <p>
+        For anyone without a Claude plan. Claude Code must still be installed. The key stays in
+        Windows Credential Manager on this PC, and Anthropic bills its use to you.
+      </p>
+      <SecretField
+        label="Claude API key"
+        saved={saved}
+        save={async (key) => {
+          await native.setClaudeApiKey(key);
+          setSaved(key !== null);
+        }}
+      />
+    </details>
+  );
+}
+
+function SecretField({
+  label,
+  saved,
+  save,
+}: {
+  label: string;
+  saved: boolean;
+  save: (key: string | null) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (key: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await save(key);
+      setText("");
+    } catch (failure) {
+      setError(asIdentifyError(failure).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (text.trim()) void submit(text.trim());
+  };
+  return (
+    <form className="field" onSubmit={onSubmit}>
+      <label>
+        {label}
+        <input
+          type="password"
+          autoComplete="off"
+          value={text}
+          placeholder={saved ? "Saved. Enter another one to replace it." : ""}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <button disabled={busy || !text.trim()}>{busy ? "Checking…" : "Save"}</button>
+      {saved && (
+        <button type="button" disabled={busy} onClick={() => void submit(null)}>
+          Remove
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}

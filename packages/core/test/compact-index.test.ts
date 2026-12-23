@@ -43,8 +43,14 @@ const file = fileSchema.parse({
   episode: 2,
   episodeEnd: 3,
   needsReview: true,
+  reviewReason: "unsure",
   hasThumbnail: true,
 });
+const track = { language: "he", format: "SRT", title: null, forced: false, hearingImpaired: false };
+const tracks = {
+  audio: [{ language: "en", codec: "AC-3", channels: 6, title: null }],
+  subtitles: [{ ...track, file: null }],
+};
 
 test("a title survives packing", () => {
   expect(unpackTitle(packTitle(title))).toEqual({
@@ -58,6 +64,7 @@ test("a title survives packing", () => {
     genres: ["Drama"],
     minimumAge: 12,
     posterPath: "/poster.jpg",
+    tmdb: "t1",
     addedAt: now,
   });
 });
@@ -80,6 +87,9 @@ test("a file survives packing", () => {
     hasThumbnail: true,
     label: null,
     edition: null,
+    reviewReason: "unsure",
+    audio: null,
+    subtitles: null,
   });
   const extra = { ...file, label: "Making of", edition: "4K" };
   expect(unpackFile(packFile(extra))).toMatchObject({ label: "Making of", edition: "4K" });
@@ -99,7 +109,7 @@ test("season 0 and age 0 are kept, not treated as empty", () => {
 });
 
 test("an entry with fields or values from a newer app still opens", () => {
-  const full = packFile({ ...file, label: "Pilot", edition: "4K" }); // up to the last field
+  const full = packFile({ ...file, label: "Pilot", edition: "4K", ...tracks }); // up to the last field
   const longer = JSON.stringify([...JSON.parse(full), "new field"]);
   expect(unpackFile(longer)).toEqual(unpackFile(full));
   expect(unpackFile(JSON.stringify(["r", "a.mkv", 1, "t", 99, 99]))).toMatchObject({
@@ -128,7 +138,7 @@ test("20,000 videos fit in 32 records, well below 1 MiB each", () => {
   };
   for (let i = 0; i < 20_000; i++) {
     const path = `TV Shows/סדרה עם שם ארוך ${i % 300}/Season 01/Some.Long.Release.Name.S01E${i}.1080p.WEB-DL.x264-GROUP.mkv`;
-    add(`file-id-${i}-abcdefgh`, packFile({ ...file, path }));
+    add(`file-id-${i}-abcdefgh`, packFile({ ...file, path, ...tracks }));
   }
   for (let i = 0; i < 9_000; i++) add(`title-id-${i}-abcdefgh`, packTitle(title));
 

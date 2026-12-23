@@ -3,6 +3,7 @@ import {
   NO_COUNTS,
   backgroundRoom,
   placeKey,
+  shortTracks,
   unpackFile,
   type Change,
   type Content,
@@ -23,6 +24,10 @@ class World {
   markers: Record<string, string> = {};
   readOnly = false;
   unreadable: string[] = [];
+  subtitles: string[] = [];
+  /** Remembers files as version 0.2 did. */
+  oldVersion = false;
+  tracksRead: string[] = [];
   locked = new Set<string>();
   opened: string[] = [];
 
@@ -34,6 +39,7 @@ class World {
   used = { ...NO_COUNTS };
   resetsAt = new Date("2026-12-24T08:00:00Z");
   hold: Promise<void> | null = null;
+  identifying = false;
 
   locations: Record<string, string> = { r: "D:\\V" };
   memory = new Map<string, { facts: Map<string, FileFacts>; saved: Map<string, Content> }>();
@@ -49,6 +55,7 @@ class World {
             files: Object.entries(files)
               .filter(([path]) => !this.unreadable.some((f) => path.startsWith(`${f}/`)))
               .map(([path, text]) => ({ path, size: text.length, modifiedAt: this.time(text) })),
+            subtitles: this.subtitles,
             unreadable: this.unreadable,
             unusableNames: [],
           };
@@ -65,8 +72,19 @@ class World {
               durationSeconds: 60,
               width: 640,
               height: 480,
+              ...(this.oldVersion ? {} : { tracks: this.tracks(path) }),
             };
           }),
+        readTracks: async (folder, paths) => {
+          this.tracksRead.push(...paths);
+          const videos = Object.keys(this.disk(folder));
+          return {
+            tracks: paths.map((path) => this.tracks(path)),
+            reached: paths.map((path) => videos.includes(path)),
+            videos,
+            subtitles: this.subtitles,
+          };
+        },
         readMarker: async (folder) => {
           this.disk(folder);
           return this.markers[folder] ?? null;
@@ -83,6 +101,7 @@ class World {
       },
       locations: () => this.locations,
       room: () => ({ ...backgroundRoom(this.used), resetsAt: this.resetsAt }),
+      othersWait: () => this.identifying,
       storage: {
         getItem: (key) => this.storage.get(key) ?? null,
         setItem: (key, value) => void this.storage.set(key, value),
@@ -103,6 +122,12 @@ class World {
           for (const change of changes) this.apply(change, library);
           scanner.setLibrary(new Map(this.database));
         },
+        saveTracks: async (tracks) => {
+          this.batches.push(tracks.size);
+          for (const [id, found] of tracks)
+            this.database.set(id, { ...this.database.get(id)!, ...shortTracks(found) });
+          scanner.setLibrary(new Map(this.database));
+        },
         remove: async (ids) => {
           for (const id of ids) this.database.delete(id);
           this.used.deletes += ids.length;
@@ -120,12 +145,24 @@ class World {
     if (!files) throw new Error("The drive is offline");
     return files;
   }
+  private tracks = (path: string) =>
+    path.endsWith(".mpg")
+      ? null
+      : {
+          audio: [{ language: "eng", codec: "AAC", channels: 2, title: null }],
+          subtitles: [],
+        };
   /** Another content also has another time. */
   private time = (text: string) => [...text].reduce((sum, c) => sum + c.charCodeAt(0), 0);
 
   private apply(change: Change, library: ReadonlyMap<string, FileEntry>) {
     this.database.set(change.id, applyChange(change, library.get(change.id), 1000)!.entry);
     if (change.kind !== "missing") this.contents.set(change.id, change.facts);
+  }
+
+  identify() {
+    for (const [id, file] of this.database) this.database.set(id, { ...file, titleId: "t" });
+    this.scanner.setLibrary(new Map(this.database));
   }
 
   async scan() {
@@ -269,6 +306,22 @@ test("a scan pauses at 80% of the daily writes and continues after the reset", a
   expect(world.opened).toEqual([]);
 });
 
+test("a scan leaves half of the day to identification, and goes on once that has finished", async () => {
+  for (let i = 0; i < 900; i++) world.disks["D:\\V"]![`${i}.mkv`] = `content ${i}`;
+  world.used.writes = 7_500;
+  world.identifying = true;
+  await world.scanner.scan();
+  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
+  expect(world.used.writes).toBeLessThanOrEqual(8_000);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
+
+  world.identifying = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("idle"));
+  expect(world.database.size).toBe(900);
+});
+
 test("a scan says when the server does not answer, and can be stopped", async () => {
   world.disks["D:\\V"] = { "a.mkv": "x" };
   world.hold = new Promise(() => {});
@@ -280,6 +333,44 @@ test("a scan says when the server does not answer, and can be stopped", async ()
   await scan;
   expect(world.scanner.get().state).toBe("idle");
   expect(world.storage.size).toBe(0);
+});
+
+test("new videos are saved with their audio tracks and subtitles", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mpg": "yy" };
+  world.subtitles = ["a.he.srt"];
+  await world.scan();
+  const tracks = () =>
+    Object.fromEntries(
+      [...world.database.values()].map(({ path, audio, subtitles }) => [path, [audio, subtitles]]),
+    );
+  expect(tracks()).toEqual({ "a.mkv": [["en 2.0"], ["he+"]], "b.mpg": [null, null] });
+  expect(world.tracksRead).toEqual([]);
+
+  // A subtitle file comes or goes, and the videos stay the same.
+  world.subtitles = ["a.en.srt", "b.fr.srt"];
+  world.identify();
+  world.opened = [];
+  expect(await world.scan()).toMatchObject({ tracks: 2, added: 0 });
+  expect(tracks()).toEqual({ "a.mkv": [["en 2.0"], ["en+"]], "b.mpg": [null, ["fr+"]] });
+  expect([...world.database.values()].map(({ titleId }) => titleId)).toEqual(["t", "t"]);
+  expect(world.opened).toEqual([]);
+  world.tracksRead = [];
+  expect(await world.scan()).toMatchObject({ tracks: 0 });
+  expect(world.tracksRead).toEqual([]);
+});
+
+test("videos from an older version get their tracks after they are identified", async () => {
+  world.oldVersion = true;
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mpg": "yy" };
+  await world.scan();
+  // Until then, identification saves them together with the title.
+  expect(await world.scan()).toMatchObject({ tracks: 0 });
+  world.identify();
+  expect(await world.scan()).toMatchObject({ tracks: 1 });
+  expect(world.tracksRead.toSorted()).toEqual(["a.mkv", "b.mpg"]);
+  // The format that cannot be read is not tried in each scan.
+  expect(await world.scan()).toMatchObject({ tracks: 0 });
+  expect(world.tracksRead).toHaveLength(2);
 });
 
 test("two scans never run at once", async () => {

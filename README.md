@@ -4,7 +4,10 @@ Organizes a local collection of movies, series and other videos. A Windows app s
 and a website shows the same library from anywhere, including your phone.
 
 Video files stay on your drives. Only information about them goes online, into your own Firebase
-project, where one Google account has access.
+project, where one Google account has access. To identify videos, their file and folder names are sent
+to Claude, and titles are looked up in The Movie Database (TMDB).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 - [ROADMAP.md](ROADMAP.md): what each version adds
 - [docs/SETUP.md](docs/SETUP.md): connecting your own Firebase project, and developing

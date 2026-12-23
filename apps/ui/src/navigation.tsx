@@ -1,6 +1,8 @@
 /** The pages of the app. Add one here, and the menu, its shortcut and the command box follow. */
 import type { Capability } from "@vlm/core";
 import type { ReactNode } from "react";
+import { IdentificationPage } from "./identify/identification-page.tsx";
+import { ReviewPage } from "./identify/review-page.tsx";
 import { AboutPage } from "./about-page.tsx";
 import { FilesPage } from "./files-page.tsx";
 import { HomePage, SettingsPage, ThisPcPage } from "./pages.tsx";
@@ -54,6 +56,22 @@ const ALL_PAGES: Page[] = [
     goKey: "f",
     inPhoneBar: true,
     render: ({ route }) => <FilesPage route={route} />,
+  },
+  {
+    id: "review",
+    label: "Review",
+    icon: "M5 4h14v16H5zM9 9l1.5 1.5L14 7M9 15h6",
+    group: "library",
+    goKey: "r",
+    render: () => <ReviewPage />,
+  },
+  {
+    id: "identification",
+    label: "Identification",
+    icon: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20M8 10.5h5M10.5 8v5",
+    group: "app",
+    needs: "identify",
+    render: () => <IdentificationPage />,
   },
   {
     id: "this-pc",

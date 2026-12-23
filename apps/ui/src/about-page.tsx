@@ -67,6 +67,14 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
           <Credit role="Source code">
             <Outside href={REPOSITORY}>GitHub</Outside>
           </Credit>
+          <Credit role="Movie details">
+            <span className="tmdb">
+              <Outside href="https://www.themoviedb.org">
+                <img src="/tmdb.svg" alt="The Movie Database (TMDB)" width="56" height="56" />
+              </Outside>
+              This product uses the TMDB API but is not endorsed or certified by TMDB.
+            </span>
+          </Credit>
         </dl>
       </section>
 

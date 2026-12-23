@@ -1,10 +1,14 @@
 //! Lists and reads the videos in a library folder. Deciding what changed is
 //! done in packages/core/src/scan.ts. Nothing here changes a video.
 
-use crate::media;
+use crate::{
+    media,
+    tracks::{self, Tracks},
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fs::{self, File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf, MAIN_SEPARATOR_STR},
@@ -18,6 +22,11 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "mov", "mp4", "mpe", "mpeg", "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob",
     "webm", "wmv", "wtv",
 ];
+const SUBTITLE_EXTENSIONS: &[&str] = &[
+    "ass", "idx", "smi", "srt", "ssa", "sub", "sup", "ttml", "vtt",
+];
+/// Folders beside a video that hold its subtitles.
+const SUBTITLE_FOLDERS: &[&str] = &["sub", "subs", "subtitle", "subtitles"];
 /// Windows keeps deleted files and its own data here.
 const SYSTEM_FOLDERS: &[&str] = &["$recycle.bin", "system volume information"];
 const MARKER: &str = ".video-library-manager.json";
@@ -30,6 +39,8 @@ const WORKERS: usize = 4;
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
     files: Vec<ListedFile>,
+    /// Subtitle files, as stored paths.
+    subtitles: Vec<String>,
     /// Folders that could not be opened, as stored paths.
     unreadable: Vec<String>,
     /// Names that cannot be stored because they are not valid text.
@@ -53,6 +64,20 @@ pub struct Inspected {
     duration_seconds: Option<f64>,
     width: Option<u32>,
     height: Option<u32>,
+    /// Nothing when the format cannot be read.
+    tracks: Option<Tracks>,
+}
+
+/// The tracks inside some videos, and the names around them.
+#[derive(Debug, Default, Serialize)]
+pub struct TrackReport {
+    /// In the order asked. Nothing for a file that cannot be read.
+    tracks: Vec<Option<Tracks>>,
+    /// Which of the files are there at all, in the same order.
+    reached: Vec<bool>,
+    /// Stored paths of all videos and subtitle files near them.
+    videos: Vec<String>,
+    subtitles: Vec<String>,
 }
 
 /// Either the facts about a file or why it could not be read.
@@ -71,15 +96,21 @@ fn modified_at(metadata: &Metadata) -> u64 {
         .map_or(0, |time| time.as_millis() as u64)
 }
 
-fn is_video(name: &str) -> bool {
+fn has_extension(name: &str, extensions: &[&str]) -> bool {
     // macOS puts "._" files with the same extension next to the real ones.
     !name.starts_with("._")
         && Path::new(name)
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                VIDEO_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-            })
+            .is_some_and(|extension| extensions.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+fn is_video(name: &str) -> bool {
+    has_extension(name, VIDEO_EXTENSIONS)
+}
+
+fn is_subtitle(name: &str) -> bool {
+    has_extension(name, SUBTITLE_EXTENSIONS)
 }
 
 fn list(root: &Path) -> io::Result<Listing> {
@@ -135,6 +166,8 @@ fn list_folder(
                     modified_at: modified_at(&metadata),
                 });
             }
+        } else if kind.is_file() && is_subtitle(name) {
+            listing.subtitles.push(path);
         }
         // Links to other folders are not followed, because they can form a circle.
     }
@@ -180,11 +213,74 @@ fn inspect(path: &Path) -> io::Result<Inspected> {
         duration_seconds: info.duration_seconds,
         width: info.width,
         height: info.height,
+        tracks: tracks::read(path),
+    })
+}
+
+/// Adds the names in one folder, and in the subtitle folders inside it.
+fn list_nearby(root: &Path, folder: &str, in_subtitles: usize, report: &mut TrackReport) {
+    let local = root.join(folder.replace('/', MAIN_SEPARATOR_STR));
+    let Ok(entries) = fs::read_dir(local) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let path = if folder.is_empty() {
+            name.clone()
+        } else {
+            format!("{folder}/{name}")
+        };
+        if is_subtitle(&name) {
+            report.subtitles.push(path);
+        } else if is_video(&name) {
+            if in_subtitles == 0 {
+                report.videos.push(path);
+            }
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            // Subs/Episode name/English.srt
+            && (in_subtitles == 1
+                || in_subtitles == 0
+                    && SUBTITLE_FOLDERS.contains(&name.to_ascii_lowercase().as_str()))
+        {
+            list_nearby(root, &path, in_subtitles + 1, report);
+        }
+    }
+}
+
+fn report_tracks(root: &Path, paths: &[String]) -> TrackReport {
+    let mut report = TrackReport::default();
+    let folders: BTreeSet<&str> = paths
+        .iter()
+        .map(|path| path.rsplit_once('/').map_or("", |(folder, _)| folder))
+        .collect();
+    for folder in folders {
+        list_nearby(root, folder, 0, &mut report);
+    }
+    for (reached, tracks) in for_each_file(root, paths, |path| (path.is_file(), tracks::read(path)))
+    {
+        report.reached.push(reached);
+        report.tracks.push(tracks);
+    }
+    report
+}
+
+fn inspect_all(root: &Path, paths: &[String]) -> Vec<Inspection> {
+    for_each_file(root, paths, |path| match inspect(path) {
+        Ok(facts) => Inspection::Read(facts),
+        Err(error) => Inspection::Failed {
+            error: error.to_string(),
+        },
     })
 }
 
 /// Answers in the order of `paths`.
-fn inspect_all(root: &Path, paths: &[String]) -> Vec<Inspection> {
+fn for_each_file<T: Send>(
+    root: &Path,
+    paths: &[String],
+    read: impl Fn(&Path) -> T + Sync,
+) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let work = || {
         let mut done = Vec::new();
@@ -193,13 +289,7 @@ fn inspect_all(root: &Path, paths: &[String]) -> Vec<Inspection> {
             paths.get(index).map(|path| (index, path))
         } {
             let local = root.join(path.replace('/', MAIN_SEPARATOR_STR));
-            let result = match inspect(&local) {
-                Ok(facts) => Inspection::Read(facts),
-                Err(error) => Inspection::Failed {
-                    error: error.to_string(),
-                },
-            };
-            done.push((index, result));
+            done.push((index, read(&local)));
         }
         done
     };
@@ -251,6 +341,12 @@ pub async fn inspect_videos(
     paths: Vec<String>,
 ) -> Result<Vec<Inspection>, String> {
     in_background(move || Ok(inspect_all(&folder, &paths))).await
+}
+
+/// Reads the audio tracks and subtitles of videos that are in the library already.
+#[tauri::command]
+pub async fn read_tracks(folder: PathBuf, paths: Vec<String>) -> Result<TrackReport, String> {
+    in_background(move || Ok(report_tracks(&folder, &paths))).await
 }
 
 /// The text of the marker file, or nothing if there is none.
@@ -387,6 +483,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn subtitle_files_near_a_video_are_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let sample = include_bytes!("../fixtures/tracks.mkv");
+        put(root.path(), "סרטים/Up.mkv", sample);
+        for name in [
+            "סרטים/Up.he.srt",
+            "סרטים/Subs/Up/2_English.SRT",
+            "סרטים/Subs/Up.en.srt",
+            "סרטים/Subs/a/b/deep.srt",
+            "סרטים/Other/x.srt",
+            "סרטים/broken.avi",
+        ] {
+            put(root.path(), name, b"x");
+        }
+        let paths = ["סרטים/Up.mkv", "סרטים/broken.avi", "gone.mkv"].map(String::from);
+        let mut report = report_tracks(root.path(), &paths);
+        report.subtitles.sort();
+        report.videos.sort();
+        assert_eq!(report.reached, [true, true, false]);
+        assert_eq!(report.tracks[0].as_ref().unwrap().audio.len(), 2);
+        assert_eq!(report.tracks[1..], [None, None]);
+        assert_eq!(report.videos, ["סרטים/Up.mkv", "סרטים/broken.avi"]);
+        assert_eq!(
+            report.subtitles,
+            [
+                "סרטים/Subs/Up.en.srt",
+                "סרטים/Subs/Up/2_English.SRT",
+                "סרטים/Up.he.srt",
+            ]
+        );
+        assert_eq!(list(root.path()).unwrap().subtitles.len(), 5);
     }
 
     #[test]

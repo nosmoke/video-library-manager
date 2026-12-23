@@ -1,8 +1,11 @@
+mod claude;
 mod google;
 mod matroska;
 mod media;
 mod picker;
 mod scan;
+mod still;
+mod tracks;
 mod updates;
 
 use tauri_plugin_opener::OpenerExt;
@@ -48,11 +51,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             google_sign_in,
             computer_name,
+            claude::ask_claude,
+            claude::has_claude_api_key,
+            claude::set_claude_api_key,
+            still::still_image,
             open_link,
             picker::pick_folder,
             picker::pick_program,
             scan::list_videos,
             scan::inspect_videos,
+            scan::read_tracks,
             scan::read_marker,
             scan::write_marker,
             updates::check_for_update,

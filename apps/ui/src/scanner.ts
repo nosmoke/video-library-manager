@@ -4,19 +4,28 @@
  * and goes on after the reset. packages/core/src/scan.ts decides what changed.
  */
 import {
+  BACKGROUND_SHARE,
+  DAILY_LIMITS,
   MARKER_FILE_NAME,
+  SCAN_SHARE_WHILE_IDENTIFYING,
+  describeTracks,
   findGone,
   filesByPlace,
   isInFolder,
   isUnchanged,
   markerFileSchema,
+  matchSubtitles,
+  needsTracks,
   newFileId,
   placeKey,
   planScan,
   shardOf,
+  shortSubtitles,
+  shortTracks,
   type Change,
   type FileEntry,
   type ListedRoot,
+  type SubtitleTrack,
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { fileWriter, type FileWriter } from "./library-files.ts";
@@ -25,14 +34,19 @@ import { getLocalSettings } from "./local-settings.ts";
 import type { Firestore } from "./metered.ts";
 import { can, native, type FolderAccess } from "./platform.ts";
 import { scanStore, type ScanMemory, type ScanStore } from "./scan-store.ts";
+import { readTracks } from "./tracks.ts";
 import { usageMeter } from "./usage-meter.ts";
 
 const FILES_PER_READ = 40;
 const FILES_PER_BATCH = 400;
+/** Each of these files is opened first. */
+const TRACKS_PER_BATCH = 100;
 /** Not worth a batch; also leaves room for the index records and the usage counts. */
 const SMALLEST_ROOM = 50;
 const REMEMBER_EVERY = 15_000;
 const STALLED_AFTER = 30_000;
+/** After giving way to identification, less than this is not worth listing the folders again. */
+const WORTH_CONTINUING = 500;
 /** Google resets "around" midnight. */
 const AFTER_RESET = 10 * 60_000;
 const CONTINUE_KEY = "vlm.scanContinuesAt";
@@ -51,6 +65,8 @@ export interface ScanResult {
   replaced: number;
   returned: number;
   missing: number;
+  /** Known videos whose audio tracks or subtitles were read again. */
+  tracks: number;
   problems: ScanProblem[];
 }
 
@@ -60,9 +76,16 @@ export type ScanStatus =
   | { state: "reading"; done: number; total: number }
   /** `stalled`: Firebase has not confirmed a batch for a while. */
   | { state: "saving"; done: number; total: number; stalled: boolean }
+  | { state: "tracks"; done: number; total: number; stalled: boolean }
   | { state: "removing"; done: number; total: number; stalled: boolean }
   /** The daily limit is near. How many videos are left is not known after a restart. */
-  | { state: "paused"; until: number; left: number | null }
+  | {
+      state: "paused";
+      until: number;
+      left: number | null;
+      /** It lets identification go first, and continues when that has finished. */
+      yields: boolean;
+    }
   | { state: "failed"; message: string };
 
 type Room = Pick<ReturnType<typeof usageMeter.room>, "reads" | "writes" | "deletes" | "resetsAt">;
@@ -72,6 +95,8 @@ export interface ScannerParts {
   store: ScanStore;
   locations: () => Record<string, string>;
   room: () => Room;
+  /** Whether videos wait to be identified, which needs a part of the same limit. */
+  othersWait: () => boolean;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
 }
 
@@ -86,6 +111,7 @@ const NOTHING: Omit<ScanResult, "finishedAt" | "problems"> = {
   replaced: 0,
   returned: 0,
   missing: 0,
+  tracks: 0,
 };
 
 class Stopped extends Error {}
@@ -113,6 +139,7 @@ export class Scanner {
   private connection: Connection | null = null;
   private library: ReadonlyMap<string, FileEntry> | null = null;
   private busy = false;
+  private yields = false;
   private stopping = false;
   /** Ends a wait for the server. */
   private stopWaiting = () => {};
@@ -147,9 +174,10 @@ export class Scanner {
   private continueIfDue(): void {
     const at = Number(this.parts.storage.getItem(CONTINUE_KEY));
     if (at === 0) return;
-    if (Date.now() >= at) void this.scan();
+    if (Date.now() >= at || (this.yields && this.writesLeft() >= WORTH_CONTINUING))
+      void this.scan();
     else if (!this.busy && this.status.state === "idle")
-      this.show({ state: "paused", until: at, left: null });
+      this.show({ state: "paused", until: at, left: null, yields: false });
   }
 
   get = (): ScanStatus => this.status;
@@ -186,10 +214,25 @@ export class Scanner {
     if (this.stopping) throw new Stopped();
   }
 
-  private pause(left: number | null): void {
+  /** While videos wait to be identified, the scan uses only a part of the day. */
+  private writesLeft(): number {
+    const { writes } = this.parts.room();
+    if (!this.parts.othersWait()) return writes;
+    const kept = DAILY_LIMITS.writes * (BACKGROUND_SHARE - SCAN_SHARE_WHILE_IDENTIFYING);
+    return Math.max(0, Math.floor(writes - kept));
+  }
+
+  /** Whether the only reason to stop is that identification goes first. */
+  private givesWay(): boolean {
+    const { writes, reads } = this.parts.room();
+    return this.parts.othersWait() && Math.min(writes, reads) >= WORTH_CONTINUING;
+  }
+
+  private pause(left: number | null, yields = false): void {
+    this.yields = yields;
     const until = this.parts.room().resetsAt.getTime() + AFTER_RESET;
     this.parts.storage.setItem(CONTINUE_KEY, String(until));
-    this.show({ state: "paused", until, left });
+    this.show({ state: "paused", until, left, yields });
   }
 
   /** Runs one job at a time. False when it could not start. */
@@ -197,6 +240,7 @@ export class Scanner {
     if (this.busy || !this.connection || !this.library) return false;
     this.busy = true;
     this.stopping = false;
+    this.yields = false;
     this.parts.storage.removeItem(CONTINUE_KEY);
     try {
       await work(this.connection);
@@ -244,6 +288,17 @@ export class Scanner {
       return;
     }
     const plan = await planScan({ roots, known, ...memory });
+    const beside = subtitleFiles(roots);
+    for (const change of plan) {
+      if (change.kind === "missing" || (change.kind === "updated" && !change.replaced)) continue;
+      const { tracks } = change.facts;
+      // Undefined was not read, so identification or a later scan does it.
+      if (tracks !== undefined)
+        change.tracks = describeTracks(
+          tracks,
+          beside.get(placeKey(change.rootId, change.path)) ?? [],
+        );
+    }
     // Files that share an index record are saved together, which saves writes.
     const changes = plan
       .map((change) => ({ change, shard: shardOf(change.id) }))
@@ -253,9 +308,9 @@ export class Scanner {
     const counts = { ...NOTHING };
     for (let done = 0; done < changes.length;) {
       this.checkStopped();
-      const room = Math.min(this.parts.room().writes, this.parts.room().reads);
+      const room = Math.min(this.writesLeft(), this.parts.room().reads);
       if (room < SMALLEST_ROOM) {
-        this.pause(changes.length - done);
+        this.pause(changes.length - done, this.givesWay());
         return;
       }
       const batch = changes.slice(done, done + Math.min(FILES_PER_BATCH, room - 40));
@@ -277,6 +332,11 @@ export class Scanner {
       const last = { state: "saving", done: changes.length, total: changes.length } as const;
       await this.confirmed(last, writer.markScanned(roots.map(({ rootId }) => rootId)));
     }
+    const left = await this.followTracks(writer, roots, beside, memory, counts);
+    if (left > 0) {
+      this.pause(left, this.givesWay());
+      return;
+    }
     const result = { finishedAt: Date.now(), ...counts, problems };
     this.show({ state: "idle", result });
     for (const listener of this.finished) listener(result);
@@ -293,7 +353,7 @@ export class Scanner {
     const found = rootInMarker(marker);
     if (found !== null && found !== rootId)
       throw new Error("This is now a different library folder. Nothing in it was changed.");
-    const { files, unreadable, unusableNames } = await folders.listVideos(location);
+    const { files, subtitles, unreadable, unusableNames } = await folders.listVideos(location);
 
     if (found === null) {
       // Without a marker, another disk may have taken this drive letter.
@@ -316,7 +376,66 @@ export class Scanner {
       problems.push({ rootId, path, reason: "This folder could not be opened." });
     for (const path of unusableNames)
       problems.push({ rootId, path, reason: "This name contains characters that are not text." });
-    return { rootId, files, unreadable };
+    return { rootId, files, subtitles, unreadable };
+  }
+
+  /**
+   * Reads the audio tracks and subtitles of known videos where they are not
+   * saved yet, or where a subtitle file came or went. Returns how many videos
+   * have to wait for tomorrow.
+   */
+  private async followTracks(
+    writer: FileWriter,
+    roots: ListedRoot[],
+    beside: ReadonlyMap<string, SubtitleTrack[]>,
+    { facts }: ScanMemory,
+    counts: { tracks: number },
+  ): Promise<number> {
+    const library = this.library!;
+    const places = filesByPlace(library);
+    const wanted: (readonly [string, FileEntry])[] = [];
+    for (const { rootId, files } of roots)
+      for (const { path } of files) {
+        const place = placeKey(rootId, path);
+        const id = places.get(place);
+        if (id === undefined) continue;
+        const entry = library.get(id)!;
+        if (needsTracks(entry, facts.get(place), shortSubtitles(beside.get(place) ?? [])))
+          wanted.push([id, entry]);
+      }
+    wanted.sort(([a], [b]) => shardOf(a).localeCompare(shardOf(b)));
+
+    const { folders, locations } = this.parts;
+    for (let done = 0; done < wanted.length; done += TRACKS_PER_BATCH) {
+      this.checkStopped();
+      if (Math.min(this.writesLeft(), this.parts.room().reads) < TRACKS_PER_BATCH + SMALLEST_ROOM)
+        return wanted.length - done;
+      const batch = wanted.slice(done, done + TRACKS_PER_BATCH);
+      const progress = { state: "tracks", done, total: wanted.length } as const;
+      this.show({ ...progress, stalled: false });
+      const found = await readTracks(batch, folders.readTracks, locations());
+      for (const [id, { rootId, path, audio, subtitles }] of batch) {
+        const tracks = found.get(id);
+        if (!tracks) continue;
+        const known = facts.get(placeKey(rootId, path));
+        // Remembered, so that a format that cannot be read is not opened in each scan.
+        if (known && tracks.audio === null) known.tracks = null;
+        const now = shortTracks(tracks);
+        if (String(now.audio) === String(audio) && String(now.subtitles) === String(subtitles))
+          found.delete(id);
+      }
+      if (found.size === 0) continue;
+      try {
+        await this.confirmed(progress, writer.saveTracks(found));
+        counts.tracks += found.size;
+      } catch (error) {
+        if (error instanceof Stopped) throw error;
+        // The rest of the scan is saved. The next one tries this again.
+        console.warn("Audio tracks and subtitles were not saved", error);
+        return 0;
+      }
+    }
+    return 0;
   }
 
   /** Opens the files that are new or changed, and forgets those that are gone. */
@@ -413,7 +532,7 @@ export class Scanner {
 
   /** Waits for the server, and says so when that takes long. */
   private async confirmed(
-    progress: { state: "saving" | "removing"; done: number; total: number },
+    progress: { state: "saving" | "tracks" | "removing"; done: number; total: number },
     saving: Promise<void>,
   ): Promise<void> {
     this.show({ ...progress, stalled: false });
@@ -472,6 +591,20 @@ export class Scanner {
   }
 }
 
+/** The subtitle files of each video, by placeKey. */
+function subtitleFiles(roots: ListedRoot[]): Map<string, SubtitleTrack[]> {
+  return new Map(
+    roots.flatMap(({ rootId, files, subtitles }) =>
+      [
+        ...matchSubtitles(
+          files.map(({ path }) => path),
+          subtitles,
+        ),
+      ].map(([path, tracks]): [string, SubtitleTrack[]] => [placeKey(rootId, path), tracks]),
+    ),
+  );
+}
+
 function count(counts: Omit<ScanResult, "finishedAt" | "problems">, change: Change): void {
   if (change.kind !== "updated") counts[change.kind]++;
   else if (change.returned) counts.returned++;
@@ -484,6 +617,7 @@ export const scanner = new Scanner({
   store: scanStore,
   locations: () => getLocalSettings().rootLocations,
   room: () => usageMeter.room(),
+  othersWait: () => identificationWaits(),
   storage: localStorage,
 });
 
@@ -492,6 +626,12 @@ export const useScanStatus = (): ScanStatus => useSyncExternalStore(scanner.subs
 /** Calls the listener after every scan that ran to its end. Returns how to stop that. */
 export const onScanFinished = (listener: (result: ScanResult) => void): (() => void) =>
   scanner.onFinished(listener);
+
+let identificationWaits = () => false;
+/** Called by identification, which this file must not depend on. */
+export const setIdentificationWaits = (waits: () => boolean): void => {
+  identificationWaits = waits;
+};
 
 /** Lets the scanner work on the open library. Used once, by App. */
 export function useScanner(

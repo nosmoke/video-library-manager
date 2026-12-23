@@ -1,4 +1,4 @@
-import type { FileEntry } from "@vlm/core";
+import { languageName, type FileEntry } from "@vlm/core";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
@@ -114,6 +114,19 @@ export function FilesPage({ route }: { route: Route }) {
   );
 }
 
+function TrackList({ file: { audio, subtitles } }: { file: FileEntry }) {
+  const spoken = audio?.map((track) => {
+    const [language = "", channels] = track.split(" ");
+    return [languageName(language), channels].filter(Boolean).join(" ");
+  });
+  const written = subtitles?.map((language) => languageName(language.replace("+", "")));
+  const parts = [
+    spoken && (spoken.length > 0 ? `Audio: ${spoken.join(", ")}` : "No audio"),
+    written && (written.length > 0 ? `Subtitles: ${written.join(", ")}` : "No subtitles"),
+  ].filter(Boolean);
+  return parts.length > 0 && <span className="folder">{parts.join(" · ")}</span>;
+}
+
 function FileRow({ file, root }: { file: FileEntry; root: string | undefined }) {
   const at = file.path.lastIndexOf("/");
   const folder = [root, ...file.path.slice(0, Math.max(0, at)).split("/")].filter(Boolean);
@@ -131,6 +144,7 @@ function FileRow({ file, root }: { file: FileEntry; root: string | undefined }) 
             </span>
           ))}
         </span>
+        <TrackList file={file} />
       </td>
       <td>{file.durationSeconds === null ? "" : formatDuration(file.durationSeconds)}</td>
       <td>{file.height === null ? "" : `${file.height}p`}</td>
