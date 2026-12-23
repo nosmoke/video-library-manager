@@ -3,11 +3,8 @@
  * say about it, and one for every file that has not been identified yet.
  */
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
-<<<<<<< HEAD
 import { namedPath } from "./discs.ts";
-=======
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
->>>>>>> origin/main
 import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
