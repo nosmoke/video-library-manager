@@ -1,11 +1,23 @@
 :root {
-  color-scheme: dark;
-  --ground: #11141b;
-  --panel: #1b2130;
-  --line: #2c3447;
-  --text: #f4f6fb;
-  --quiet: #a3aec6;
+  color-scheme: light dark;
+  /* Every color of the interface is here, once for light and once for dark. */
+  --ground: light-dark(#f3f5f9, #11141b);
+  --panel: light-dark(#ffffff, #1b2130);
+  --line: light-dark(#d6dbe6, #2c3447);
+  --text: light-dark(#171c28, #f4f6fb);
+  --quiet: light-dark(#566079, #a3aec6);
+  /* A filled button, always with --on-accent on it. For text and outlines, --link. */
   --accent: #f2b84b;
+  --on-accent: #1b1404;
+  --link: light-dark(#865600, #f2b84b);
+  --danger: light-dark(#cf4038, #ef6a61);
+  --danger-text: light-dark(#ad2820, #ffb4a8);
+  --high: light-dark(#c98500, #f2b84b);
+  --meter: light-dark(#3f6fd1, #6f9bf3);
+  /* A part of a panel that lies deeper, and what covers the page under a dialog. */
+  --well: light-dark(rgb(23 40 80 / 0.045), rgb(10 12 18 / 0.35));
+  --veil: light-dark(rgb(20 26 40 / 0.4), rgb(0 0 0 / 0.55));
+  --thin-veil: light-dark(rgb(20 26 40 / 0.15), rgb(0 0 0 / 0.25));
   font:
     16px/1.55 "Segoe UI Variable Text",
     "Segoe UI",
@@ -13,6 +25,12 @@
     sans-serif;
   color: var(--text);
   background: var(--ground);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -45,7 +63,7 @@ p {
   max-width: 65ch;
 }
 a {
-  color: var(--accent);
+  color: var(--link);
 }
 button {
   min-height: 44px;
@@ -61,7 +79,7 @@ button:hover {
   border-color: var(--quiet);
 }
 button.primary {
-  color: #1b1404;
+  color: var(--on-accent);
   background: var(--accent);
   border-color: transparent;
   font-weight: 600;
@@ -70,7 +88,7 @@ button.primary:hover {
   filter: brightness(1.08);
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .selectable {
@@ -295,12 +313,12 @@ select {
   height: 16px;
 }
 .chips .plain {
-  color: var(--accent);
+  color: var(--link);
   background: none;
   border-color: transparent;
 }
 .chips [aria-pressed="true"] {
-  color: #1b1404;
+  color: var(--on-accent);
   background: var(--accent);
   border-color: transparent;
 }
@@ -364,7 +382,7 @@ select {
   filter: brightness(1.12);
 }
 .card:focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--link);
   outline-offset: 3px;
 }
 .badge {
@@ -373,7 +391,7 @@ select {
   left: 8px;
   padding: 0.1rem 0.5rem;
   font-size: 0.75rem;
-  color: var(--text);
+  color: #f4f6fb;
   background: rgb(10 12 18 / 0.85);
   border-radius: 4px;
 }
@@ -650,7 +668,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 [role="alert"] {
-  color: #ffb4a8;
+  color: var(--danger-text);
 }
 .buttons {
   display: flex;
@@ -740,7 +758,7 @@ dialog {
   border: 1px solid var(--line);
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.55);
+  background: var(--veil);
 }
 .sheet {
   width: 100%;
@@ -762,7 +780,7 @@ dialog::backdrop {
   }
   /* The results stay visible while choosing. */
   .drawer::backdrop {
-    background: rgb(0 0 0 / 0.25);
+    background: var(--thin-veil);
   }
 }
 .drawer {
@@ -799,17 +817,17 @@ dialog::backdrop {
   color: var(--quiet);
 }
 .option:has(:checked) {
-  border-color: var(--accent);
+  border-color: var(--link);
 }
 .option:has(:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .option input {
   width: 1.1rem;
   height: 1.1rem;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--link);
   outline: none;
 }
 .dialog-buttons {
@@ -874,14 +892,14 @@ dialog::backdrop {
 }
 progress {
   width: 100%;
-  accent-color: var(--accent);
+  accent-color: var(--link);
 }
 button:disabled {
   cursor: default;
   opacity: 0.5;
 }
 .danger {
-  border-color: #e5645c;
+  border-color: var(--danger);
 }
 .question {
   width: min(30rem, calc(100% - 2rem));
@@ -917,7 +935,7 @@ details {
 .filters input[type="checkbox"] {
   width: 1.2rem;
   height: 1.2rem;
-  accent-color: var(--accent);
+  accent-color: var(--link);
 }
 .filters input[type="search"] {
   flex: 1 1 14rem;
@@ -1001,30 +1019,30 @@ details {
 }
 .bar > div {
   height: 100%;
-  background: #6f9bf3;
+  background: var(--meter);
   border-radius: 0 4px 4px 0;
 }
 .bar.high > div {
-  background: #f2b84b;
+  background: var(--high);
 }
 .bar.critical > div {
-  background: #ef6a61;
+  background: var(--danger);
 }
 .warning {
   font-weight: 600;
 }
 .warning.high {
-  color: #f2b84b;
+  color: var(--link);
 }
 .warning.critical {
-  color: #ff8a82;
+  color: var(--danger-text);
 }
 .notice {
   max-width: none;
   margin: 0 0 1.5rem;
   padding: 0.75rem 1rem;
   background: var(--panel);
-  border: 1px solid #ef6a61;
+  border: 1px solid var(--danger);
   border-radius: 8px;
 }
 

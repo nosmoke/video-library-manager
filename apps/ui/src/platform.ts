@@ -7,6 +7,7 @@ import {
   type PlaybackReport,
 } from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { TrackReport } from "./tracks.ts";
 
 export const platform = __PLATFORM__;
@@ -50,6 +51,9 @@ export const native = {
     invoke<{ width: number; height: number; image: string } | null>("still_image", { path }),
   /** Opens a web page in the person's own browser. */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** Colors the title bar. */
+  setTheme: async (theme: "system" | "light" | "dark") =>
+    getCurrentWindow().setTheme(theme === "system" ? null : theme),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
     invoke<{
