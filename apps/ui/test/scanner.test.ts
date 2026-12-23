@@ -34,6 +34,7 @@ class World {
   used = { ...NO_COUNTS };
   resetsAt = new Date("2026-12-24T08:00:00Z");
   hold: Promise<void> | null = null;
+  identifying = false;
 
   locations: Record<string, string> = { r: "D:\\V" };
   memory = new Map<string, { facts: Map<string, FileFacts>; saved: Map<string, Content> }>();
@@ -83,6 +84,7 @@ class World {
       },
       locations: () => this.locations,
       room: () => ({ ...backgroundRoom(this.used), resetsAt: this.resetsAt }),
+      othersWait: () => this.identifying,
       storage: {
         getItem: (key) => this.storage.get(key) ?? null,
         setItem: (key, value) => void this.storage.set(key, value),
@@ -267,6 +269,22 @@ test("a scan pauses at 80% of the daily writes and continues after the reset", a
   await vi.waitFor(() => expect(world.scanner.get().state).toBe("idle"));
   expect(world.database.size).toBe(1000);
   expect(world.opened).toEqual([]);
+});
+
+test("a scan leaves half of the day to identification, and goes on once that has finished", async () => {
+  for (let i = 0; i < 900; i++) world.disks["D:\\V"]![`${i}.mkv`] = `content ${i}`;
+  world.used.writes = 7_500;
+  world.identifying = true;
+  await world.scanner.scan();
+  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
+  expect(world.used.writes).toBeLessThanOrEqual(8_000);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
+
+  world.identifying = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("idle"));
+  expect(world.database.size).toBe(900);
 });
 
 test("a scan says when the server does not answer, and can be stopped", async () => {

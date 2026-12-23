@@ -32,6 +32,8 @@ position, and streaming to the website.
 - The app itself checks what TMDB finds: other titles, the year, the running time, and the seasons and
   episodes. If nothing fits, Claude reads the file name once more, told only that its first answer
   was not confirmed. That second answer needs a fitting length or episodes, or else a review.
+- Scanning and identification share the free daily limit: while videos wait to be identified, a scan
+  uses at most 40% of the day's writes, and both stop at 80%.
 - TMDB content is never sent to Claude, and is refreshed well within six months. Its notice is on the
   About page. Each account uses its own TMDB key.
 - Clearly numbered episodes are asked about once per series, and new episodes of a known series are

@@ -60,7 +60,8 @@ export interface RunnerState {
 
 /** Questions that wait for Claude at the same time. */
 const PARALLEL = 3;
-const STILLS_AT_ONCE = 20;
+/** Together, because each save also writes up to 32 index records. */
+const STILLS_AT_ONCE = 60;
 const MINUTE = 60_000;
 /** A scan saves in many steps, so give it a moment. */
 const START_AFTER = 20_000;
@@ -127,6 +128,14 @@ export class Runner {
       if (!on) this.stop();
     }
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
+  }
+
+  /** Whether videos wait for it, and nothing but the daily limit keeps it from going on. */
+  waits(): boolean {
+    const { problem } = this.#state;
+    if (!this.#on || !this.#library?.ready || !this.#backend) return false;
+    if (problem && problem.reason !== "daily-limit") return false;
+    return unidentified(this.#library).some(([id]) => !this.#handled.has(id));
   }
 
   #hasWork(): boolean {

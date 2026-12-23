@@ -6,6 +6,7 @@ import type { LibraryIndex } from "../library-index.ts";
 import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { collection, getDocs } from "../metered.ts";
 import { can, native } from "../platform.ts";
+import { setIdentificationWaits } from "../scanner.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
@@ -14,6 +15,7 @@ import { saveIdentified, saveRefreshed, saveStills, titlesToRefresh, type Store 
 import { readSharedSettings } from "./shared-settings.ts";
 
 export const identifier = new Runner();
+setIdentificationWaits(() => identifier.waits());
 
 const NO_STILL_KEY = "vlm.noStill";
 

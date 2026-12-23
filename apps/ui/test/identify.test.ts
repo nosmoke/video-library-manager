@@ -190,8 +190,10 @@ test("it stops before the daily limit without asking Claude, and goes on after t
   const runner = new Runner();
   runner.connect(backend);
   runner.update(library({ a: file("A.mkv") }), true);
+  expect(runner.waits()).toBe(true);
   await runner.start();
   expect(asked).toEqual([]);
+  expect(runner.waits()).toBe(true);
   expect(runner.getState().problem?.reason).toBe("daily-limit");
   writes = 10_000;
   await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
@@ -209,6 +211,7 @@ test("a limit of the Claude plan is retried, and a missing sign-in waits for the
     runner.update(library({ a: file("A.mkv") }), true);
     await runner.start();
     expect(runner.getState().retryAt !== null).toBe(retries);
+    expect(runner.waits()).toBe(false); // so that a scan may use the whole day
     await vi.advanceTimersByTimeAsync(31 * 60_000);
     expect(ask).toHaveBeenCalledTimes(retries ? 2 : 1);
     runner.stop();
