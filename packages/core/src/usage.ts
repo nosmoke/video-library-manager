@@ -146,10 +146,14 @@ export const FILE_FIELDS_NOT_INDEXED = [
   "durationSeconds",
   "width",
   "height",
+  "audio",
+  "subtitles",
 ];
 export const TITLE_FIELDS_NOT_INDEXED = ["overview"];
 
 const THUMBNAIL_SIZE = 15_000;
+/** The field names and values of one audio track or subtitle. */
+const TRACK_SIZE = 90;
 const ACCOUNT_ID = "x".repeat(28);
 
 /**
@@ -160,7 +164,8 @@ const ACCOUNT_ID = "x".repeat(28);
 export function estimateStorage(titles: Iterable<TitleEntry>, files: Iterable<FileEntry>): number {
   let size = 0;
   for (const file of files) {
-    const { path, durationSeconds, height, missing, hasThumbnail, ...shared } = file;
+    const { path, durationSeconds, height, missing, hasThumbnail, audio, subtitles, ...shared } =
+      file;
     const record = {
       ...shared,
       path,
@@ -180,6 +185,7 @@ export function estimateStorage(titles: Iterable<TitleEntry>, files: Iterable<Fi
       FILE_FIELDS_NOT_INDEXED,
     );
     size += packFileEntry(file).length + 22;
+    size += ((audio?.length ?? 0) + (subtitles?.length ?? 0)) * TRACK_SIZE;
     if (hasThumbnail) size += THUMBNAIL_SIZE;
   }
   for (const title of titles) {

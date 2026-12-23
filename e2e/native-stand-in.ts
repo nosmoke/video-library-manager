@@ -10,6 +10,11 @@ interface Arguments {
   contents: string;
 }
 
+const TRACKS = {
+  audio: [{ language: "eng", codec: "AC-3", channels: 6, title: null }],
+  subtitles: [],
+};
+
 /**
  * Answers the interface's native commands from real folders of this computer,
  * so that scanning can be tested against the emulators without Windows. The
@@ -35,7 +40,10 @@ export async function standInForNative(
         const path = join(entry.parentPath, entry.name);
         return { path: path.slice(folder.length + 1), ...(await facts(path)) };
       });
-      return { files: await Promise.all(files), unreadable: [], unusableNames: [] };
+      const subtitles = entries
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".srt"))
+        .map((entry) => join(entry.parentPath, entry.name).slice(folder.length + 1));
+      return { files: await Promise.all(files), subtitles, unreadable: [], unusableNames: [] };
     },
     inspect_videos: ({ folder, paths }) =>
       Promise.all(
@@ -47,8 +55,22 @@ export async function standInForNative(
           durationSeconds: 3725,
           width: 1920,
           height: 1080,
+          tracks: TRACKS,
         })),
       ),
+    async read_tracks({ folder, paths }) {
+      const { files, subtitles } = (await commands.list_videos!({ folder } as Arguments)) as {
+        files: { path: string }[];
+        subtitles: string[];
+      };
+      const videos = files.map(({ path }) => path);
+      return {
+        tracks: paths.map(() => TRACKS),
+        reached: paths.map((path) => videos.includes(path)),
+        videos,
+        subtitles,
+      };
+    },
     async read_marker({ folder }) {
       await readdir(folder);
       return existsSync(marker(folder)) ? readFile(marker(folder), "utf8") : null;

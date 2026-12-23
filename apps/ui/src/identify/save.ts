@@ -14,6 +14,7 @@ import {
   type Resolution,
   type Title,
   type TmdbDetails,
+  type Tracks,
   type VideoFile,
 } from "@vlm/core";
 import {
@@ -102,7 +103,10 @@ function writeEpisodes(
   transaction.set(at(store, "episodes", titleId), record);
 }
 
-export type Identified = Omit<Resolution, "seasons"> & { episodes: EpisodeInfo[] | null };
+export type Identified = Omit<Resolution, "seasons" | "links"> & {
+  episodes: EpisodeInfo[] | null;
+  links: { fileId: string; link: FileLink; tracks?: Tracks | undefined }[];
+};
 
 const FILES_AT_ONCE = 200;
 
@@ -137,10 +141,10 @@ export async function saveIdentified(
       ]);
       const index = new IndexChanges();
       const used = new Set<string>();
-      for (const { fileId, link } of part) {
+      for (const { fileId, link, tracks } of part) {
         const file = files.get(fileId);
         if (!file || file.titleId !== null || file.identifiedBy === "user") continue;
-        const change = { ...link, updatedAt: now };
+        const change = { ...link, ...tracks, updatedAt: now };
         transaction.set(at(store, "files", fileId), change, { merge: true });
         index.file(fileId, { ...file, ...change });
         used.add(link.titleId!);

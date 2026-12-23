@@ -69,6 +69,11 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A scan opens only files whose size or time changed since this PC last saw them, which it remembers
   itself. Losing that memory costs time but almost no reads: an ID proves the content it was made from.
 - A scan never writes the identification fields, not even empty ones.
+- `audio` and `subtitles` are null when nothing is known, and an empty list when there are none. New
+  videos get them from the scan. Identification reads them for older ones and saves them in the write
+  it makes anyway. The scan does the rest, and follows subtitle files that come and go.
+- The index holds them in short: `"en 5.1"` for each audio track, and the subtitle languages, with
+  `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
 - A file that a scan does not find becomes `missing`. If the whole folder is unreachable, nothing
   changes.
 

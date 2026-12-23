@@ -23,6 +23,7 @@ import {
   type VideoType,
 } from "./format.ts";
 import { tmdbKeyOf } from "./identify/tmdb.ts";
+import { shortAudio, shortSubtitles } from "./tracks.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
 export const INDEX_SHARDS = 32;
@@ -78,6 +79,10 @@ export interface FileEntry {
   label: string | null;
   edition: string | null;
   reviewReason: ReviewReason | null;
+  /** One text for each track, such as "en 5.1" or "und". Null when not known. */
+  audio: string[] | null;
+  /** The languages, with "+" for one that is only in a separate file: "he", "en+". */
+  subtitles: string[] | null;
 }
 
 type Value = string | number | null | string[];
@@ -97,7 +102,8 @@ function unpack(packed: string): (index: number) => Value {
 
 const text = (value: Value) => (typeof value === "string" ? value : null);
 const number = (value: Value) => (typeof value === "number" ? value : null);
-const names = (value: Value) => (Array.isArray(value) ? value : []);
+const list = (value: Value) => (Array.isArray(value) ? value : null);
+const names = (value: Value) => list(value) ?? [];
 
 /** Names that repeat the shown one are dropped to save space. */
 const unlessSame = (value: string | null, name: string) => (value === name ? null : value);
@@ -163,11 +169,31 @@ export function packFileEntry(entry: FileEntry): string {
     entry.label,
     entry.edition,
     entry.reviewReason && REVIEW_REASONS.indexOf(entry.reviewReason),
+    entry.audio,
+    entry.subtitles,
   ]);
 }
 
+/** The short form of the tracks, as the index holds it. */
+export const shortTracks = ({
+  audio,
+  subtitles,
+}: Pick<VideoFile, "audio" | "subtitles">): Pick<FileEntry, "audio" | "subtitles"> => ({
+  audio: audio && shortAudio(audio),
+  subtitles: subtitles && shortSubtitles(subtitles),
+});
+
+/** What the index holds about a file. */
+export function fileEntry(file: VideoFile): FileEntry {
+  return {
+    ...file,
+    ...shortTracks(file),
+    missing: file.status === "missing",
+  };
+}
+
 export function packFile(file: VideoFile): string {
-  return packFileEntry({ ...file, missing: file.status === "missing" });
+  return packFileEntry(fileEntry(file));
 }
 
 export function unpackFile(packed: string): FileEntry {
@@ -191,5 +217,7 @@ export function unpackFile(packed: string): FileEntry {
     label: text(at(12)),
     edition: text(at(13)),
     reviewReason: REVIEW_REASONS[number(at(14)) ?? -1] ?? null,
+    audio: list(at(15)),
+    subtitles: list(at(16)),
   };
 }

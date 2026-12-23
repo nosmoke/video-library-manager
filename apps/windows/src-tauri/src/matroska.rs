@@ -1,7 +1,10 @@
-//! Reads running time and picture size from the start of an MKV or WebM file.
+//! Reads running time, picture size and tracks from the start of an MKV or WebM file.
 //! Not every Windows can do this itself. The format is described in RFC 9559.
 
-use crate::media::MediaInfo;
+use crate::{
+    media::MediaInfo,
+    tracks::{text, Audio, Subtitles, Tracks},
+};
 use std::io::{self, Read, Seek, SeekFrom};
 
 const EBML: u32 = 0x1A45_DFA3;
@@ -15,6 +18,15 @@ const TRACK: u32 = 0xAE;
 const VIDEO: u32 = 0xE0;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
+const KIND: u32 = 0x83;
+const CODEC: u32 = 0x86;
+const NAME: u32 = 0x536E;
+const LANGUAGE: u32 = 0x22_B59C;
+const LANGUAGE_TAG: u32 = 0x22_B59D;
+const FORCED: u32 = 0x55AA;
+const HEARING_IMPAIRED: u32 = 0x55AB;
+const AUDIO: u32 = 0xE1;
+const CHANNELS: u32 = 0x9F;
 
 /// Real ones are a few KB. The limit keeps a damaged file from using up memory.
 const LARGEST_PART: u64 = 16 << 20;
@@ -94,15 +106,106 @@ fn picture_size(tracks: &[u8]) -> Option<(u32, u32)> {
     Some((find(WIDTH)?, find(HEIGHT)?))
 }
 
+fn list_tracks(data: &[u8]) -> Tracks {
+    let mut tracks = Tracks::default();
+    for (_, track) in children(data).filter(|(id, _)| *id == TRACK) {
+        let find = |wanted| {
+            children(track)
+                .find(|(id, _)| *id == wanted)
+                .map(|(_, d)| d)
+        };
+        let is_set = |wanted| find(wanted).is_some_and(|data| unsigned(data) == 1);
+        // The format says that a missing language means English.
+        let language = find(LANGUAGE_TAG)
+            .or(find(LANGUAGE))
+            .map_or(Some("eng".into()), text);
+        let title = find(NAME).and_then(text);
+        let codec = find(CODEC).and_then(text).unwrap_or_default();
+        match find(KIND).map(unsigned) {
+            Some(2) => tracks.audio.push(Audio {
+                language,
+                codec: audio_codec(&codec).map(Into::into),
+                channels: find(AUDIO).and_then(|audio| {
+                    let (_, data) = children(audio).find(|(id, _)| *id == CHANNELS)?;
+                    u32::try_from(unsigned(data))
+                        .ok()
+                        .filter(|count| (1..=64).contains(count))
+                }),
+                title,
+            }),
+            Some(17) => tracks.subtitles.push(Subtitles {
+                language,
+                format: subtitle_format(&codec).map(Into::into),
+                title,
+                forced: is_set(FORCED),
+                hearing_impaired: is_set(HEARING_IMPAIRED),
+            }),
+            _ => {}
+        }
+    }
+    tracks
+}
+
+fn audio_codec(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "A_AC3" | "A_AC3/BSID9" | "A_AC3/BSID10" => "AC-3",
+        "A_EAC3" => "E-AC-3",
+        "A_TRUEHD" | "A_MLP" => "TrueHD",
+        "A_DTS" | "A_DTS/EXPRESS" => "DTS",
+        "A_DTS/LOSSLESS" => "DTS-HD",
+        "A_MPEG/L3" => "MP3",
+        "A_MPEG/L2" | "A_MPEG/L1" => "MP2",
+        "A_FLAC" => "FLAC",
+        "A_OPUS" => "Opus",
+        "A_VORBIS" => "Vorbis",
+        "A_ALAC" => "ALAC",
+        _ if id.starts_with("A_AAC") => "AAC",
+        _ if id.starts_with("A_PCM") => "PCM",
+        _ => return None,
+    })
+}
+
+fn subtitle_format(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "S_TEXT/UTF8" | "S_TEXT/ASCII" => "SRT",
+        "S_TEXT/ASS" | "S_ASS" | "S_TEXT/SSA" | "S_SSA" => "ASS",
+        "S_TEXT/WEBVTT" => "WebVTT",
+        "S_HDMV/PGS" => "PGS",
+        "S_HDMV/TEXTST" => "Text",
+        "S_VOBSUB" => "VobSub",
+        "S_DVBSUB" => "DVB",
+        _ => return None,
+    })
+}
+
+/// `None` when this is another format, or its list of tracks cannot be reached.
+pub fn tracks(input: &mut (impl Read + Seek)) -> Option<Tracks> {
+    let mut tracks = None;
+    let _ = read_parts(input, |id, data| {
+        if id == TRACKS {
+            tracks = Some(list_tracks(data));
+        }
+    });
+    tracks
+}
+
 /// Empty when this is another format. A damaged file gives what can be read.
 pub fn read(input: &mut (impl Read + Seek)) -> MediaInfo {
     let mut info = MediaInfo::default();
     // An error only means that nothing more can be read.
-    let _ = read_into(input, &mut info);
+    let _ = read_parts(input, |id, data| {
+        if id == INFO {
+            info.duration_seconds = running_time(data);
+        } else if let Some((width, height)) = picture_size(data) {
+            info.width = Some(width);
+            info.height = Some(height);
+        }
+    });
     info
 }
 
-fn read_into(input: &mut (impl Read + Seek), info: &mut MediaInfo) -> io::Result<()> {
+/// Hands over the general information and the list of tracks.
+fn read_parts(input: &mut (impl Read + Seek), mut found: impl FnMut(u32, &[u8])) -> io::Result<()> {
     let (EBML, Some(size)) = header(input)? else {
         return Ok(());
     };
@@ -123,12 +226,7 @@ fn read_into(input: &mut (impl Read + Seek), info: &mut MediaInfo) -> io::Result
         }
         let mut data = Vec::new();
         input.by_ref().take(size).read_to_end(&mut data)?;
-        if id == INFO {
-            info.duration_seconds = running_time(&data);
-        } else if let Some((width, height)) = picture_size(&data) {
-            info.width = Some(width);
-            info.height = Some(height);
-        }
+        found(id, &data);
         parts_left -= 1;
     }
     Ok(())

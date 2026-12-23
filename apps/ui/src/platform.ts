@@ -1,6 +1,7 @@
 import type { FileFacts, ListedFile } from "@vlm/core";
 import { can as platformCan, type Capability } from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
+import type { TrackReport } from "./tracks.ts";
 
 export const platform = __PLATFORM__;
 export const appVersion = __APP_VERSION__;
@@ -41,12 +42,18 @@ export const native = {
   openLink: (url: string) => invoke<void>("open_link", { url }),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
-    invoke<{ files: ListedFile[]; unreadable: string[]; unusableNames: string[] }>("list_videos", {
-      folder,
-    }),
+    invoke<{
+      files: ListedFile[];
+      subtitles: string[];
+      unreadable: string[];
+      unusableNames: string[];
+    }>("list_videos", { folder }),
   /** Opens files; the answers are in the order of `paths`. */
   inspectVideos: (folder: string, paths: string[]) =>
     invoke<(FileFacts | { error: string })[]>("inspect_videos", { folder, paths }),
+  /** Audio tracks and subtitles; use readTracks in tracks.ts. */
+  readTracks: (folder: string, paths: string[]) =>
+    invoke<TrackReport>("read_tracks", { folder, paths }),
   /** The text of the marker file, or null when there is none. Fails like listVideos. */
   readMarker: (folder: string) => invoke<string | null>("read_marker", { folder }),
   /** Fails when there is a marker already, or when this PC may not write there. */
@@ -57,7 +64,7 @@ export const native = {
 /** The commands that library folders need, so that tests can replace them. */
 export type FolderAccess = Pick<
   typeof native,
-  "listVideos" | "inspectVideos" | "readMarker" | "writeMarker"
+  "listVideos" | "inspectVideos" | "readTracks" | "readMarker" | "writeMarker"
 >;
 
 /** Opens a web page outside the app. */

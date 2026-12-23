@@ -7,6 +7,7 @@ import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { collection, getDocs } from "../metered.ts";
 import { can, native } from "../platform.ts";
 import { setIdentificationWaits } from "../scanner.ts";
+import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
@@ -53,6 +54,7 @@ function backendFor(store: Store): Backend {
     },
     ask: askClaude,
     askAgain: askClaudeAgain,
+    tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     async still(file) {
       const location = getLocalSettings().rootLocations[file.rootId];

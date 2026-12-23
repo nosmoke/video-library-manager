@@ -66,6 +66,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
       asked.push(items.map((item) => item.files[0]!.path));
       return Promise.resolve(items.map((item) => movie(item.files[0]!.path)));
     },
+    tracks: () => Promise.resolve(new Map()),
     askAgain: (retries) => Promise.resolve(retries.map(() => null)),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
@@ -107,6 +108,28 @@ test("everything not identified is asked about once, and known series are not as
   expect(runner.getState()).toMatchObject({ working: null, problem: null });
   await runner.start();
   expect(asked).toHaveLength(1);
+});
+
+test("tracks that are not known yet are saved together with the identification", async () => {
+  const tracks = { audio: [], subtitles: [] };
+  const read = vi.fn<Backend["tracks"]>(() => Promise.resolve(new Map([["a", tracks]])));
+  const saved: Record<string, unknown> = {};
+  const { backend } = fakeBackend({
+    tracks: read,
+    save: (found) => {
+      for (const one of found.flatMap(({ links }) => links)) saved[one.fileId] = one.tracks;
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library({ a: file("A.mkv"), b: file("B.mkv"), known: file("C.mkv", tracks) }),
+    false,
+  );
+  await runner.start();
+  expect(read.mock.calls.map(([files]) => files.map(([id]) => id))).toEqual([["a", "b"]]);
+  expect(saved).toEqual({ a: tracks, b: undefined, known: undefined });
 });
 
 test("a missing answer is asked for once more, and then the file name is used", async () => {

@@ -22,6 +22,7 @@ import {
   type Tmdb,
   type TmdbDetails,
   type TmdbRef,
+  type Tracks,
   type UnidentifiedFile,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
@@ -36,6 +37,8 @@ export interface Backend {
   ask(items: Item[]): Promise<(Answer | null)[]>;
   /** For answers that TMDB did not confirm. */
   askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
+  /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
+  tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
   still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
@@ -239,7 +242,20 @@ export class Runner {
     const save = async (found: Identified[]) => {
       const count = found.reduce((sum, item) => sum + item.links.length, 0);
       if (count === 0) return;
-      await backend.save(found);
+      // Saved in the same write, because each file that needs another one costs a part of the day.
+      const unread = found.flatMap(({ links }) =>
+        links.flatMap(({ fileId }): [string, FileEntry][] => {
+          const file = library.files.get(fileId);
+          return file && file.audio === null && file.subtitles === null ? [[fileId, file]] : [];
+        }),
+      );
+      const tracks = await backend.tracks(unread);
+      await backend.save(
+        found.map((item) => ({
+          ...item,
+          links: item.links.map((one) => ({ ...one, tracks: tracks.get(one.fileId) })),
+        })),
+      );
       for (const { links } of found) for (const { fileId } of links) this.#handled.add(fileId);
       this.#set({ done: this.#state.done + count });
     };
