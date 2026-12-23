@@ -314,7 +314,10 @@ export const usageSchema = z.object({
   reads: count,
   writes: count,
   deletes: count,
+  /** Database records received. */
   downloadedBytes: count,
+  /** Files of the website itself that were received. */
+  siteBytes: count.default(0),
   updatedAt: timestamp,
 });
 export type Usage = z.infer<typeof usageSchema>;

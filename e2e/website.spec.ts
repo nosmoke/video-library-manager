@@ -101,6 +101,29 @@ test("the library index is loaded and followed, also by keyboard", async ({ page
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
 });
 
+test("database use is counted", async ({ page }) => {
+  const used = () =>
+    page.evaluate(() => {
+      const { days } = JSON.parse(localStorage.getItem("vlm.usage") ?? '{"days":{}}') as {
+        days: Record<string, { reads: number; writes: number; downloadedBytes: number }>;
+      };
+      return Object.values(days)[0];
+    });
+  await signIn(page, OWNER);
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  // The new library and this browser.
+  await expect.poll(async () => (await used())?.writes).toBe(2);
+  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
+
+  const before = (await used())!;
+  await writeIndex(uid, "00", { a: JSON.stringify(["root", "a.mkv", 1]) });
+  await expect(page.getByText("1 videos")).toBeVisible();
+  const after = (await used())!;
+  expect(after.reads - before.reads).toBe(1);
+  expect(after.downloadedBytes - before.downloadedBytes).toBeGreaterThan(50);
+});
+
 test("another account is refused and can be changed", async ({ page }) => {
   await signIn(page, "other@example.com");
   await expect(page.getByText("other@example.com cannot open this library")).toBeVisible();

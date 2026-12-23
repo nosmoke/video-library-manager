@@ -12,4 +12,8 @@ export const native = {
   /** Signs in through the normal browser and returns a Google ID token. */
   googleSignIn: () => invoke<string>("google_sign_in"),
   computerName: () => invoke<string>("computer_name"),
+  /** Lets the person choose a folder. Null when they cancel. */
+  pickFolder: () => invoke<string | null>("pick_folder"),
+  /** Lets the person choose a program, such as a media player. Null when they cancel. */
+  pickProgram: () => invoke<string | null>("pick_program"),
 };

@@ -6,7 +6,7 @@ import {
   librarySchema,
   type Platform,
 } from "@vlm/core";
-import { doc, getDoc, runTransaction, setDoc, type Firestore } from "firebase/firestore";
+import { doc, getDoc, runTransaction, setDoc, type Firestore } from "./metered.ts";
 
 export type Connection =
   | { state: "ready"; databaseVersion: number }
@@ -81,15 +81,4 @@ export async function registerDevice(
     },
     { merge: true },
   );
-}
-
-/** A random ID that stays with this installation or browser. */
-export function deviceId(storage: Storage = localStorage): string {
-  const key = "vlm.deviceId";
-  let id = storage.getItem(key);
-  if (!id) {
-    id = crypto.randomUUID();
-    storage.setItem(key, id);
-  }
-  return id;
 }

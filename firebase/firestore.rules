@@ -30,7 +30,8 @@ service cloud.firestore {
     function isOwnUsage(usage) {
       return usage.uid == request.auth.uid
         && usage.keys().hasOnly(
-          ['day', 'uid', 'deviceId', 'reads', 'writes', 'deletes', 'downloadedBytes', 'updatedAt']);
+          ['day', 'uid', 'deviceId', 'reads', 'writes', 'deletes', 'downloadedBytes',
+           'siteBytes', 'updatedAt']);
     }
 
     match /libraries/{library} {
