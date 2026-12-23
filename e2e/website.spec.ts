@@ -121,6 +121,8 @@ test("the website shows no Windows-only features", async ({ page }) => {
 test("the layout fits the screen", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
   await page.goto("/#/about");
+  // The start page is drawn first, and its links must be gone before links are measured.
+  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
   const viewport = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 
