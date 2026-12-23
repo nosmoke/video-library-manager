@@ -23,3 +23,27 @@ test("About fits narrow screens", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
   expect(await page.evaluate(() => document.querySelector("main")!.scrollWidth)).toBe(320);
 });
+
+test("the website notices a newer version and reloads to get it", async ({ page }) => {
+  let published = versions.web;
+  await page.route("/version.json", (route) => route.fulfill({ json: { version: published } }));
+  await page.goto("/#/about");
+  const check = page.getByRole("button", { name: "Check for updates" });
+  await expect(page.getByText("You have the newest version.")).toBeVisible();
+
+  published = "999.0.0";
+  await check.click();
+  await expect(page.getByText("Version 999.0.0 is ready.")).toBeVisible();
+  const reload = page.getByRole("contentinfo").getByRole("button", { name: "Reload to get" });
+  const loaded = page.waitForEvent("load");
+  await reload.click();
+  await loaded;
+
+  // Found by itself, and offered outside About too.
+  await page.goto("/#/home");
+  await expect(reload).toBeVisible();
+});
+
+test("the build publishes its own version", async ({ request }) => {
+  expect(await (await request.get("/version.json")).json()).toEqual({ version: versions.web });
+});

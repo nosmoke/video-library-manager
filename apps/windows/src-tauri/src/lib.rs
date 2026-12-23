@@ -1,5 +1,6 @@
 mod google;
 mod picker;
+mod updates;
 
 use tauri_plugin_opener::OpenerExt;
 
@@ -34,7 +35,9 @@ pub fn run() {
             google_sign_in,
             computer_name,
             picker::pick_folder,
-            picker::pick_program
+            picker::pick_program,
+            updates::check_for_update,
+            updates::install_update
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");

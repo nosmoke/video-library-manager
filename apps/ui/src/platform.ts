@@ -12,6 +12,10 @@ export const native = {
   /** Signs in through the normal browser and returns a Google ID token. */
   googleSignIn: () => invoke<string>("google_sign_in"),
   computerName: () => invoke<string>("computer_name"),
+  /** The version of a newer release, or null if this is the newest. */
+  checkForUpdate: () => invoke<string | null>("check_for_update"),
+  /** Installs the newest release, which closes the app and opens it again. */
+  installUpdate: () => invoke<void>("install_update"),
   /** Lets the person choose a folder. Null when they cancel. */
   pickFolder: () => invoke<string | null>("pick_folder"),
   /** Lets the person choose a program, such as a media player. Null when they cancel. */

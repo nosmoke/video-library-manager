@@ -2,7 +2,13 @@
  * What the running app can do. The interface asks for a capability and never
  * for the platform, and leaves out anything that is missing.
  */
-export const CAPABILITIES = ["scan", "identify", "play", "local-settings"] as const;
+export const CAPABILITIES = [
+  "scan",
+  "identify",
+  "play",
+  "local-settings",
+  "install-updates",
+] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type Platform = "windows" | "web";
 

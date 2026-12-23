@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import "./about-page.css";
 import { appVersion, platform } from "./platform.ts";
+import { UpdateCheck } from "./update-button.tsx";
 import { releaseNotes, type Component } from "./release-notes.ts";
 
 const REPOSITORY = "https://github.com/nosmoke/video-library-manager";
@@ -56,6 +57,7 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
             <span data-testid="database-version">{databaseVersion ?? "–"}</span>
           </Version>
         </dl>
+        <UpdateCheck />
       </section>
 
       <section>
