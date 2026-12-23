@@ -58,7 +58,7 @@ const showSchema = z.object({
 type RawShow = z.infer<typeof showSchema>;
 const detailsSchema = showSchema.extend({
   _embedded: z.object({
-    akas: list(z.object({ name: maybeText, country: z.unknown() })),
+    akas: list(z.object({ name: z.string(), country: z.object({ name: z.string() }).nullish() })),
     episodes: list(
       z.object({
         season: z.number().int().nonnegative(),
@@ -139,6 +139,23 @@ export const showCandidate = (show: TvmazeShow): Candidate => ({
   posterPath: show.posterPath,
   overview: show.overview,
 });
+
+/**
+ * Shows are mostly listed under their original name in Latin letters. Names
+ * for no country in particular are English ones.
+ */
+function namesFrom(
+  { name, language, country }: TvmazeShow,
+  akas: z.infer<typeof detailsSchema>["_embedded"]["akas"],
+) {
+  if (language === "English") return { originalName: name, englishName: name };
+  const own = akas.filter((aka) => country && aka.country?.name === country);
+  const isOtherScript = (aka: { name: string }) => /[^\p{Script=Latin}\P{L}]/u.test(aka.name);
+  return {
+    originalName: (own.find(isOtherScript) ?? own[0])?.name ?? name,
+    englishName: akas.find((aka) => !aka.country)?.name ?? name,
+  };
+}
 
 /** TVmaze allows at least 20 requests in 10 seconds from one address. */
 const MOST = 18;
@@ -222,10 +239,7 @@ export function createTvmaze({
         ref: null,
         tvmaze: { id: show.id, posterPath: show.posterPath },
         name: show.name,
-        // Without a country, it is the name in the show's own country.
-        originalName:
-          (language !== "en" && akas.find((aka) => aka.country === null)?.name) || show.name,
-        englishName: show.name,
+        ...namesFrom(show, akas),
         language,
         year: show.year,
         genres: show.genres,
@@ -234,7 +248,7 @@ export function createTvmaze({
         ratingLabel: null,
         posterPath: null,
         seasons: [...counts.keys()],
-        names: [show.name, ...akas.flatMap((aka) => aka.name ?? [])],
+        names: [show.name, ...akas.map((aka) => aka.name)],
         runtimeMinutes: null,
         episodeCounts: counts,
         episodes,

@@ -224,7 +224,9 @@ export function createTmdb(
     });
   }
 
-  async function details(ref: TmdbRef, country: string): Promise<TmdbDetails | null> {
+  async function details({ type, id }: TmdbRef, country: string): Promise<TmdbDetails | null> {
+    // A search result has more than these, which must not end up in the library.
+    const ref = { type, id };
     const ratings = ref.type === "tv" ? "content_ratings,external_ids" : "release_dates";
     const raw = await request(`${ref.type}/${ref.id}`, {
       append_to_response: `${ratings},alternative_titles,translations`,

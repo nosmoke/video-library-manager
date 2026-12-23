@@ -684,7 +684,7 @@ describe("TVmaze", () => {
     const { tvmaze, asked } = answering(
       [200, [{ score: 1, show: raw }, { show: { id: "?" } }]],
       [200, { ...raw, _embedded: {
-        akas: [{ name: "שטיסל", country: null }],
+        akas: [{ name: "The Shtisels", country: null }, { name: "Shtisl", country: { name: "Israel" } }, { name: "שטיסל", country: { name: "Israel" } }],
         episodes: [episode, { ...episode, number: null }],
       } }],
     ); // prettier-ignore
@@ -696,7 +696,7 @@ describe("TVmaze", () => {
     ]); // prettier-ignore
     for (let i = 0; i < 2; i++)
       expect(await tvmaze.details(526)).toMatchObject({
-        name: "Shtisel", originalName: "שטיסל", language: "he", year: 2013, external: { tvdb: 271067 },
+        name: "Shtisel", originalName: "שטיסל", englishName: "The Shtisels", language: "he", year: 2013, external: { tvdb: 271067 },
         episodes: [{ season: 2, episode: 3, airDate: null, runtimeMinutes: 45 }],
         episodeCounts: new Map([[2, 3]]),
       }); // prettier-ignore

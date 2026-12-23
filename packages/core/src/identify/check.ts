@@ -172,6 +172,7 @@ const fillGaps = (show: TvmazeDetails, tmdb: TmdbDetails | null): TitleDetails =
     ref: tmdb.ref,
     posterPath: tmdb.posterPath,
     originalName: tmdb.originalName ?? show.originalName,
+    englishName: show.englishName === show.name ? tmdb.englishName : show.englishName,
     language: show.language ?? tmdb.language,
     year: show.year ?? tmdb.year,
     genres: show.genres.length > 0 ? show.genres : tmdb.genres,

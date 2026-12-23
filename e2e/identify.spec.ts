@@ -204,5 +204,5 @@ test("scanned videos are identified, and a correction survives moving and rescan
 
   const titles = JSON.stringify(await list(`libraries/${uid}/titles`));
   expect(titles).toContain('"minimumAge":{"integerValue":"14"}');
-  expect(titles).toContain('"name":{"stringValue":"The Matrix"},"posterPath":{"nullValue":null}');
+  expect(titles).toContain('"name":{"stringValue":"The Matrix"},"tmdbId":{"integerValue":"2344"}');
 });
