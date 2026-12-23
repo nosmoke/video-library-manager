@@ -58,6 +58,11 @@ export interface TitleEntry {
   addedAt: number;
   /** "m603" for a movie and "t1399" for a series in TMDB; see tmdbKeyOf. */
   tmdb: string | null;
+  /** The show in TVmaze, 0 when it was looked up in vain, or null when it was not. */
+  tvmaze: number | null;
+  /** The name of the film series, "" when it is in none, or null when nobody looked. */
+  filmSeries: string | null;
+  filmSeriesPoster: string | null;
 }
 
 export interface FileEntry {
@@ -119,9 +124,12 @@ export function packTitle(title: Title): string {
     title.performer,
     title.genres.length > 0 ? title.genres : null,
     title.minimumAge,
-    title.tmdb?.posterPath ?? null,
+    title.tvmaze?.posterPath ?? title.tmdb?.posterPath ?? null,
     Math.floor(title.createdAt / 1000),
     title.tmdb && tmdbKeyOf(title.tmdb),
+    title.tvmaze && (title.tvmaze.id ?? 0),
+    title.filmSeries && (title.filmSeries.name ?? ""),
+    title.filmSeries?.posterPath ?? null,
   ]);
 }
 
@@ -141,6 +149,9 @@ export function unpackTitle(packed: string): TitleEntry {
     posterPath: text(at(9)),
     addedAt: (number(at(10)) ?? 0) * 1000,
     tmdb: text(at(11)),
+    tvmaze: number(at(12)),
+    filmSeries: text(at(13)),
+    filmSeriesPoster: text(at(14)),
   };
 }
 

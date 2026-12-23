@@ -1,11 +1,9 @@
-import { type Item } from "@vlm/core";
+import { posterAddress, type Item } from "@vlm/core";
 import { useState } from "react";
 import { useStill } from "./catalog.ts";
 import { plural } from "./text.ts";
 import { href } from "./route.ts";
 import { ItemMarks } from "./watching-parts.tsx";
-
-const POSTERS = "https://image.tmdb.org/t/p/";
 
 /** The same color every time for the same title. */
 function hue(key: string): number {
@@ -17,9 +15,7 @@ function hue(key: string): number {
 /** The poster, else a still from the video, else the name on a color. */
 export function Poster({ item, large }: { item: Item; large?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const online = item.posterPath?.startsWith("/")
-    ? `${POSTERS}${large ? "w500" : "w342"}${item.posterPath}`
-    : null;
+  const online = posterAddress(item.posterPath, large ? "large" : "medium");
   const poster = online === failed ? null : online;
   const still = useStill(poster ? null : item.stillFrom);
   const address = poster ?? still;

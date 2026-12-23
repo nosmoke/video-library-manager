@@ -1,10 +1,11 @@
 /**
- * The Movie Database. Its content must never be sent to Claude and must be
+ * The Movie Database: the source for movies, and for what TVmaze lacks. Its content must never be sent to Claude and must be
  * refreshed within six months; see "Settled choices" in ROADMAP.md.
  */
 import { z } from "zod";
 import type { EpisodeInfo, Title } from "../format.ts";
 import { normalizeName } from "./names.ts";
+import type { ExternalIds } from "./tvmaze.ts";
 
 export type TmdbType = "movie" | "tv";
 export interface TmdbRef {
@@ -24,16 +25,16 @@ export interface Candidate extends TmdbRef {
   overview: string | null;
 }
 
-const maybeText = z
+export const maybeText = z
   .string()
   .nullish()
   .transform((value) => value?.trim() || null);
-const list = <T extends z.ZodType>(item: T) =>
+export const list = <T extends z.ZodType>(item: T) =>
   z
     .array(item)
     .nullish()
     .transform((v) => v ?? []);
-const yearOf = (date: string | null) =>
+export const yearOf = (date: string | null) =>
   date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null;
 
 const candidateSchema = z.object({
@@ -53,6 +54,9 @@ const detailsSchema = candidateSchema.extend({
   original_language: maybeText,
   genres: list(z.object({ name: z.string() })),
   runtime: z.number().nullish(),
+  belongs_to_collection: z
+    .object({ id: z.number().int().positive(), name: maybeText, poster_path: maybeText })
+    .nullish(),
   seasons: list(
     z.object({
       season_number: z.number().int().nonnegative(),
@@ -83,6 +87,7 @@ const detailsSchema = candidateSchema.extend({
       ),
     })
     .nullish(),
+  external_ids: z.object({ imdb_id: maybeText, tvdb_id: z.number().int().nullish() }).nullish(),
   content_ratings: z
     .object({ results: list(z.object({ iso_3166_1: z.string(), rating: maybeText })) })
     .nullish(),
@@ -101,7 +106,8 @@ const seasonSchema = z.object({
   ),
 });
 
-export type TmdbDetails = Pick<
+/** What a source knows about a title. */
+export type TitleDetails = Pick<
   Title,
   | "name"
   | "originalName"
@@ -113,8 +119,16 @@ export type TmdbDetails = Pick<
   | "minimumAge"
   | "ratingLabel"
 > & {
-  ref: TmdbRef;
+  /** Null for a show that only TVmaze has. */
+  ref: TmdbRef | null;
+  /** TMDB's own. */
   posterPath: string | null;
+  /** Only for a show that is in TVmaze. */
+  tvmaze?: { id: number; posterPath: string | null } | null;
+  /** The film series of a movie; null or missing when TMDB has none. */
+  filmSeries?: Title["filmSeries"];
+  /** Null or missing when they still have to be fetched from TMDB. */
+  episodes?: EpisodeInfo[] | null;
   seasons: number[];
   /** Everything below serves only to check a match, and is not saved. */
   names: string[];
@@ -122,8 +136,9 @@ export type TmdbDetails = Pick<
   /** Number of episodes by season; a season without a known number is left out. */
   episodeCounts: ReadonlyMap<number, number>;
 };
+export type TmdbDetails = TitleDetails & { ref: TmdbRef; external: ExternalIds };
 
-export class TmdbError extends Error {
+export class LookupError extends Error {
   readonly reason: "key" | "offline" | "failed";
   constructor(reason: "key" | "offline" | "failed", message: string) {
     super(message);
@@ -131,9 +146,25 @@ export class TmdbError extends Error {
   }
 }
 
+/** A movie and its extras need the same answers, and a source should be asked only once. */
+export function remembering(): <T>(key: string, ask: () => Promise<T>) => Promise<T> {
+  const asked = new Map<string, Promise<unknown>>();
+  return <T>(key: string, ask: () => Promise<T>) => {
+    const known = asked.get(key) as Promise<T> | undefined;
+    if (known) return known;
+    const answer = ask();
+    asked.set(key, answer);
+    answer.catch(() => asked.delete(key));
+    return answer;
+  };
+}
+
 export type Tmdb = ReturnType<typeof createTmdb>;
 
-/** `key` is either of the two that TMDB shows: the short API key or the long read access token. */
+/**
+ * Remembers what it was asked, so use a new one for each piece of work.
+ * `key` is either of the two that TMDB shows: the short API key or the long read access token.
+ */
 export function createTmdb(
   key: string,
   {
@@ -159,13 +190,13 @@ export function createTmdb(
           signal: AbortSignal.timeout(20_000),
         });
       } catch {
-        throw new TmdbError("offline", "TMDB could not be reached.");
+        throw new LookupError("offline", "TMDB could not be reached.");
       }
       if (response.ok) return response.json();
       if (response.status === 404) return null;
-      if (response.status === 401) throw new TmdbError("key", "TMDB did not accept the key.");
+      if (response.status === 401) throw new LookupError("key", "TMDB did not accept the key.");
       if (attempt === 3 || (response.status !== 429 && response.status < 500))
-        throw new TmdbError("failed", `TMDB answered with error ${response.status}.`);
+        throw new LookupError("failed", `TMDB answered with error ${response.status}.`);
       await wait((Number(response.headers.get("Retry-After")) || 2 ** attempt) * 1000);
     }
   }
@@ -193,8 +224,10 @@ export function createTmdb(
     });
   }
 
-  async function details(ref: TmdbRef, country: string): Promise<TmdbDetails | null> {
-    const ratings = ref.type === "tv" ? "content_ratings" : "release_dates";
+  async function details({ type, id }: TmdbRef, country: string): Promise<TmdbDetails | null> {
+    // A search result has more than these, which must not end up in the library.
+    const ref = { type, id };
+    const ratings = ref.type === "tv" ? "content_ratings,external_ids" : "release_dates";
     const raw = await request(`${ref.type}/${ref.id}`, {
       append_to_response: `${ratings},alternative_titles,translations`,
     });
@@ -220,6 +253,11 @@ export function createTmdb(
       overview: found.overview,
       ...ratingFor(labels, country),
       posterPath: found.poster_path,
+      filmSeries: filmSeriesFrom(found.belongs_to_collection),
+      external: {
+        imdb: found.external_ids?.imdb_id ?? null,
+        tvdb: found.external_ids?.tvdb_id ?? null,
+      },
       seasons: found.seasons.map((season) => season.season_number),
       names: [
         name,
@@ -235,6 +273,22 @@ export function createTmdb(
         ),
       ),
     };
+  }
+
+  /** The series that another database knows by these IDs. */
+  async function findSeries({ imdb, tvdb }: ExternalIds): Promise<TmdbRef | null> {
+    for (const [source, id] of [
+      ["tvdb_id", tvdb],
+      ["imdb_id", imdb],
+    ] as const) {
+      if (!id) continue;
+      const found = await request(`find/${encodeURIComponent(id)}`, { external_source: source });
+      const result = z
+        .object({ tv_results: list(z.object({ id: z.number().int().positive() })) })
+        .safeParse(found).data?.tv_results[0];
+      if (result) return { type: "tv", id: result.id };
+    }
+    return null;
   }
 
   /** TMDB returns at most 20 seasons with one request. */
@@ -260,7 +314,23 @@ export function createTmdb(
     return all;
   }
 
-  return { search, details, episodes };
+  const once = remembering();
+  return {
+    search: (type: TmdbType, name: string, year?: number) =>
+      once(`search ${type} ${year} ${name}`, () => search(type, name, year)),
+    details: (ref: TmdbRef, country: string) =>
+      once(`details ${tmdbKeyOf(ref)} ${country}`, () => details(ref, country)),
+    findSeries: (ids: ExternalIds) => once(`find ${ids.tvdb} ${ids.imdb}`, () => findSeries(ids)),
+    episodes,
+  };
+}
+
+/** "Rocky" for "Rocky Collection". */
+function filmSeriesFrom(
+  found: z.infer<typeof detailsSchema>["belongs_to_collection"],
+): TitleDetails["filmSeries"] {
+  const name = found?.name?.replace(/ (?:film )?collection$/i, "").trim();
+  return found && name ? { name, tmdbId: found.id, posterPath: found.poster_path } : null;
 }
 
 /** Ages for ratings that are not simply a number. */

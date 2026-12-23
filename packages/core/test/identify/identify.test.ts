@@ -4,7 +4,14 @@ import {
   SeriesFolders,
   answerFromName,
   betterOf,
-  findInTmdb,
+  chosenShow,
+  createTvmaze,
+  episodesFor,
+  afterCheck,
+  fetchAgain,
+  findTitle,
+  languageCode,
+  titleIdFor,
   retryQuestionFor,
   ageOf,
   chooseMatch,
@@ -17,12 +24,14 @@ import {
   readAnswers,
   refreshTitle,
   resolveItem,
-  tmdbTitleId,
-  withoutTmdb,
+  withoutDetails,
   type Answer,
   type Candidate,
   type QuestionItem,
+  type Sources,
   type TmdbDetails,
+  type TvmazeDetails,
+  type TvmazeShow,
   type UnidentifiedFile,
 } from "../../src/index.ts";
 import { cases } from "./names-file.ts";
@@ -162,8 +171,30 @@ const details = (id: number, name: string, type: "movie" | "tv" = "movie"): Tmdb
   names: [name],
   runtimeMinutes: null,
   episodeCounts: new Map(),
+  external: { imdb: null, tvdb: type === "tv" ? id : null },
 });
-const tmdbWith = (...all: TmdbDetails[]) => ({
+const show = (id: number, name: string, tvdb: number | null, last = 9): TvmazeDetails => ({
+  ...details(id, name, "tv"),
+  ref: null, tvmaze: { id, posterPath: "1/2.jpg" }, posterPath: null, minimumAge: null, ratingLabel: null, seasons: [1],
+  episodeCounts: new Map([[1, last]]), episodes: [], external: { imdb: null, tvdb },
+}); // prettier-ignore
+const tvmazeWith = (...all: TvmazeDetails[]): Sources["tvmaze"] => ({
+  search: (name) =>
+    Promise.resolve(
+      all
+        .filter((one) => normalizeName(one.name).startsWith(normalizeName(name)))
+        .map(
+          (one): TvmazeShow => ({
+            id: one.tvmaze.id, name: one.name, year: one.year, country: "Israel", language: "Hebrew", genres: one.genres,
+            overview: one.overview, weight: 50, posterPath: null,
+          }),
+        ),
+    ),
+  details: (id) => Promise.resolve(all.find((one) => one.tvmaze.id === id) ?? null),
+  lookup: ({ tvdb }) =>
+    Promise.resolve(all.find((one) => tvdb && one.external.tvdb === tvdb)?.tvmaze.id ?? null),
+}); // prettier-ignore
+const tmdbWith = (...all: TmdbDetails[]): Sources["tmdb"] => ({
   search: (type: string, query: string) =>
     Promise.resolve(
       all
@@ -171,6 +202,9 @@ const tmdbWith = (...all: TmdbDetails[]) => ({
         .map((d) => ({ ...candidate(d.ref.id, d.name, d.year), type: d.ref.type })),
     ),
   details: (ref: { id: number }) => Promise.resolve(all.find((d) => d.ref.id === ref.id) ?? null),
+  findSeries: ({ tvdb }) =>
+    Promise.resolve(all.find((d) => tvdb && d.external.tvdb === tvdb)?.ref ?? null),
+  episodes: () => Promise.resolve([]),
 });
 const answer = (fields: Partial<Answer>): Answer => ({
   kind: "movie",
@@ -185,7 +219,8 @@ const resolve = (
   a: Answer,
   catalog: TitleFinder,
   tmdb = tmdbWith(details(603, "The Matrix")),
-) => resolveItem(groupItems([file(path)])[0]!, a, catalog, tmdb, "US", now);
+) =>
+  resolveItem(groupItems([file(path)])[0]!, a, catalog, { tmdb, tvmaze: tvmazeWith() }, "US", now);
 
 describe("checking a match", () => {
   const minutes = (path: string, length: number) =>
@@ -199,7 +234,7 @@ describe("checking a match", () => {
     search: () => Promise.resolve(all.map((d) => candidate(d.ref.id, d.name, d.year))),
   });
   const find = (item: QuestionItem, a: Answer, tmdb: ReturnType<typeof tmdbWith>) =>
-    findInTmdb(tmdb, item, a, "US");
+    findTitle({ tmdb, tvmaze: tvmazeWith() }, item, a, "US");
 
   test("a translated name counts, and an unrelated movie of that year does not", async () => {
     const sen = answer({ title: "Sen to Chihiro", year: 2001 });
@@ -282,7 +317,7 @@ describe("linking files to titles", () => {
   test("a movie, its second copy and its extras share one page", async () => {
     const catalog = new TitleFinder();
     const movie = await resolve("The Matrix.mkv", answer({}), catalog);
-    expect(movie.titleId).toBe(await tmdbTitleId({ type: "movie", id: 603 }));
+    expect(movie.titleId).toBe(await titleIdFor({ ref: { type: "movie", id: 603 } }));
     expect(movie.newTitle).toMatchObject({ kind: "movie", source: "tmdb", tmdb: { id: 603 } });
     expect(movie.links[0]!.link).toMatchObject({ type: "movie", role: "main", needsReview: false });
 
@@ -305,7 +340,7 @@ describe("linking files to titles", () => {
       new TitleFinder(),
       lost,
     );
-    expect(found).toMatchObject({ newTitle: { kind: "series" }, seasons: [0, 1] });
+    expect(found).toMatchObject({ newTitle: { kind: "series" }, details: { seasons: [0, 1] } });
   });
 
   test("unknown and doubtful titles go to the review list, but still share a page", async () => {
@@ -448,7 +483,34 @@ describe("TMDB", () => {
     const fresh = refreshTitle(edited, { ...details(603, "The Matrix"), overview: "New" }, now + 5);
     expect(fresh).toMatchObject({ name: "My name", overview: "New", tmdb: { fetchedAt: now + 5 } });
     expect(fresh.tmdb!.refreshAt - now).toBeLessThan(180 * 24 * 3600 * 1000);
-    expect(withoutTmdb(edited, now)).toMatchObject({ name: "My name", overview: null, tmdb: null });
+    expect(withoutDetails(edited, now)).toMatchObject({
+      name: "My name",
+      overview: null,
+      tmdb: null,
+    });
+  });
+
+  test("a movie's film series is kept, and Claude's only where TMDB has none", async () => {
+    const rocky = { name: "Rocky", tmdbId: 1575, posterPath: null };
+    const raw = { id: 1367, title: "Rocky II", belongs_to_collection: { id: 1575, name: "Rocky Collection" } }; // prettier-ignore
+    const { tmdb } = answering([200, raw]);
+    const known = await tmdb.details({ type: "movie", id: 1367 }, "US");
+    expect(known!.filmSeries).toEqual(rocky);
+
+    const a = answer({ filmSeries: "Matrix" });
+    const save = async (one: TmdbDetails) =>
+      (await resolve("m.mkv", a, new TitleFinder(), tmdbWith(one))).newTitle!;
+    const matrix = details(603, "The Matrix");
+    const named = await save(matrix);
+    expect(named.filmSeries).toMatchObject({ name: "Matrix", tmdbId: null });
+    expect(refreshTitle(named, matrix, now).filmSeries).toMatchObject({ name: "Matrix" });
+    expect((await save({ ...matrix, filmSeries: rocky })).filmSeries).toEqual(rocky);
+  });
+
+  test("the same question is sent once", async () => {
+    const { tmdb, asked } = answering([200, { results: [] }]);
+    await Promise.all([tmdb.search("movie", "Alien", 1979), tmdb.search("movie", "Alien", 1979)]);
+    expect(asked).toHaveLength(1);
   });
 
   test("ratings become ages", () => {
@@ -458,6 +520,205 @@ describe("TMDB", () => {
       14,
       18,
       0,
+      null,
+    ]);
+  });
+});
+
+describe("series", () => {
+  const lost = answer({ kind: "series", title: "Lost" });
+  const item = (...names: string[]) =>
+    groupItems(names.map((name) => file(`Lost/Lost.${name}.mkv`)))[0]!;
+  const tmdbLost = {
+    ...details(4607, "Lost", "tv"),
+    originalName: "אבודים",
+    genres: ["TMDB genre"],
+  };
+
+  test("TVmaze has the show, and TMDB only adds what it lacks", async () => {
+    const sources = { tmdb: tmdbWith(tmdbLost), tvmaze: tvmazeWith(show(123, "Lost", 4607)) };
+    const found = await findTitle(sources, item("S01E01"), lost, "US");
+    expect(found).toMatchObject({
+      doubt: null,
+      confirmed: true,
+      details: {
+        tvmaze: { id: 123 }, ref: { id: 4607 }, genres: ["Drama"], originalName: "אבודים", ratingLabel: "PG-13",
+      },
+      shows: [{ id: 123 }],
+    }); // prettier-ignore
+    // Claude may see TVmaze's content, but none of TMDB's.
+    const question = retryQuestionFor([
+      { item: item("S01E01"), previous: lost, shows: found.shows },
+    ]);
+    expect(question).toContain('"id":123');
+    for (const secret of ["אבודים", "TMDB genre", "PG-13", "4607"])
+      expect(question).not.toContain(secret);
+
+    const { newTitle, titleId } = await resolveItem(
+      item("S01E01"), lost, new TitleFinder(), sources, "US", now,
+    ); // prettier-ignore
+    expect(newTitle).toMatchObject({
+      kind: "series",
+      tmdb: { type: "tv", id: 4607 },
+      tvmaze: { id: 123, posterPath: "1/2.jpg", refreshAt: null },
+    });
+    // A page that was made from TMDB earlier is used on.
+    const catalog = new TitleFinder();
+    const old = { kind: "series", name: "Lost", originalName: null, englishName: null, year: 2004, performer: null } as const; // prettier-ignore
+    catalog.add("old", { ...old, tmdb: "t4607", tvmaze: null });
+    expect(await resolveItem(item("S01E01"), lost, catalog, sources, "US", now)).toMatchObject({
+      titleId: "old",
+      newTitle: null,
+    });
+    // But not one of another show that TMDB has as the same.
+    catalog.add("old", { ...old, tmdb: "t4607", tvmaze: 99 });
+    expect((await resolveItem(item("S01E01"), lost, catalog, sources, "US", now)).titleId).toBe(
+      titleId,
+    );
+  });
+
+  test("a show that TVmaze does not have, or numbers differently, comes from TMDB", async () => {
+    const long = { ...tmdbLost, episodeCounts: new Map([[1, 100]]) };
+    const find = (...shows: TvmazeDetails[]) =>
+      findTitle(
+        { tmdb: tmdbWith(long), tvmaze: tvmazeWith(...shows) },
+        item("S01E70", "S01E71"),
+        lost,
+        "US",
+      );
+    for (const found of [await find(), await find(show(123, "Lost", 4607))]) {
+      expect(found).toMatchObject({ doubt: null, confirmed: true, details: { ref: { id: 4607 } } });
+      expect(found.details!.tvmaze).toBeUndefined();
+    }
+  });
+
+  test("a name that only TMDB knows still leads to the show in TVmaze", async () => {
+    const tmdb = tmdbWith({ ...tmdbLost, name: "Avudim" });
+    const found = await findTitle(
+      { tmdb, tvmaze: tvmazeWith(show(123, "Lost", 4607)) },
+      item("S01E01"),
+      answer({ kind: "series", title: "Avudim" }),
+      "US",
+    );
+    expect(found).toMatchObject({ doubt: null, details: { name: "Lost", tvmaze: { id: 123 } } });
+  });
+
+  test("an older title moves to TVmaze when the numbers of its files allow it", async () => {
+    const long = { ...tmdbLost, episodeCounts: new Map([[1, 100]]) };
+    const sources = { tmdb: tmdbWith(long), tvmaze: tvmazeWith(show(123, "Lost", 4607)) };
+    const again = (episode: number) =>
+      fetchAgain(sources, { tmdb: long.ref, tvmaze: null }, [{ season: 1, episode }], "US");
+    const moved = (await again(5))!;
+    expect(moved.tvmaze?.id).toBe(123);
+    expect(await episodesFor(sources, moved)).toBe(moved.episodes);
+    const kept = (await again(70))!;
+    expect(kept.tvmaze).toBeUndefined();
+
+    const { newTitle } = await resolve("Lost.S01E01.mkv", lost, new TitleFinder(), tmdbWith(long));
+    const edited = { ...newTitle!, name: "Mine", userFields: ["name"] };
+    expect(refreshTitle(edited, moved, now)).toMatchObject({ name: "Mine", tvmaze: { id: 123 } });
+    expect(refreshTitle(edited, kept, now).tvmaze).toMatchObject({ id: null });
+  });
+
+  test("Claude's choice settles a doubt about the name, but not about the episodes", async () => {
+    const first = (doubt: "several" | "episodes" | null, id = 1) => ({
+      answer: lost,
+      found: { details: show(id, "Lost", null), doubt, confirmed: false },
+    });
+    const same = { answer: { ...lost, confidence: 0.9 }, found: null };
+    expect(afterCheck(first("several"), same, true).found.doubt).toBeNull();
+    expect(afterCheck(first("episodes"), same, true).found.doubt).toBe("episodes");
+
+    const sources = {
+      tmdb: tmdbWith(),
+      tvmaze: tvmazeWith(show(1, "Lost", null), show(2, "Lost", null, 1)),
+    };
+    const other = { answer: lost, found: await chosenShow(sources, item("S01E01"), lost, 2, "US") };
+    expect(afterCheck(first("several"), other, false).found.details!.tvmaze!.id).toBe(2);
+    // The show it chose does not have this episode, and the first one was clear.
+    const bad = { answer: lost, found: await chosenShow(sources, item("S01E05"), lost, 2, "US") };
+    expect(afterCheck(first(null), bad, false).found).toMatchObject({
+      details: { tvmaze: { id: 1 } },
+      doubt: "disagreed",
+    });
+    expect(afterCheck(first(null), { answer: lost, found: null }, false).found.doubt).toBe(
+      "disagreed",
+    );
+  });
+});
+
+describe("TVmaze", () => {
+  const raw = {
+    id: 526, name: "Shtisel", type: "Scripted", language: "Hebrew", genres: ["Drama", "Science-Fiction"],
+    premiered: "2013-06-29", weight: 80, network: { country: { name: "Israel" } }, webChannel: null,
+    externals: { tvrage: null, thetvdb: 271067, imdb: "tt3069894" },
+    image: { medium: "https://static.tvmaze.com/uploads/images/medium_portrait/481/1204342.jpg" },
+    summary: "<p>A <b>father</b> &amp; son</p>",
+  }; // prettier-ignore
+  const answering = (...answers: [number, unknown][]) => {
+    const asked: string[] = [];
+    const waited: number[] = [];
+    const tvmaze = createTvmaze({
+      fetch: (url) => {
+        asked.push(url);
+        const [status, body] = answers.shift()!;
+        return Promise.resolve(new Response(JSON.stringify(body), { status }));
+      },
+      wait: (ms) => {
+        waited.push(ms);
+        return Promise.resolve();
+      },
+    });
+    return { tvmaze, asked, waited };
+  };
+
+  test("a show is read with its episodes, without the specials", async () => {
+    const episode = {
+      season: 2,
+      number: 3,
+      name: "Three",
+      airdate: "",
+      runtime: 45,
+      summary: null,
+    };
+    const { tvmaze, asked } = answering(
+      [200, [{ score: 1, show: raw }, { show: { id: "?" } }]],
+      [200, { ...raw, _embedded: {
+        akas: [{ name: "The Shtisels", country: null }, { name: "Shtisl", country: { name: "Israel" } }, { name: "שטיסל", country: { name: "Israel" } }],
+        episodes: [episode, { ...episode, number: null }],
+      } }],
+    ); // prettier-ignore
+    expect(await tvmaze.search("Shtisel")).toEqual([
+      {
+        id: 526, name: "Shtisel", year: 2013, country: "Israel", language: "Hebrew", weight: 80,
+        genres: ["Drama", "Science Fiction"], overview: "A father & son", posterPath: "481/1204342.jpg",
+      },
+    ]); // prettier-ignore
+    for (let i = 0; i < 2; i++)
+      expect(await tvmaze.details(526)).toMatchObject({
+        name: "Shtisel", originalName: "שטיסל", englishName: "The Shtisels", language: "he", year: 2013, external: { tvdb: 271067 },
+        episodes: [{ season: 2, episode: 3, airDate: null, runtimeMinutes: 45 }],
+        episodeCounts: new Map([[2, 3]]),
+      }); // prettier-ignore
+    expect(asked).toHaveLength(2);
+  });
+
+  test("it keeps to the allowed pace, and waits when TVmaze is busy", async () => {
+    const { tvmaze, waited } = answering(
+      [429, {}],
+      ...Array.from({ length: 20 }, () => [404, {}] as [number, unknown]),
+    );
+    for (let id = 1; id <= 20; id++) expect(await tvmaze.details(id)).toBeNull();
+    expect(waited).toContain(2000);
+    expect(waited.filter((ms) => ms > 5000).length).toBeGreaterThan(0);
+  });
+
+  test("the names of languages become codes", () => {
+    expect(["Hebrew", "English", "Norwegian", "Klingon-ish", null].map(languageCode)).toEqual([
+      "he",
+      "en",
+      "no",
+      null,
       null,
     ]);
   });

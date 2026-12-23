@@ -95,6 +95,10 @@ async function openReview(page: Page) {
 test.beforeEach(async ({ page }) => {
   await fetch(`${DATABASE}/emulator/v1/${DOCUMENTS}`, { method: "DELETE" });
   await page.route("https://image.tmdb.org/**", (route) => route.abort());
+  await page.route("https://static.tvmaze.com/**", (route) => route.abort());
+  await page.route("https://api.tvmaze.com/**", (route) =>
+    route.fulfill({ json: [], headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
   await page.route("https://api.themoviedb.org/3/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     const crash = { id: 884, title: "Crash", original_title: "Crash", release_date: "1996-07-17", vote_count: 900, poster_path: "/crash.jpg" }; // prettier-ignore

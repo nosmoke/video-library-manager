@@ -33,6 +33,9 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   minimumAge: null,
   posterPath: null,
   tmdb: null,
+  tvmaze: null,
+  filmSeries: null,
+  filmSeriesPoster: null,
   addedAt: 1,
   ...change,
 });

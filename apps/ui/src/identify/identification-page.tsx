@@ -24,7 +24,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
 const WORKING = {
   identifying: "Identifying videos",
   stills: "Making still images",
-  refreshing: "Updating details from TMDB",
+  refreshing: "Updating titles",
 };
 
 type Model = LocalSettings["identification"]["model"];
@@ -138,9 +138,10 @@ export function IdentificationPage() {
 
       <h2>The Movie Database (TMDB)</h2>
       <p>
-        Posters, descriptions and episode lists come from TMDB. It needs a free key of your own.
-        Read its terms first, and then create the key. Either the API key or the read access token
-        works. It is saved in your library, so your other devices can use it too.
+        Details of movies come from TMDB, and so do the age ratings of series. It needs a free key
+        of your own. Everything else about series comes from TVmaze, which needs no key. Read its
+        terms first, and then create the key. Either the API key or the read access token works. It
+        is saved in your library, so your other devices can use it too.
       </p>
       <div className="buttons">
         <button onClick={() => void openLink("https://www.themoviedb.org/api-terms-of-use")}>
