@@ -1,10 +1,12 @@
 //! Starts a video in the person's own media player, and measures how much of
 //! it was watched until the player closes.
 
+mod disc;
 mod locate;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod mpc;
 
+use disc::Disc;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -54,7 +56,16 @@ const FILE_PLACEHOLDER: &str = "{file}";
 /// the end. Each argument stays separate, so nothing in a file name can turn
 /// into another argument.
 fn arguments(kind: Kind, own: &[String], file: &Path, listener: Option<i32>) -> Vec<OsString> {
-    let file = file.as_os_str();
+    let disc = Disc::of(file);
+    let file = match &disc {
+        None => file.into(),
+        Some(disc) if kind == Kind::Vlc => disc.vlc_address().into(),
+        // MPC plays a DVD with its menus only when it is given the folder.
+        Some(disc) if kind == Kind::Mpc && disc.kind == disc::Kind::Dvd => {
+            disc.folder.clone().into_os_string()
+        }
+        Some(disc) => disc.first_file().into_os_string(),
+    };
     let mut placed = false;
     let mut all: Vec<OsString> = Vec::new();
     if kind == Kind::Vlc {
@@ -66,17 +77,20 @@ fn arguments(kind: Kind, own: &[String], file: &Path, listener: Option<i32>) -> 
         let mut filled = OsString::from(parts.next().unwrap_or_default());
         for part in parts {
             placed = true;
-            filled.push(file);
+            filled.push(&file);
             filled.push(part);
         }
         all.push(filled);
     }
     if !placed {
-        all.push(file.into());
+        all.push(file);
     }
     if kind == Kind::Mpc {
         // A window of its own, even when MPC is set to reuse an open one.
         all.extend(["/play".into(), "/new".into()]);
+        if disc.is_some_and(|disc| disc.kind == disc::Kind::Dvd) {
+            all.push("/dvd".into());
+        }
         if let Some(window) = listener {
             all.extend(["/slave".into(), window.to_string().into()]);
         }
@@ -148,7 +162,10 @@ fn start(
     let (started, has_started) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let kind = Kind::of(&program);
-        let listener = (kind == Kind::Mpc).then(mpc::Listener::open).flatten();
+        let is_dvd = Disc::of(&file).is_some_and(|disc| disc.kind == disc::Kind::Dvd);
+        let listener = (kind == Kind::Mpc)
+            .then(|| mpc::Listener::open(is_dvd))
+            .flatten();
         let window = listener.as_ref().map(mpc::Listener::window);
         let child = Command::new(&program)
             .args(arguments(kind, &own_arguments, &file, window))
@@ -265,7 +282,7 @@ fn finish(app: &tauri::AppHandle, id: u32) {
     }
 }
 
-/// Plays a file and returns a number for `playback_report`.
+/// Plays a file, or a disc named by its folder, and returns a number for `playback_report`.
 #[tauri::command]
 pub async fn play_video(
     app: tauri::AppHandle,
@@ -277,7 +294,7 @@ pub async fn play_video(
     let handle = app.clone();
     // An unreachable share can take many seconds to answer.
     let started = tauri::async_runtime::spawn_blocking(move || {
-        if !file.is_file() {
+        if !Disc::of(&file).map_or_else(|| file.is_file(), |disc| disc.first_file().is_file()) {
             return Err(if folder.is_dir() {
                 PlayError::new("file-missing", file.display())
             } else {
@@ -357,6 +374,45 @@ mod tests {
         assert_eq!(
             texts(arguments(Kind::Other, &own, file, None)),
             [format!("--open={name}"), "--x".into()]
+        );
+    }
+
+    #[test]
+    fn opens_a_disc_as_each_player_wants_it() {
+        let movie = Path::new("movies").join("Up 1");
+        let name = |path: PathBuf| path.into_os_string().into_string().unwrap();
+        let dvd = movie.join("VIDEO_TS");
+        assert_eq!(
+            texts(arguments(Kind::Mpc, &[], &dvd, Some(7))),
+            [&name(dvd.clone()), "/play", "/new", "/dvd", "/slave", "7"]
+        );
+        let loose = movie.join("VIDEO_TS.IFO");
+        assert_eq!(
+            texts(arguments(Kind::Mpc, &[], &loose, None)),
+            [&name(movie.clone()), "/play", "/new", "/dvd"]
+        );
+        let blu_ray = movie.join("BDMV");
+        let index = name(blu_ray.join("index.bdmv"));
+        assert_eq!(
+            texts(arguments(Kind::Mpc, &[], &blu_ray, None)),
+            [&index, "/play", "/new"]
+        );
+        assert_eq!(
+            texts(arguments(
+                Kind::Other,
+                &["--open={file}".into()],
+                &blu_ray,
+                None
+            )),
+            [format!("--open={index}")]
+        );
+        assert_eq!(
+            texts(arguments(Kind::Other, &[], &dvd, None)),
+            [name(dvd.join("VIDEO_TS.IFO"))]
+        );
+        assert_eq!(
+            texts(arguments(Kind::Vlc, &[], &dvd, None)),
+            ["--no-one-instance", "dvd:///movies/Up%201/VIDEO_TS"]
         );
     }
 
