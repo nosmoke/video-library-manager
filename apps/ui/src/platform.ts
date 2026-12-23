@@ -1,3 +1,4 @@
+import type { FileFacts, ListedFile } from "@vlm/core";
 import { can as platformCan, type Capability } from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -16,4 +17,31 @@ export const native = {
   pickFolder: () => invoke<string | null>("pick_folder"),
   /** Lets the person choose a program, such as a media player. Null when they cancel. */
   pickProgram: () => invoke<string | null>("pick_program"),
+  /** Opens a web page in the person's own browser. */
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** Fails when the folder itself cannot be read, such as when its drive is offline. */
+  listVideos: (folder: string) =>
+    invoke<{ files: ListedFile[]; unreadable: string[]; unusableNames: string[] }>("list_videos", {
+      folder,
+    }),
+  /** Opens files; the answers are in the order of `paths`. */
+  inspectVideos: (folder: string, paths: string[]) =>
+    invoke<(FileFacts | { error: string })[]>("inspect_videos", { folder, paths }),
+  /** The text of the marker file, or null when there is none. Fails like listVideos. */
+  readMarker: (folder: string) => invoke<string | null>("read_marker", { folder }),
+  /** Fails when there is a marker already, or when this PC may not write there. */
+  writeMarker: (folder: string, contents: string) =>
+    invoke<void>("write_marker", { folder, contents }),
 };
+
+/** The commands that library folders need, so that tests can replace them. */
+export type FolderAccess = Pick<
+  typeof native,
+  "listVideos" | "inspectVideos" | "readMarker" | "writeMarker"
+>;
+
+/** Opens a web page outside the app. */
+export const openLink = (url: string): Promise<unknown> =>
+  platform === "windows"
+    ? native.openLink(url)
+    : Promise.resolve(window.open(url, "_blank", "noopener"));

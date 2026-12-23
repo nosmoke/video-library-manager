@@ -3,6 +3,7 @@
  * Google's own figures cannot be read without billing, so all use is counted
  * by the apps themselves and every number here is an estimate.
  */
+import { packFileEntry, type FileEntry, type TitleEntry } from "./compact-index.ts";
 import type { Usage } from "./format.ts";
 import { pacificDay } from "./quota.ts";
 
@@ -116,4 +117,78 @@ export function valueSize(value: unknown): number {
 export function recordSize(path: string, data: object): number {
   const name = path.split("/").reduce((sum, part) => sum + textSize(part), 16);
   return name + valueSize(data) + 32;
+}
+
+/** A record together with the index entries that Firestore keeps for its fields. */
+function storedSize(path: string, data: Record<string, unknown>, notIndexed: string[]): number {
+  const parts = path.split("/");
+  const name = parts.reduce((sum, part) => sum + textSize(part), 16);
+  const parent = parts.slice(0, -2).reduce((sum, part) => sum + textSize(part), 16);
+  const indexes = Object.entries(data)
+    .filter(([field]) => !notIndexed.includes(field))
+    // One entry in ascending and one in descending order.
+    .reduce(
+      (sum, [field, value]) =>
+        sum + 2 * (name + parent + textSize(field) + Math.min(1500, valueSize(value)) + 32),
+      0,
+    );
+  return recordSize(path, data) + indexes;
+}
+
+/** Must match "files" and "titles" in firebase/firestore.indexes.json. */
+export const FILE_FIELDS_NOT_INDEXED = [
+  "path",
+  "size",
+  "modifiedAt",
+  "fingerprint",
+  "durationSeconds",
+  "width",
+  "height",
+];
+export const TITLE_FIELDS_NOT_INDEXED = ["overview"];
+
+const THUMBNAIL_SIZE = 15_000;
+const ACCOUNT_ID = "x".repeat(28);
+
+/**
+ * Roughly how much the library takes in the database. Worked out from the
+ * compact index, because measuring it would mean reading every record.
+ * Profiles and history are small and are left out.
+ */
+export function estimateStorage(titles: Iterable<TitleEntry>, files: Iterable<FileEntry>): number {
+  let size = 0;
+  for (const file of files) {
+    const { path, durationSeconds, height, missing, hasThumbnail, ...shared } = file;
+    const record = {
+      ...shared,
+      path,
+      durationSeconds,
+      height,
+      width: height,
+      size: 0,
+      modifiedAt: 0,
+      updatedAt: 0,
+      fingerprint: "x".repeat(64),
+      status: missing ? "missing" : "present",
+    };
+    const saved = Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null));
+    size += storedSize(
+      `libraries/${ACCOUNT_ID}/files/${"x".repeat(20)}`,
+      saved,
+      FILE_FIELDS_NOT_INDEXED,
+    );
+    size += packFileEntry(file).length + 22;
+    if (hasThumbnail) size += THUMBNAIL_SIZE;
+  }
+  for (const title of titles) {
+    const { genres, ...rest } = title;
+    const record = { ...rest, genres: genres.join(), overview: "x".repeat(400), updatedAt: 0 };
+    size += storedSize(
+      `libraries/${ACCOUNT_ID}/titles/${"x".repeat(20)}`,
+      record,
+      TITLE_FIELDS_NOT_INDEXED,
+    );
+    size += JSON.stringify(title).length;
+  }
+  return size;
 }

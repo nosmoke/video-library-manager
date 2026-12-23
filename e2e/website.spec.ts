@@ -1,64 +1,16 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import versions from "../versions.json" with { type: "json" };
+import {
+  OWNER,
+  clearDatabase,
+  list,
+  ownerId,
+  setFormatVersion,
+  signIn,
+  writeIndex,
+} from "./emulator.ts";
 
-/** Matches ALLOWED_EMAIL in the CI workflow. */
-const OWNER = "owner@example.com";
-const PROJECT = "http://127.0.0.1:8080";
-const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
-
-const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
-
-async function setFormatVersion(uid: string, version: number) {
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/libraries/${uid}`, {
-    method: "PATCH",
-    headers: asAdmin,
-    body: JSON.stringify({
-      fields: { formatVersion: { integerValue: version }, createdAt: { integerValue: 1 } },
-    }),
-  });
-  expect(response.ok).toBe(true);
-}
-
-interface StoredRecord {
-  name: string;
-  fields: Record<string, object>;
-}
-
-async function list(collection: string): Promise<StoredRecord[]> {
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/${collection}`, { headers: asAdmin });
-  const body = (await response.json()) as { documents?: StoredRecord[] };
-  return body.documents ?? [];
-}
-
-async function writeIndex(uid: string, shard: string, files: Record<string, string>) {
-  const packed = Object.entries(files).map(([id, stringValue]) => [id, { stringValue }]);
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/libraries/${uid}/index/${shard}`, {
-    method: "PATCH",
-    headers: asAdmin,
-    body: JSON.stringify({
-      fields: {
-        files: { mapValue: { fields: Object.fromEntries(packed) } },
-        updatedAt: { timestampValue: new Date().toISOString() },
-      },
-    }),
-  });
-  expect(response.ok).toBe(true);
-}
-
-async function signIn(page: Page, email: string) {
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-  await page.evaluate(
-    (address) =>
-      (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
-    email,
-  );
-}
-
-test.beforeEach(async () => {
-  const response = await fetch(`${PROJECT}/emulator/v1/${DOCUMENTS}`, { method: "DELETE" });
-  expect(response.ok).toBe(true);
-});
+test.beforeEach(clearDatabase);
 
 test("the owner signs in, and an empty database is prepared", async ({ page }) => {
   await signIn(page, OWNER);
@@ -84,7 +36,7 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
 test("the library index is loaded and followed, also by keyboard", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const uid = await ownerId();
   const video = (id: string) => ({ [id]: JSON.stringify(["root", `${id}.mkv`, 1]) });
 
   await writeIndex(uid, "00", { ...video("a"), ...video("b"), damaged: "{" });
@@ -113,7 +65,7 @@ test("database use is counted", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
   // The new library and this browser.
   await expect.poll(async () => (await used())?.writes).toBe(2);
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
 
   const before = (await used())!;
@@ -135,7 +87,7 @@ test("another account is refused and can be changed", async ({ page }) => {
 test("an app older than the database asks for an update and changes nothing", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const uid = await ownerId();
   await setFormatVersion(uid, versions.database + 1);
   const before = await list("libraries");
 
@@ -157,6 +109,8 @@ test("the website shows no Windows-only features", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
     "Home",
+    "Files",
+    "Usage",
     "Settings",
     "About",
   ]);
