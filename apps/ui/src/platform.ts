@@ -1,5 +1,11 @@
-import type { FileFacts, ListedFile } from "@vlm/core";
-import { can as platformCan, type Capability } from "@vlm/core";
+import {
+  can as platformCan,
+  type Capability,
+  type FileFacts,
+  type ListedFile,
+  type LocalSettings,
+  type PlaybackReport,
+} from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { TrackReport } from "./tracks.ts";
@@ -9,6 +15,10 @@ export const appVersion = __APP_VERSION__;
 
 /** Whether the running app has an ability. Ask this, never for the platform. */
 export const can = (capability: Capability): boolean => platformCan(platform, capability);
+
+/** The `code` of a refused playVideo; see apps/windows/src-tauri/src/player.rs. */
+export type PlayErrorCode =
+  "folder-unreachable" | "file-missing" | "player-missing" | "start-failed";
 
 /** Commands of the native Windows part; see apps/windows/src-tauri/src/lib.rs. */
 export const native = {
@@ -63,6 +73,16 @@ export const native = {
   /** Fails when there is a marker already, or when this PC may not write there. */
   writeMarker: (folder: string, contents: string) =>
     invoke<void>("write_marker", { folder, contents }),
+  /** Starts the player and returns a number for the two calls below. */
+  playVideo: (folder: string, file: string, player: LocalSettings["player"]) =>
+    invoke<number>("play_video", { folder, file, player }),
+  /** Answers when the player has closed. */
+  playbackReport: (id: number) => invoke<PlaybackReport>("playback_report", { id }),
+  /** The app may close from now on; until then, closing it only hides its window. */
+  playbackSaved: (id: number) => invoke<void>("playback_saved", { id }),
+  /** Where a player is installed on this PC, or null. */
+  findPlayer: (preset: LocalSettings["player"]["preset"]) =>
+    invoke<string | null>("find_player", { preset }),
 };
 
 /** The commands that library folders need, so that tests can replace them. */

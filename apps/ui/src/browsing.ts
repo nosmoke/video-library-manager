@@ -8,6 +8,7 @@ import {
   searchCatalog,
   sortItems,
   type Catalog,
+  type Facet,
   type Item,
   type SectionId,
   type Selection,
@@ -55,15 +56,17 @@ export interface Browsing {
   /** Null for search results in order of relevance. */
   sort: SortId | null;
   descending: boolean;
+  facets: Facet[];
 }
 
-export function browse(catalog: Catalog, { page, query }: Route): Browsing {
+/** `facets` are the filters there are, those of the profile included. */
+export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS): Browsing {
   const pool = isSection(page)
     ? catalog.items.filter(SECTIONS[page])
     : searchCatalog(catalog, query.get("q") ?? "");
 
   const selection = new Map<string, ReadonlySet<string>>();
-  for (const { id } of FACETS) {
+  for (const { id } of facets) {
     const values = query.getAll(id);
     if (values.length > 0) selection.set(id, new Set(values.filter((value) => value !== ANY)));
   }
@@ -78,7 +81,7 @@ export function browse(catalog: Catalog, { page, query }: Route): Browsing {
       : null;
   const descending =
     sort !== null && (query.has("reverse") ? !SORTS[sort].descending : SORTS[sort].descending);
-  const filtered = filterItems(pool, FACETS, selection);
+  const filtered = filterItems(pool, facets, selection);
   // Search results by name need the alphabet, not the order of relevance.
   const base = sort !== null && !isSection(page) ? inOrder(catalog, filtered) : filtered;
   return {
@@ -87,10 +90,12 @@ export function browse(catalog: Catalog, { page, query }: Route): Browsing {
     selection,
     sort,
     descending,
+    facets,
   };
 }
 
-export const optionsFor = ({ pool, selection }: Browsing) => facetOptions(pool, FACETS, selection);
+export const optionsFor = ({ pool, facets, selection }: Browsing) =>
+  facetOptions(pool, facets, selection);
 
 /** The address after a filter value is chosen or no longer chosen. */
 export function toggled(
@@ -111,9 +116,9 @@ export function toggled(
 }
 
 /** The address without any filters. */
-export function cleared({ query }: Route): URLSearchParams {
+export function cleared({ query }: Route, { facets }: Browsing): URLSearchParams {
   const next = new URLSearchParams(query);
-  for (const { id } of FACETS) next.delete(id);
+  for (const { id } of facets) next.delete(id);
   return next;
 }
 

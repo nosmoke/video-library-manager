@@ -24,7 +24,7 @@ import { services } from "../firebase.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
 import { asIdentifyError } from "./problem.ts";
 import { correctFiles, removeIfUnused, type Store, type Target } from "./save.ts";
-import { useSharedSettings } from "./shared-settings.ts";
+import { useSharedSettings } from "../shared-settings.ts";
 
 export const KIND_NAMES: Record<TitleKind, string> = {
   movie: "Movie",

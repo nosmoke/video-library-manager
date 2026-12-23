@@ -13,7 +13,7 @@ import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import { saveIdentified, saveRefreshed, saveStills, titlesToRefresh, type Store } from "./save.ts";
-import { readSharedSettings } from "./shared-settings.ts";
+import { readSharedSettings } from "../shared-settings.ts";
 
 export const identifier = new Runner();
 setIdentificationWaits(() => identifier.waits());

@@ -1,5 +1,5 @@
 /** A section such as Movies, and the search results. */
-import { FACETS, SORTS, type Item, type SortId } from "@vlm/core";
+import { SORTS, type Item, type SortId } from "@vlm/core";
 import { useEffect, useMemo, useRef } from "react";
 import { useActions } from "./actions.ts";
 import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
@@ -11,14 +11,16 @@ import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
+import { useFacets } from "./watching-parts.tsx";
 
 const byPerformer = (item: Item) => item.performer ?? "Unknown performer";
 
 export function BrowsePage({ route }: { route: Route }) {
   const catalog = useCatalog();
+  const facets = useFacets();
   const { page, query } = route;
   const info = isSection(page) ? SECTION_INFO[page] : null;
-  const browsing = useMemo(() => browse(catalog, route), [catalog, route]);
+  const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
   const { items, pool, selection, sort, descending } = browsing;
   const filtersOpen = useOverlay() === "filters";
   const header = useRef<HTMLElement>(null);
@@ -52,7 +54,7 @@ export function BrowsePage({ route }: { route: Route }) {
     })),
   );
 
-  const chips = FACETS.flatMap((facet) =>
+  const chips = browsing.facets.flatMap((facet) =>
     query.has(facet.id)
       ? [...(selection.get(facet.id) ?? [])].map((value) => ({ facet, value }))
       : [],
@@ -112,7 +114,7 @@ export function BrowsePage({ route }: { route: Route }) {
               <Icon path="M7 7l10 10M17 7L7 17" />
             </button>
           ))}
-          <button className="plain" onClick={() => change(cleared(route))}>
+          <button className="plain" onClick={() => change(cleared(route, browsing))}>
             Clear filters
           </button>
         </div>
@@ -158,7 +160,7 @@ export function BrowsePage({ route }: { route: Route }) {
             </fieldset>
           ))}
           <div className="dialog-buttons">
-            <button onClick={() => change(cleared(route))}>Clear all</button>
+            <button onClick={() => change(cleared(route, browsing))}>Clear all</button>
             <button className="primary" onClick={() => showOverlay(null)}>
               Show {formatNumber(items.length)}
             </button>

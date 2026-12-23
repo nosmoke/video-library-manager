@@ -46,6 +46,11 @@ export async function writeIndex(uid: string, shard: string, files: Record<strin
 
 export async function signIn(page: Page, email: string) {
   await page.goto("/");
+  await signInHere(page, email);
+}
+
+/** Signs in on the page that is open. */
+export async function signInHere(page: Page, email: string) {
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   await page.evaluate(
     (address) =>

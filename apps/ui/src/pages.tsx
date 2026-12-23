@@ -4,6 +4,7 @@ import type { Account } from "./navigation.tsx";
 import { native } from "./platform.ts";
 import { ShortcutSettings } from "./shortcut-list.tsx";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
+import { PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
 
 export function SettingsPage({ account }: { account: Account }) {
   return (
@@ -15,6 +16,7 @@ export function SettingsPage({ account }: { account: Account }) {
       </p>
       <button onClick={account.signOut}>Sign out</button>
       <ThemeSettings />
+      <WatchedSetting />
       <ShortcutSettings />
     </>
   );
@@ -53,6 +55,7 @@ export function ThisPcPage() {
         <dd data-testid="computer-name">{name}</dd>
       </dl>
       <LibraryFolders />
+      <PlayerSettings />
     </>
   );
 }
