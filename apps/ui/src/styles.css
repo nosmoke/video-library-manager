@@ -237,6 +237,7 @@ select {
   flex-wrap: wrap;
 }
 .page-header > p {
+  max-width: none;
   margin: 0;
   flex: 1;
   color: var(--quiet);
@@ -992,7 +993,7 @@ textarea {
 .marks {
   position: absolute;
   right: 8px;
-  bottom: 8px;
+  top: 8px;
   display: flex;
   gap: 0.35rem;
   padding: 0.25rem 0.4rem;
@@ -1046,6 +1047,20 @@ textarea {
 @media (max-width: 720px) {
   .toasts {
     bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .item-actions {
+    gap: 0.4rem;
+  }
+  .item-actions button:not(.primary) {
+    flex: 1;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    padding: 0.4rem 0.2rem;
+    font-size: 0.75rem;
+  }
+  .item-actions .primary {
+    width: 100%;
   }
   .profile-name {
     display: none;

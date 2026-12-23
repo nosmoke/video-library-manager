@@ -43,6 +43,7 @@ test("a section shows its titles, and back returns to the same poster", async ({
   expect(await cards(page).count()).toBeLessThan(80); // only what is near the screen
 
   await page.locator("main").evaluate((main) => main.scrollTo(0, 4000));
+  await expect(cards(page).first()).not.toContainText(movies[0]!.name); // drawn anew
   const card = cards(page).nth(20);
   await card.scrollIntoViewIfNeeded();
   const place = () => page.locator("main").evaluate((main) => main.scrollTop);

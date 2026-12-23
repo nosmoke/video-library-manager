@@ -59,10 +59,13 @@ test("database use is counted", async ({ page }) => {
     });
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  // The new library and this browser.
-  await expect.poll(async () => (await used())?.writes).toBe(2);
+  // The new library, this browser and the first profile.
+  await expect.poll(async () => (await used())?.writes).toBe(3);
   const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
   await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
+  // The marks of the profile are read last.
+  await page.goto("/#/favorites");
+  await expect(page.getByText("0 titles")).toBeVisible();
 
   const before = (await used())!;
   await page.goto("/#/other");
