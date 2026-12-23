@@ -6,15 +6,18 @@ use crate::scan::{in_background, MARKER, SYSTEM_FOLDERS};
 use serde::Serialize;
 use std::{
     collections::{HashSet, VecDeque},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     thread,
+    time::{Duration, Instant},
 };
 
 /// How far below a drive or share a library folder is looked for.
 const DEPTH: usize = 3;
 /// Folders opened on each drive or share, so that a large one ends in good time.
 const FOLDERS: usize = 5_000;
+/// After this, a search ends with what it has found.
+const TIME: Duration = Duration::from_secs(60);
 /// Never hold a library, and hold very many folders.
 const SKIPPED: &[&str] = &[
     "windows",
@@ -35,14 +38,32 @@ pub struct Found {
     resembles: Vec<usize>,
 }
 
-/// Looks in `start` and the folders below it, the nearest first.
-fn search(start: &Path, wanted: &[HashSet<String>], limit: usize) -> Vec<Found> {
+/// What was found in one drive, server or folder.
+#[derive(Debug, Default, Serialize)]
+pub struct Search {
+    found: Vec<Found>,
+    /// False when it was too large to look everywhere.
+    complete: bool,
+}
+
+/// Looks in `start` and the folders below it, the nearest first. Fails when
+/// `start` itself cannot be opened.
+fn search(
+    start: &Path,
+    wanted: &[HashSet<String>],
+    limit: usize,
+    until: Instant,
+) -> io::Result<Search> {
+    fs::read_dir(start)?;
     let mut found = Vec::new();
     let mut waiting = VecDeque::from([(start.to_path_buf(), 0)]);
     let mut opened = 0;
     while let Some((folder, depth)) = waiting.pop_front() {
-        if opened == limit {
-            break;
+        if opened == limit || Instant::now() >= until {
+            return Ok(Search {
+                found,
+                complete: false,
+            });
         }
         opened += 1;
         let Ok(entries) = fs::read_dir(&folder) else {
@@ -92,25 +113,49 @@ fn search(start: &Path, wanted: &[HashSet<String>], limit: usize) -> Vec<Found> 
             }
         }
     }
-    found
+    Ok(Search {
+        found,
+        complete: true,
+    })
 }
 
-fn find(starts: &[PathBuf], wanted: &[Vec<String>]) -> Vec<Found> {
+/// Looks in several places at once. Fails when none of them can be opened.
+fn search_all(starts: &[PathBuf], wanted: &[Vec<String>]) -> io::Result<Search> {
     let wanted: Vec<HashSet<String>> = wanted
         .iter()
         .map(|names| names.iter().map(|name| name.to_lowercase()).collect())
         .collect();
-    // A drive that is offline answers late, and must not hold up the others.
-    thread::scope(|scope| {
+    let until = Instant::now() + TIME;
+    let results: Vec<_> = thread::scope(|scope| {
         let searches: Vec<_> = starts
             .iter()
-            .map(|start| scope.spawn(|| search(start, &wanted, FOLDERS)))
+            .map(|start| scope.spawn(|| search(start, &wanted, FOLDERS, until)))
             .collect();
         searches
             .into_iter()
-            .flat_map(|search| search.join().expect("a search does not panic"))
+            .map(|search| search.join().expect("a search does not panic"))
             .collect()
-    })
+    });
+    let mut all = Search {
+        found: Vec::new(),
+        complete: true,
+    };
+    let mut failure = None;
+    let mut opened = false;
+    for result in results {
+        match result {
+            Ok(one) => {
+                opened = true;
+                all.complete &= one.complete;
+                all.found.extend(one.found);
+            }
+            Err(error) => failure = Some(error),
+        }
+    }
+    match failure {
+        Some(error) if !opened => Err(error),
+        _ => Ok(all),
+    }
 }
 
 /// "\\PC\Movies\Old" → "PC".
@@ -123,10 +168,16 @@ fn server_of(location: &str) -> Option<&str> {
         .filter(|name| !name.is_empty() && !["?", "."].contains(name))
 }
 
+/// "\\\\PC" → "PC", and nothing for a folder on it.
+fn bare_server(place: &str) -> Option<&str> {
+    let place = place.trim_end_matches('\\');
+    server_of(place).filter(|server| place.len() == server.len() + 2)
+}
+
 #[cfg(windows)]
 mod places {
     use super::server_of;
-    use std::{collections::BTreeMap, path::PathBuf};
+    use std::{collections::BTreeMap, io, path::PathBuf};
     use windows::{
         core::{HSTRING, PCWSTR, PWSTR},
         Win32::{
@@ -157,8 +208,8 @@ mod places {
         (result == NO_ERROR).then(|| String::from_utf16_lossy(&buffer[..end]))
     }
 
-    /// The folders that a server shares openly; nothing if it does not say.
-    fn shares(server: &str) -> Vec<String> {
+    /// The folders that a server shares openly. Fails if it does not answer.
+    fn shares(server: &str) -> io::Result<Vec<String>> {
         let mut buffer = std::ptr::null_mut();
         let (mut read, mut total) = (0, 0);
         let mut names = Vec::new();
@@ -186,63 +237,88 @@ mod places {
             if !buffer.is_null() {
                 NetApiBufferFree(Some(buffer.cast()));
             }
+            if result != 0 {
+                return Err(io::Error::from_raw_os_error(result as i32));
+            }
         }
-        names
+        Ok(names)
     }
 
-    /// Every drive, and the shares of the servers that this PC uses already.
-    pub fn starts(near: &[String]) -> Vec<PathBuf> {
-        let mut starts = Vec::new();
-        let mut mapped = Vec::new();
-        let mut servers = BTreeMap::new();
-        let mut know = |location: &str| {
-            if let Some(server) = server_of(location) {
-                servers.insert(server.to_lowercase(), server.to_owned());
-            }
-        };
+    /// The drives of this PC, with the share behind each mapped one.
+    fn drives() -> Vec<(String, Option<String>)> {
         let present = unsafe { GetLogicalDrives() };
-        for letter in ('A'..='Z').filter(|&letter| present & (1 << (letter as u32 - 65)) != 0) {
-            let root = format!("{letter}:\\");
-            let kind = unsafe { GetDriveTypeW(&HSTRING::from(&root)) };
-            if kind == REMOTE {
-                if let Some(share) = share_of(&format!("{letter}:")) {
-                    know(&share);
-                    mapped.push(share.to_lowercase());
-                }
-            }
-            if [REMOVABLE, FIXED, REMOTE].contains(&kind) {
-                starts.push(PathBuf::from(root));
+        ('A'..='Z')
+            .filter(|&letter| present & (1 << (letter as u32 - 65)) != 0)
+            .filter_map(|letter| {
+                let root = format!("{letter}:\\");
+                let kind = unsafe { GetDriveTypeW(&HSTRING::from(&root)) };
+                let share = (kind == REMOTE)
+                    .then(|| share_of(&format!("{letter}:")))
+                    .flatten();
+                [REMOVABLE, FIXED, REMOTE]
+                    .contains(&kind)
+                    .then_some((root, share))
+            })
+            .collect()
+    }
+
+    /// Every drive, and the servers that this PC uses already.
+    pub fn all(near: &[String]) -> Vec<String> {
+        let mut servers = BTreeMap::new();
+        let mut places = Vec::new();
+        let drives = drives();
+        let shares = drives.iter().filter_map(|(_, share)| share.as_ref());
+        for location in shares.chain(near) {
+            if let Some(server) = server_of(location) {
+                servers.insert(server.to_lowercase(), format!(r"\\{server}"));
             }
         }
-        near.iter().for_each(|location| know(location));
-        for server in servers.values() {
-            for share in shares(server) {
-                let share = format!(r"\\{server}\{share}");
-                // It would be found twice.
-                if !mapped.contains(&share.to_lowercase()) {
-                    starts.push(PathBuf::from(share));
-                }
-            }
-        }
-        starts
+        places.extend(drives.into_iter().map(|(root, _)| root));
+        places.extend(servers.into_values());
+        places
+    }
+
+    /// What a server shares, without what this PC has as a drive: that would be found twice.
+    pub fn on_server(server: &str) -> io::Result<Vec<PathBuf>> {
+        let mapped: Vec<_> = drives()
+            .into_iter()
+            .filter_map(|(_, share)| Some(share?.to_lowercase()))
+            .collect();
+        Ok(shares(server)?
+            .into_iter()
+            .map(|share| format!(r"\\{server}\{share}"))
+            .filter(|share| !mapped.contains(&share.to_lowercase()))
+            .map(PathBuf::from)
+            .collect())
     }
 }
 
 #[cfg(not(windows))]
 mod places {
-    pub fn starts(_near: &[String]) -> Vec<std::path::PathBuf> {
+    pub fn all(_near: &[String]) -> Vec<String> {
         Vec::new()
+    }
+    pub fn on_server(_server: &str) -> std::io::Result<Vec<std::path::PathBuf>> {
+        Ok(Vec::new())
     }
 }
 
-/// Finds folders that hold a marker file, or most of the names of one of the
-/// `wanted` folders. `near` are folders whose servers may share others as well.
+/// Where library folders of other PCs may be: drives such as "M:\", and
+/// servers such as "\\PC". `near` are folders whose servers count too.
 #[tauri::command]
-pub async fn find_folders(
-    wanted: Vec<Vec<String>>,
-    near: Vec<String>,
-) -> Result<Vec<Found>, String> {
-    in_background(move || Ok(find(&places::starts(&near), &wanted))).await
+pub async fn places_to_search(near: Vec<String>) -> Result<Vec<String>, String> {
+    in_background(move || Ok(places::all(&near))).await
+}
+
+/// Looks in one drive, server or folder for folders that hold a marker file, or
+/// most of the names of one of the `wanted` folders.
+#[tauri::command]
+pub async fn search_place(place: String, wanted: Vec<Vec<String>>) -> Result<Search, String> {
+    in_background(move || match bare_server(&place) {
+        Some(server) => search_all(&places::on_server(server)?, &wanted),
+        None => search_all(&[PathBuf::from(place)], &wanted),
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -269,7 +345,11 @@ mod tests {
         fs::write(root.join("a/b/c/d").join(MARKER), "too deep").unwrap();
 
         let wanted = [vec!["friends".into(), "סדרה".into(), "gone".into()]];
-        let found = find(&[root.to_path_buf(), root.join("offline")], &wanted);
+        let offline = root.join("offline");
+        let result = search_all(&[root.to_path_buf(), offline.clone()], &wanted).unwrap();
+        assert!(result.complete);
+        assert!(search_all(&[offline], &wanted).is_err());
+        let found = result.found;
         let at = |path: &str| root.join(path).to_str().unwrap().to_owned();
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found.contains(&Found {
@@ -292,7 +372,12 @@ mod tests {
             folder(disk.path(), &format!("{n}/Friends"));
         }
         let wanted = [HashSet::from(["friends".to_owned()])];
-        assert_eq!(search(disk.path(), &wanted, 11).len(), 10);
+        let later = Instant::now() + TIME;
+        let some = search(disk.path(), &wanted, 11, later).unwrap();
+        assert_eq!((some.found.len(), some.complete), (10, false));
+        let late = search(disk.path(), &wanted, 11, Instant::now()).unwrap();
+        assert_eq!((late.found.len(), late.complete), (0, false));
+        assert!(search(disk.path(), &wanted, 99, later).unwrap().complete);
     }
 
     #[test]
@@ -301,17 +386,23 @@ mod tests {
         for other in [r"D:\Movies", r"\\?\D:\Movies", r"\\"] {
             assert_eq!(server_of(other), None);
         }
+        assert_eq!(bare_server(r"\\PC"), Some("PC"));
+        assert_eq!(bare_server(r"\\PC\"), Some("PC"));
+        assert_eq!(bare_server(r"\\PC\Movies"), None);
+        assert_eq!(bare_server(r"D:\"), None);
     }
 
     /// Asks the real Windows. The drive it runs from must be there.
     #[cfg(windows)]
     #[test]
-    fn drives_and_shares_are_listed() {
+    fn drives_and_servers_are_listed() {
         let here = std::env::current_dir().unwrap();
-        let starts = places::starts(&[r"\\localhost\any".into()]);
+        let places = places::all(&[r"\\localhost\any".into()]);
         assert!(
-            starts.iter().any(|start| here.starts_with(start)),
-            "{starts:?}"
+            places.iter().any(|place| here.starts_with(place)),
+            "{places:?}"
         );
+        assert!(places.contains(&r"\\localhost".to_owned()), "{places:?}");
+        assert!(places::on_server("no-such-server.invalid").is_err());
     }
 }

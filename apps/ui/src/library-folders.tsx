@@ -6,9 +6,12 @@ import {
   lookForFolders,
   missingFolders,
   recognizeFolder,
+  stopLooking,
   useFinderStatus,
+  type FinderStatus,
 } from "./folder-finder.ts";
 import { useWholeLibrary } from "./library-index.ts";
+import { LinkDialog, LinkSeveralDialog } from "./link-dialog.tsx";
 import { getLocalSettings, updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { native } from "./platform.ts";
 import {
@@ -40,6 +43,8 @@ export function LibraryFolders() {
   const finder = useFinderStatus();
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
+  const [linkingAll, setLinkingAll] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = services?.auth.currentUser?.uid;
   if (!services || !uid) return null;
@@ -48,7 +53,9 @@ export function LibraryFolders() {
   const counts = new Map<string, number>();
   for (const { rootId } of files.values()) counts.set(rootId, (counts.get(rootId) ?? 0) + 1);
   const nameOf = (id: string) => roots.get(id)?.name ?? folderName(rootLocations[id] ?? "Unknown");
-  const elsewhere = [...roots.keys()].filter((id) => rootLocations[id] === undefined);
+  const elsewhere = [...roots].flatMap(([id, { removing: isLeaving }]) =>
+    rootLocations[id] === undefined && !isLeaving ? [id] : [],
+  );
   const parts = finderParts(db, uid, roots, files);
 
   const add = async () => {
@@ -141,20 +148,58 @@ export function LibraryFolders() {
         </p>
       ))}
       {elsewhere.length > 0 && (
-        <p>
-          On your other PCs: <bdi>{elsewhere.map(nameOf).join(", ")}</bdi>. If this PC can reach one
-          of them, it can scan it and play its videos.{" "}
-          <button
-            disabled={finder.state === "looking"}
-            onClick={() => void lookForFolders(parts, true)}
-          >
-            {finder.state === "looking" ? "Looking…" : "Look for them on this PC"}
-          </button>{" "}
-          {finder.state === "done" && finder.used.length + finder.offered.length === 0 && (
-            <span role="status">None were found. You can also add a folder yourself.</span>
+        <>
+          <h3>On your other PCs</h3>
+          <p>Link a folder to its place on this PC, to scan it and play its videos here.</p>
+          {elsewhere.length > 1 && (
+            <p>
+              <button
+                className="primary"
+                disabled={isWorking(status)}
+                onClick={() => setLinkingAll(true)}
+              >
+                Link all from one folder…
+              </button>
+            </p>
           )}
-          {finder.state === "failed" && <span role="alert">The search did not work.</span>}
-        </p>
+          <ul className="folders">
+            {elsewhere.map((id) => (
+              <li key={id}>
+                <div>
+                  <h4>
+                    <bdi>{nameOf(id)}</bdi>
+                  </h4>
+                  <p>{plural(counts.get(id) ?? 0, "video")} · not linked on this PC</p>
+                </div>
+                <button
+                  disabled={isWorking(status)}
+                  aria-label={`Link ${nameOf(id)}`}
+                  onClick={() => setLinking(id)}
+                >
+                  Link…
+                </button>
+              </li>
+            ))}
+          </ul>
+          <Search finder={finder} onStart={() => void lookForFolders(parts, true)} />
+        </>
+      )}
+      {linkingAll && (
+        <LinkSeveralDialog
+          rootIds={elsewhere}
+          nameOf={nameOf}
+          parts={parts}
+          onClose={() => setLinkingAll(false)}
+        />
+      )}
+      {linking && (
+        <LinkDialog
+          key={linking}
+          rootId={linking}
+          name={nameOf(linking)}
+          parts={parts}
+          onClose={() => setLinking(null)}
+        />
       )}
       {Object.keys(rootLocations).length > 0 && (
         <p>
@@ -193,6 +238,43 @@ export function LibraryFolders() {
           </button>
         </form>
       </dialog>
+    </>
+  );
+}
+
+/** Looks for the folders of other PCs on this one, and says how far that is. */
+function Search({ finder, onStart }: { finder: FinderStatus; onStart: () => void }) {
+  const { state, looking, unanswered, used, offered } = finder;
+  return (
+    <>
+      <p>
+        {state === "looking" ? (
+          <button onClick={stopLooking}>Stop looking</button>
+        ) : (
+          <button onClick={onStart}>Look for them on this PC</button>
+        )}
+      </p>
+      {state === "looking" && (
+        <p role="status">
+          Looking
+          {looking.length > 0 && (
+            <>
+              {" "}
+              in <bdi>{looking.join(", ")}</bdi>
+            </>
+          )}
+          … This can take a minute or two. You can link a folder yourself meanwhile.
+        </p>
+      )}
+      {state === "done" && used.length + offered.length === 0 && (
+        <p role="status">None were found. Link them yourself above.</p>
+      )}
+      {state !== "looking" && unanswered.length > 0 && (
+        <p>
+          No answer from <bdi>{unanswered.join(", ")}</bdi>.
+        </p>
+      )}
+      {state === "failed" && <p role="alert">The search did not work.</p>}
     </>
   );
 }

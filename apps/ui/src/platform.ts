@@ -65,9 +65,14 @@ export const native = {
   /** Opens files; the answers are in the order of `paths`. */
   inspectVideos: (folder: string, paths: string[]) =>
     invoke<(FileFacts | { error: string })[]>("inspect_videos", { folder, paths }),
-  /** Looks for library folders on this PC and near it; use findFolders in folder-finder.ts. */
-  findFolders: (wanted: string[][], near: string[]) =>
-    invoke<FolderCandidate[]>("find_folders", { wanted, near }),
+  /** The drives of this PC, and the servers it uses, such as "\\\\PC". */
+  placesToSearch: (near: string[]) => invoke<string[]>("places_to_search", { near }),
+  /** Looks for library folders in one of those places, or in a folder; use folder-finder.ts. */
+  searchPlace: (place: string, wanted: string[][]) =>
+    invoke<{ found: FolderCandidate[]; complete: boolean }>("search_place", { place, wanted }),
+  /** Sizes in the order of `paths`, and null for a video that is not there. */
+  videoSizes: (folder: string, paths: string[]) =>
+    invoke<(number | null)[]>("video_sizes", { folder, paths }),
   /** Audio tracks and subtitles; use readTracks in tracks.ts. */
   readTracks: (folder: string, paths: string[]) =>
     invoke<TrackReport>("read_tracks", { folder, paths }),

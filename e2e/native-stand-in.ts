@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 interface Arguments {
   folder: string;
+  place: string;
   paths: string[];
   contents: string;
   wanted: string[][];
@@ -14,9 +15,11 @@ interface Arguments {
 /** What one simulated PC can reach. */
 interface Pc {
   name?: string;
-  /** Where find_folders looks: in these folders and one level below. */
+  /** Where the app looks for library folders: in these folders and one level below. */
   drives?: string[];
   readOnly?: boolean;
+  /** Network shares such as "\\\\PC\\Videos", and the folders of this computer behind them. */
+  shares?: Record<string, string>;
   /** Before 0.7.6, the files of a DVD were listed one by one. */
   listsDiscs?: () => boolean;
 }
@@ -35,7 +38,13 @@ export async function standInForNative(
   page: Page,
   nextFolder: () => string | null,
   more: Record<string, (args: never) => unknown> = {},
-  { name = "TEST-PC", drives = [], readOnly = false, listsDiscs = () => true }: Pc = {},
+  {
+    name = "TEST-PC",
+    drives = [],
+    readOnly = false,
+    shares = {},
+    listsDiscs = () => true,
+  }: Pc = {},
 ) {
   const marker = (folder: string) => join(folder, ".video-library-manager.json");
   const facts = async (path: string) => {
@@ -44,6 +53,15 @@ export async function standInForNative(
   };
   const content = async (path: string) =>
     (await stat(path)).isDirectory() ? (await readdir(path)).join() : readFile(path);
+  /** The folder behind a share, and any other path as it is. */
+  const local = (path: string) => {
+    const share = Object.keys(shares).find((one) => path.startsWith(one));
+    return share ? shares[share] + path.slice(share.length).replaceAll("\\", "/") : path;
+  };
+  const shared = (path: string) => {
+    const share = Object.keys(shares).find((one) => path.startsWith(shares[one]!));
+    return share ? share + path.slice(shares[share]!.length).replaceAll("/", "\\") : path;
+  };
   const commands: Record<string, (args: Arguments) => unknown> = {
     computer_name: () => name,
     pick_folder: nextFolder,
@@ -96,30 +114,36 @@ export async function standInForNative(
       if (readOnly) throw new Error("Access is denied.");
       return writeFile(marker(folder), contents, { flag: "wx" });
     },
-    async find_folders({ wanted }) {
+    places_to_search: () => drives,
+    async search_place({ place, wanted }) {
       const found = [];
-      for (const drive of drives) {
-        const below = await readdir(drive, { withFileTypes: true });
-        const folders = below.filter((entry) => entry.isDirectory());
-        for (const location of [drive, ...folders.map((folder) => join(drive, folder.name))]) {
-          const names = new Set(await readdir(location));
-          const resembles = wanted.flatMap((want, index) =>
-            want.some((one) => names.has(one)) ? [index] : [],
-          );
-          const text = existsSync(marker(location))
-            ? await readFile(marker(location), "utf8")
-            : null;
-          if (text !== null || resembles.length > 0)
-            found.push({ location, marker: text, resembles });
-        }
+      const below = await readdir(place, { withFileTypes: true });
+      const folders = below.filter((entry) => entry.isDirectory());
+      for (const inside of ["", ...folders.map((folder) => folder.name)]) {
+        const location = join(place, inside);
+        const names = new Set(await readdir(location));
+        const resembles = wanted.flatMap((want, index) =>
+          want.some((one) => names.has(one)) ? [index] : [],
+        );
+        const text = existsSync(marker(location)) ? await readFile(marker(location), "utf8") : null;
+        if (text !== null || resembles.length > 0)
+          found.push({ location: shared(location), marker: text, resembles });
       }
-      return found;
+      return { found, complete: true };
+    },
+    async video_sizes({ folder, paths }) {
+      await readdir(folder);
+      const sizes = paths.map((path) => facts(join(folder, path)).catch(() => null));
+      return (await Promise.all(sizes)).map((one) => one?.size ?? null);
     },
     ...(more as Record<string, (args: Arguments) => unknown>),
   };
   await page.exposeFunction("callNative", async (command: string, args: Arguments) => {
     if (!commands[command]) throw new Error(`No stand-in for ${command}`);
-    return (await commands[command](args)) ?? null;
+    const reached = { ...args };
+    if (args?.folder) reached.folder = local(args.folder);
+    if (args?.place) reached.place = local(args.place);
+    return (await commands[command](reached)) ?? null;
   });
   await page.addInitScript(() => {
     const { callNative } = window as unknown as {

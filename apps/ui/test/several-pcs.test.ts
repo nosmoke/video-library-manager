@@ -9,6 +9,7 @@ vi.stubGlobal("__FIREBASE_CONFIG__", null);
 vi.stubGlobal("__EMULATORS__", false);
 const { findFolders, missingFolders, recognizeFolder, usableAtOnce } =
   await import("../src/folder-finder.ts");
+const { findLink, findSeveral, typedLocation } = await import("../src/folder-link.ts");
 const { isScanDue } = await import("../src/automatic-scans.ts");
 const { markerFor } = await import("../src/scanner.ts");
 
@@ -25,6 +26,8 @@ const root = (more: Partial<LibraryRoot> = {}): LibraryRoot => ({
 
 let disks: Record<string, Record<string, number>>;
 let candidates: FolderCandidate[];
+let markers: Record<string, string>;
+let searched: string[];
 let asked: string[][];
 let reads: number;
 const names = Array.from({ length: 30 }, (_, n) => `Show ${n}/S01E01.mkv`);
@@ -38,22 +41,20 @@ const parts = {
   ]),
   files,
   native: {
-    findFolders: async (wanted: string[][]) => {
+    placesToSearch: async () => ["C:\\", "\\\\OFF"],
+    searchPlace: async (place: string, wanted: string[][]) => {
+      searched.push(place);
       asked = wanted;
-      return candidates;
+      if (place === "\\\\OFF") throw new Error("no answer");
+      return { found: candidates, complete: true };
     },
-    listVideos: async (folder: string) => {
+    videoSizes: async (folder: string, paths: string[]) => {
       if (!disks[folder]) throw new Error("offline");
-      return {
-        files: Object.entries(disks[folder]).map(([path, size]) => ({ path, size, modifiedAt: 1 })),
-        subtitles: [],
-        unreadable: [],
-        unusableNames: [],
-      };
+      return paths.map((path) => disks[folder]![path.toUpperCase()] ?? null);
     },
     readMarker: async (folder: string) => {
-      if (!disks[folder]) throw new Error("offline");
-      return null;
+      if (!disks[folder] && !markers[folder]) throw new Error("offline");
+      return markers[folder] ?? null;
     },
   },
   loadContents: async (ids: string[]) => {
@@ -65,8 +66,10 @@ const parts = {
 beforeEach(() => {
   const same = Object.fromEntries(names.map((path, n) => [path.toUpperCase(), n]));
   const otherSizes = Object.fromEntries(names.map((path) => [path, 999]));
-  disks = { "M:": same, "N:": otherSizes, "O:": { "Show 1/S01E01.mkv": 1 } };
+  disks = { "M:": same, "N:": otherSizes, "O:": { "SHOW 1/S01E01.MKV": 1 } };
   candidates = [];
+  markers = {};
+  searched = [];
   reads = 0;
 });
 
@@ -92,7 +95,12 @@ test("a marked folder is certain, and a similar one is offered", async () => {
     { location: "E:\\Movies", marker: markerFor("movies"), resembles: [] },
     { location: "F:\\Other", marker: markerFor("another library"), resembles: [0] },
   ];
-  const found = await findFolders(["tv", "movies"], {}, parts);
+  const steps: string[][] = [];
+  const { found, looking, unanswered } = await findFolders(["tv", "movies"], {}, parts, (step) =>
+    steps.push(step.looking),
+  );
+  expect(steps[0]).toEqual(["C:\\", "\\\\OFF"]);
+  expect([looking, unanswered]).toEqual([[], ["\\\\OFF"]]);
   expect(asked[0]).toHaveLength(30);
   expect(found).toEqual([
     { rootId: "tv", location: "M:", isMarked: false },
@@ -103,6 +111,83 @@ test("a marked folder is certain, and a similar one is offered", async () => {
   expect(usableAtOnce(found, { movies: "D:\\Movies" })).toEqual([]);
   const twice = [...found, { rootId: "movies", location: "G:\\Copy", isMarked: true }];
   expect(usableAtOnce(twice, {})).toEqual([]);
+});
+
+test("a typed place is understood as people write it", () => {
+  const places = {
+    ' "\\\\PC\\My Movies\\" ': "\\\\PC\\My Movies",
+    "//pc/movies": "\\\\pc\\movies",
+    "\\\\PC\\": "\\\\PC",
+    "m:": "m:\\",
+    "M:\\Movies\\": "M:\\Movies",
+    "\\\\PC\\סרטים": "\\\\PC\\סרטים",
+  };
+  for (const [typed, place] of Object.entries(places)) expect(typedLocation(typed)).toBe(place);
+  for (const wrong of ["", "Movies", "PC\\Movies", "\\\\?\\D:\\Movies", "\\\\"])
+    expect(typedLocation(wrong), wrong).toBeNull();
+});
+
+test("a folder is linked where the person says, if its videos are there", async () => {
+  const link = (typed: string, here = {}) => findLink("tv", typed, here, parts);
+  disks = { ...disks, "\\\\PC\\TV": disks["M:"]!, "\\\\PC\\Few": disks["O:"]!, "D:\\Empty": {} };
+  expect(await link("\\\\PC\\TV\\")).toEqual({ state: "found", location: "\\\\PC\\TV" });
+  expect(searched).toEqual([]);
+  expect(await link("\\\\PC\\Few")).toEqual({
+    state: "unsure",
+    location: "\\\\PC\\Few",
+    here: 1,
+    of: 30,
+  });
+  await expect(link("D:\\Empty")).rejects.toThrow("None of the videos of “Folder”");
+  await expect(link("\\\\OFF\\TV")).rejects.toThrow("cannot open \\\\OFF\\TV");
+  await expect(link("\\\\OFF")).rejects.toThrow("cannot open \\\\OFF");
+  await expect(link("TV")).rejects.toThrow("full path");
+  await expect(link("\\\\PC\\TV", { movies: "\\\\PC\\TV\\Movies" })).rejects.toThrow("contains");
+  markers["D:\\Empty"] = markerFor("movies");
+  await expect(link("D:\\Empty")).rejects.toThrow("and not “Folder”");
+});
+
+test("a folder is also found below the place that the person typed", async () => {
+  disks["\\\\PC\\Media"] = {};
+  candidates = [{ location: "\\\\PC\\Media\\Shows", marker: markerFor("tv"), resembles: [] }];
+  const link = (typed: string) => findLink("tv", typed, {}, parts);
+  const found = { state: "found", location: "\\\\PC\\Media\\Shows" };
+  expect(await link("\\\\PC\\Media")).toEqual(found);
+  expect(await link("\\\\PC")).toEqual(found);
+  candidates.push({ ...candidates[0]!, location: "\\\\PC\\Media\\Copy" });
+  await expect(link("\\\\PC")).rejects.toThrow("more than once");
+});
+
+test("several folders are linked from the one that holds them", async () => {
+  const several = {
+    ...parts,
+    roots: new Map([
+      ["tv", root({ name: "TV Series" })],
+      ["movies", root({ name: "Movies" })],
+      ["short", root({ name: "Short Films" })],
+      ["old", root({ name: "Old" })],
+    ]),
+  };
+  const ids = [...several.roots.keys()];
+  disks["\\\\PC\\Videos\\TV Series"] = disks["M:"]!;
+  markers["\\\\PC\\Videos\\Movies"] = markerFor("movies");
+  // This one has another name here, and lies deeper.
+  candidates = [
+    { location: "\\\\PC\\Videos\\Kids\\Shorts", marker: markerFor("short"), resembles: [] },
+  ];
+  const { found, missing } = await findSeveral(ids, "\\\\PC\\Videos", {}, several);
+  expect(Object.fromEntries(found)).toEqual({
+    tv: "\\\\PC\\Videos\\TV Series",
+    movies: "\\\\PC\\Videos\\Movies",
+    short: "\\\\PC\\Videos\\Kids\\Shorts",
+  });
+  expect(Object.fromEntries(missing)).toEqual({ old: [] });
+
+  // Nothing is searched when each is there under its own name.
+  searched = [];
+  expect((await findSeveral(["tv", "movies"], "\\\\PC\\Videos", {}, several)).found.size).toBe(2);
+  expect(searched).toEqual([]);
+  await expect(findSeveral(["old"], "\\\\OFF", {}, several)).rejects.toThrow("cannot open");
 });
 
 test.each<[string, boolean, Parameters<typeof isScanDue>]>([

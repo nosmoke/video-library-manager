@@ -18,7 +18,7 @@ test.afterEach(() => rm(disk, { recursive: true, force: true }));
 async function openPc(
   browser: Browser,
   name: string,
-  pc: { drives?: string[]; readOnly?: boolean },
+  pc: { drives?: string[]; readOnly?: boolean; shares?: Record<string, string> },
 ) {
   const page = await (await browser.newContext()).newPage();
   let next: string | null = null;
@@ -115,4 +115,38 @@ test("two PCs scan at once, and one takes the folder out of the library", async 
   expect(await files()).toBe(0);
   await first.page.context().close();
   await second.page.context().close();
+});
+
+test("folders are linked by hand, one by one and all from one share", async ({ browser }) => {
+  const videos = join(disk, "D", "Videos");
+  await putVideos(videos, ["Movies/Up.mkv", "Short Films/a.mkv", "Kids/Shows/b.mkv"]);
+  const first = await openPc(browser, "FIRST", {});
+  for (const name of ["Movies", "Short Films", "Kids/Shows"]) await first.add(join(videos, name));
+  await scan(first.page);
+  await finished(first.page, "3 new.");
+
+  const { page } = await openPc(browser, "SECOND", { shares: { "\\\\PC\\Videos": videos } });
+  await expect(page.getByText("None were found")).toBeVisible();
+  await page.getByRole("button", { name: "Link Movies" }).click();
+  const place = page.getByLabel("Network share, drive or folder");
+  await place.fill("\\\\PC\\Videos\\Short Films");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("This is your library folder “Short Films”")).toBeVisible();
+  await place.fill("\\\\PC\\Videos\\Movies");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("\\\\PC\\Videos\\Movies", { exact: true })).toBeVisible();
+
+  await rm(join(videos, "Kids"), { recursive: true });
+  await page.getByRole("button", { name: "Link all from one folder…" }).click();
+  await place.fill("\\\\PC\\Videos");
+  await page.getByRole("button", { name: "Link them" }).click();
+  await expect(page.getByText("1 of 2 folders linked.")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("not found")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Link Shows" })).toBeVisible();
+  await scan(page);
+  await finished(page, "no changes.");
+  await first.page.context().close();
+  await page.context().close();
 });
