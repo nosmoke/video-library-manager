@@ -50,7 +50,10 @@ export function IdentificationPage() {
 
   const waiting = useMemo(() => unidentified(library).length, [library]);
   const toReview = useMemo(
-    () => [...library.files.values()].filter((file) => file.needsReview && !file.missing).length,
+    () =>
+      [...library.files].filter(
+        ([id, file]) => file.needsReview && !file.missing && !library.ignored.has(id),
+      ).length,
     [library],
   );
   const turn = (on: boolean) => {

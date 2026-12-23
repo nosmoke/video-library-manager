@@ -1,6 +1,7 @@
 import type { FileEntry, ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
+import { setIgnored } from "../ignored.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { asIdentifyError } from "./problem.ts";
@@ -37,6 +38,14 @@ export function ReviewPage() {
     );
   };
 
+  const ignore = (item: ReviewItem) =>
+    setIgnored(
+      library,
+      item.files.map(([id]) => id),
+      true,
+      library.titles.get(item.titleId)?.name,
+    );
+
   return (
     <>
       <h1>Review</h1>
@@ -61,6 +70,7 @@ export function ReviewPage() {
                 Correct
               </button>
               <button onClick={() => setChanging(item.files.map(([id]) => id))}>Change…</button>
+              <button onClick={() => ignore(item)}>Ignore</button>
             </div>
           </li>
         ))}

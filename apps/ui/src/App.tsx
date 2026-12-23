@@ -10,6 +10,7 @@ import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
+import { toggleIgnored, useIgnored } from "./ignored.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -32,7 +33,7 @@ export function App() {
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
   const db = services?.db ?? null;
-  const library = useLibraryIndex(db, uid);
+  const library = useIgnored(db, uid, useLibraryIndex(db, uid));
   const roots = useLibraryRoots(db, uid);
   useScanner(db, uid, library, roots);
   useFolderFinder(db, uid, library, roots);
@@ -86,6 +87,15 @@ export function App() {
       available: isOpen,
       onItem: true,
       run: (target) => startCorrecting(target, library),
+    },
+    {
+      id: "ignore",
+      label: "Ignore, or stop ignoring",
+      group: "Title",
+      keys: ["x"],
+      available: isOpen && library.ready,
+      onItem: true,
+      run: (target) => toggleIgnored(library, target),
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
     {

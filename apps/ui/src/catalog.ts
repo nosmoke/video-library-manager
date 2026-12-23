@@ -5,8 +5,8 @@ import { services } from "./firebase.ts";
 import { useLibrary, type LibraryIndex } from "./library-index.ts";
 import { doc, getDoc, getDocFromCache, onRecord, type Bytes } from "./metered.ts";
 
-export const useBuiltCatalog = ({ titles, files }: LibraryIndex): Catalog =>
-  useMemo(() => buildCatalog(titles, files), [titles, files]);
+export const useBuiltCatalog = ({ titles, files, ignored }: LibraryIndex): Catalog =>
+  useMemo(() => buildCatalog(titles, files, ignored), [titles, files, ignored]);
 
 export const CatalogContext = createContext<Catalog>(buildCatalog(new Map(), new Map()));
 

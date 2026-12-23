@@ -124,12 +124,13 @@ function History({ profile }: { profile: ProfileRef }) {
 
   const days = new Map<string, NamedHistoryEntry[]>();
   for (const entry of entries) {
+    if (entry.fileId !== null && library.ignored.has(entry.fileId)) continue;
     const day = localDay(new Date(entry.startedAt));
     days.set(day, [...(days.get(day) ?? []), entry]);
   }
   return (
     <>
-      {state === "ready" && entries.length === 0 && (
+      {state === "ready" && days.size === 0 && next === null && (
         <section className="empty">
           <h2>Nothing here yet</h2>
           <p>Videos appear here when you play them or mark them as watched.</p>

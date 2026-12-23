@@ -121,7 +121,7 @@ test("the website shows no Windows-only features", async ({ page, isMobile }) =>
   const bar = page.getByRole("navigation").getByRole("link");
   const first = ["Home", "Movies", "TV series"];
   const others =
-    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Favorites,Wishlist,History,Files,Review,Usage,Settings,About".split(
+    "Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Favorites,Wishlist,History,Files,Ignored,Review,Usage,Settings,About".split(
       ",",
     );
   if (isMobile) {

@@ -61,6 +61,7 @@ const paths: [string, object][] = [
   [libraryPath(OWNER_ID), { formatVersion: 1 }],
   ...[
     ...Object.values(SAMPLES),
+    ["settings/ignored", { files: { f: true }, folders: [{ rootId: "r", path: "Raw" }] }] as const,
     ["profiles/p/items/title_t", {}] as const,
     ["profiles/p/history/h", {}] as const,
   ].map(([path, data]): [string, object] => [inLibrary(path), data]),

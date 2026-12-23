@@ -54,24 +54,24 @@ export function useWatching(): Watching {
 }
 
 const NO_FILES: readonly LibraryFile[] = [];
-const byTitle = new WeakMap<LibraryIndex["files"], Map<string, LibraryFile[]>>();
+const byTitle = new WeakMap<LibraryIndex, Map<string, LibraryFile[]>>();
 
-/** All files of a title, extras included. Grouped once for each state of the library. */
+/** All files of a title that are not ignored, extras included. Grouped once for each state of the library. */
 export function filesOf(library: LibraryIndex, target: ItemTarget): readonly LibraryFile[] {
   if (target.type === "file") {
     const file = library.files.get(target.id);
     return file ? [{ ...file, id: target.id }] : NO_FILES;
   }
-  let groups = byTitle.get(library.files);
+  let groups = byTitle.get(library);
   if (!groups) {
     groups = new Map();
     for (const [id, file] of library.files) {
-      if (file.titleId === null) continue;
+      if (file.titleId === null || library.ignored.has(id)) continue;
       const group = groups.get(file.titleId);
       if (group) group.push({ ...file, id });
       else groups.set(file.titleId, [{ ...file, id }]);
     }
-    byTitle.set(library.files, groups);
+    byTitle.set(library, groups);
   }
   return groups.get(target.id) ?? NO_FILES;
 }

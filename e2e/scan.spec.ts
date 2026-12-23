@@ -160,6 +160,9 @@ test("a scan pauses at 80% of the daily writes", async ({ page }) => {
   await openThisPc(page);
   await page.getByRole("button", { name: "Add a folder…" }).click();
   await expect(page.getByText("not completely scanned yet")).toBeVisible();
+  // The page is loaded again below, which would cut off a write that is still being sent.
+  const uid = await ownerId();
+  await expect.poll(async () => (await list(`libraries/${uid}/roots`)).length).toBe(1);
   await setUsedWrites(page, 15_800);
 
   await page.getByRole("button", { name: "Scan now" }).click();
@@ -193,4 +196,44 @@ test("a folder can be taken out of the library", async ({ page }) => {
   expect(await list(`libraries/${uid}/files`)).toEqual([]);
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+});
+
+test("ignored videos and folders stay ignored after moves, renames and new files", async ({
+  page,
+}) => {
+  await putVideos(folder, ["Raw/a.mkv", "Raw/b.mkv", "Movies/junk.mkv", "Movies/good.mkv"]);
+  await openThisPc(page);
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "4 new.");
+  const rows = page.locator("main .files tbody tr");
+  await page.goto("/#/files");
+  await page.getByRole("checkbox", { name: "Choose junk.mkv" }).check();
+  await page.getByRole("button", { name: "Ignore", exact: true }).click();
+  await rows.filter({ hasText: "a.mkv" }).getByRole("link", { name: "Raw" }).click();
+  await page.getByRole("button", { name: "Ignore this folder" }).click();
+
+  await putVideos(folder, ["Raw/new.mkv"]);
+  await rename(join(folder, "Movies/junk.mkv"), join(folder, "Movies/renamed.mkv"));
+  await page.goto("/#/this-pc");
+  await page.getByRole("button", { name: "Scan now" }).click();
+  await expect(main(page).getByText("Scan finished: 1 new, 1 moved")).toBeVisible();
+  await page.goto("/#/files");
+  await expect(rows).toHaveCount(1);
+  const marks = async () => {
+    const all = await list(`libraries/${await ownerId()}/settings`);
+    const map = all.find(({ name }) => name.endsWith("/ignored"))?.fields.files as
+      { mapValue: { fields: object } } | undefined;
+    return Object.keys(map?.mapValue.fields ?? {}).length;
+  };
+  // The new one gets a mark of its own, so that it stays ignored when its folder is renamed.
+  await expect.poll(marks, { timeout: 15_000 }).toBe(4);
+
+  await rename(join(folder, "Raw"), join(folder, "Footage"));
+  await page.goto("/#/this-pc");
+  await page.getByRole("button", { name: "Scan now" }).click();
+  await expect(main(page).getByText("Scan finished: 3 moved")).toBeVisible();
+  await page.goto("/#/files");
+  await expect(rows).toHaveCount(1);
+  await page.goto("/#/ignored");
+  await expect(rows).toHaveCount(4);
 });

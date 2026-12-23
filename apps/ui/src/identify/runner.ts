@@ -70,7 +70,9 @@ const MINUTE = 60_000;
 const START_AFTER = 20_000;
 
 export function unidentified(library: LibraryIndex): [string, FileEntry][] {
-  return [...library.files].filter(([, file]) => file.titleId === null && !file.missing);
+  return [...library.files].filter(
+    ([id, file]) => file.titleId === null && !file.missing && !library.ignored.has(id),
+  );
 }
 
 /** One file for each title that has neither a poster nor a still image. */
@@ -78,6 +80,7 @@ export function wantStill(library: LibraryIndex, skip: Backend["noStill"]): [str
   const chosen = new Map<string, [string, FileEntry]>();
   const done = new Set<string>();
   for (const [id, file] of library.files) {
+    if (library.ignored.has(id)) continue;
     const title = file.titleId === null ? undefined : library.titles.get(file.titleId);
     if (!title || title.posterPath) continue;
     if (file.hasThumbnail) done.add(file.titleId!);
@@ -282,7 +285,11 @@ export class Runner {
     const items = groupItems(ask);
     const perRound = ITEMS_PER_QUESTION * PARALLEL;
     for (let i = 0; i < items.length && active(); i += perRound) {
-      const part = items.slice(i, i + perRound);
+      // A video may have been ignored since this began.
+      const part = items
+        .slice(i, i + perRound)
+        .filter((item) => item.files.some(({ id }) => !this.#library?.ignored.has(id)));
+      if (part.length === 0) continue;
       const count = part.reduce((sum, item) => sum + item.files.length, 0);
       // Before asking, so that no answer is wasted.
       this.#needRoom(writesFor(count, part.length), count + part.length);
@@ -324,7 +331,7 @@ export class Runner {
     };
     for (const [n, [fileId, file]] of wanted.entries()) {
       if (!active()) break;
-      if (!unreachable.has(file.rootId)) {
+      if (!unreachable.has(file.rootId) && !this.#library?.ignored.has(fileId)) {
         if (ready.length === 0) this.#needRoom(3 * STILLS_AT_ONCE, STILLS_AT_ONCE);
         try {
           const still = await backend.still(file);

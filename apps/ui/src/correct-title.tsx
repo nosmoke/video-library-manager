@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { CorrectDialog } from "./identify/correct-dialog.tsx";
+import { setIgnored, toggleIgnored, useIgnoreChoice, videosOf } from "./ignored.ts";
 import { useLibrary, type LibraryIndex } from "./library-index.ts";
 import { currentStep, go, goBack, href, replace, type Route } from "./route.ts";
 import { formatNumber, plural } from "./text.ts";
@@ -28,14 +29,6 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
-
-/** Missing videos too, or they would come back under the wrong title. */
-const videosOf = ({ type, id }: ItemTarget, { files }: LibraryIndex): string[] =>
-  type === "file"
-    ? files.has(id)
-      ? [id]
-      : []
-    : [...files].filter(([, file]) => file.titleId === id).map(([fileId]) => fileId);
 
 /** Opens the dialog for a single video. Of several, the title's page lets a person choose. */
 export function startCorrecting(target: ItemTarget, library: LibraryIndex): void {
@@ -110,6 +103,12 @@ export function CorrectionArea({
     setLeft(new Set());
   }
 
+  const ignoreChosen = () => {
+    setIgnored(library, chosen, true, library.titles.get(target.id)?.name);
+    stopChoosing(target.id);
+  };
+  useIgnoreChoice(isChoosing && chosen.size > 0 ? ignoreChosen : null);
+
   return (
     <ChoosingContext value={isChoosing ? choosing : null}>
       {children}
@@ -122,6 +121,9 @@ export function CorrectionArea({
             {chosen.size === 0 ? "Choose all" : "Choose none"}
           </button>
           <button onClick={() => stopChoosing(target.id)}>Cancel</button>
+          <button disabled={chosen.size === 0} onClick={ignoreChosen}>
+            Ignore
+          </button>
           <button className="primary" disabled={chosen.size === 0} onClick={() => ask([...chosen])}>
             Change…
           </button>
@@ -131,16 +133,21 @@ export function CorrectionArea({
   );
 }
 
-/** Opens the correction from a title's page. */
-export function CorrectButton({ target }: { target: ItemTarget }) {
+/** Corrects or ignores videos from a title's page. */
+export function CorrectButtons({ target }: { target: ItemTarget }) {
   const library = useLibrary();
   const isChoosing = use(ChoosingContext) !== null;
-  const has = useMemo(() => videosOf(target, library).length > 0, [target, library]);
-  if (isChoosing || !has) return null;
+  const count = useMemo(() => videosOf(target, library).length, [target, library]);
+  if (isChoosing || count === 0) return null;
+  const correct = () => startCorrecting(target, library);
   return (
-    <button className="correct-button" onClick={() => startCorrecting(target, library)}>
-      Change what this is…
-    </button>
+    <div className="correct-buttons">
+      <button onClick={correct}>Change what this is…</button>
+      {/* Of several videos, a person first chooses which. */}
+      <button onClick={count > 1 ? correct : () => toggleIgnored(library, target)}>
+        {count > 1 ? "Ignore…" : "Ignore"}
+      </button>
+    </div>
   );
 }
 

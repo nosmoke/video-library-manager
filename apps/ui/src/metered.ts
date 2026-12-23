@@ -24,6 +24,8 @@ import { usageMeter } from "./usage-meter.ts";
 export {
   Bytes,
   Timestamp,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteField,
   doc,
