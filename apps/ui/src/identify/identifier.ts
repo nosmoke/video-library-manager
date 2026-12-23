@@ -39,10 +39,10 @@ function noStillList(): Backend["noStill"] {
 function backendFor(store: Store): Backend {
   return {
     async settings() {
-      const { tmdbKey, ratingCountry } = await readSharedSettings(store);
+      const { tmdbKey, tmdbForClaude, ratingCountry } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
       return {
-        sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze() },
+        sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tmdbForClaude },
         country: ratingCountry,
       };
     },

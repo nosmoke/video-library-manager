@@ -4,7 +4,9 @@ import {
   SeriesFolders,
   answerFromName,
   betterOf,
-  chosenShow,
+  chosenTitle,
+  choiceFromTmdb,
+  lookAgain,
   createTvmaze,
   episodesFor,
   afterCheck,
@@ -199,7 +201,11 @@ const tmdbWith = (...all: TmdbDetails[]): Sources["tmdb"] => ({
     Promise.resolve(
       all
         .filter((d) => d.ref.type === type && normalizeName(d.name) === normalizeName(query))
-        .map((d) => ({ ...candidate(d.ref.id, d.name, d.year), type: d.ref.type })),
+        .map((d) => ({
+          ...candidate(d.ref.id, d.name, d.year),
+          type: d.ref.type,
+          originalName: d.originalName ?? d.name,
+        })),
     ),
   details: (ref: { id: number }) => Promise.resolve(all.find((d) => d.ref.id === ref.id) ?? null),
   findSeries: ({ tvdb }) =>
@@ -220,7 +226,14 @@ const resolve = (
   catalog: TitleFinder,
   tmdb = tmdbWith(details(603, "The Matrix")),
 ) =>
-  resolveItem(groupItems([file(path)])[0]!, a, catalog, { tmdb, tvmaze: tvmazeWith() }, "US", now);
+  resolveItem(
+    groupItems([file(path)])[0]!,
+    a,
+    catalog,
+    { tmdb, tvmaze: tvmazeWith(), tmdbForClaude: true },
+    "US",
+    now,
+  );
 
 describe("checking a match", () => {
   const minutes = (path: string, length: number) =>
@@ -234,7 +247,7 @@ describe("checking a match", () => {
     search: () => Promise.resolve(all.map((d) => candidate(d.ref.id, d.name, d.year))),
   });
   const find = (item: QuestionItem, a: Answer, tmdb: ReturnType<typeof tmdbWith>) =>
-    findTitle({ tmdb, tvmaze: tvmazeWith() }, item, a, "US");
+    findTitle({ tmdb, tvmaze: tvmazeWith(), tmdbForClaude: true }, item, a, "US");
 
   test("a translated name counts, and an unrelated movie of that year does not", async () => {
     const sen = answer({ title: "Sen to Chihiro", year: 2001 });
@@ -301,7 +314,55 @@ describe("checking a match", () => {
     expect(betterOf(first, { ...first, answer: answer({}) })).toBe(first);
   });
 
-  test("Claude is told nothing that comes from TMDB", () => {
+  test("Claude chooses between movies that the length does not settle", async () => {
+    const both = [
+      { ...movie(1, "Crash", 1996, 100), originalName: "Krash", posterPath: "/secret.jpg" },
+      movie(2, "Crash", 2004, 112),
+    ];
+    const crash = answer({ title: "Crash" });
+    delete crash.year;
+    const look = async (length: number, choice: string, tmdbForClaude = true) => {
+      const sources = { tmdb: tmdbWith(...both), tvmaze: tvmazeWith(), tmdbForClaude };
+      const one = minutes("Cronenberg/Crash.mkv", length);
+      const looked = [
+        { item: one, answer: crash, found: await findTitle(sources, one, crash, "US") },
+      ];
+      const asked: string[] = [];
+      await lookAgain(
+        (retries) => {
+          asked.push(retryQuestionFor(retries));
+          return Promise.resolve([{ ...crash, choice }]);
+        },
+        sources, "US", looked,
+      ); // prettier-ignore
+      return { asked, found: looked[0]!.found };
+    };
+    const { asked, found } = await look(106, "m1");
+    expect(found).toMatchObject({ details: { ref: { id: 1 } }, doubt: null });
+    // These fields and nothing else of TMDB's.
+    expect((JSON.parse(asked[0]!) as { choices: unknown }[])[0]!.choices).toEqual([
+      { key: "m1", name: "Crash", originalName: "Krash", year: 1996 },
+      { key: "m2", name: "Crash", year: 2004 },
+    ]);
+    expect((await look(106, "none")).found.doubt).toBe("several");
+    // Turned off, or not needed because the length fits only one of them.
+    expect((await look(106, "m1", false)).asked).toEqual([]);
+    expect((await look(112, "m1")).asked).toEqual([]);
+    // The length still counts.
+    expect((await look(20, "m2")).found.doubt).toBe("length");
+  });
+
+  test("Claude gets only the title and the year of a TMDB result", () => {
+    const all = {
+      ...candidate(1, "Dune", 2021),
+      originalName: "Dune",
+      overview: "x",
+      posterPath: "/x",
+    };
+    expect(choiceFromTmdb(all)).toEqual({ key: "m1", name: "Dune", year: 2021 });
+  });
+
+  test("without choices, the second question has only the first answer", () => {
     const question = retryQuestionFor([{ item: minutes("a.mkv", 90), previous: answer({}) }]);
     expect(JSON.parse(question)).toEqual([
       {
@@ -536,7 +597,11 @@ describe("series", () => {
   };
 
   test("TVmaze has the show, and TMDB only adds what it lacks", async () => {
-    const sources = { tmdb: tmdbWith(tmdbLost), tvmaze: tvmazeWith(show(123, "Lost", 4607)) };
+    const sources = {
+      tmdb: tmdbWith(tmdbLost),
+      tvmaze: tvmazeWith(show(123, "Lost", 4607)),
+      tmdbForClaude: true,
+    };
     const found = await findTitle(sources, item("S01E01"), lost, "US");
     expect(found).toMatchObject({
       doubt: null,
@@ -544,13 +609,13 @@ describe("series", () => {
       details: {
         tvmaze: { id: 123 }, ref: { id: 4607 }, genres: ["Drama"], originalName: "אבודים", ratingLabel: "PG-13",
       },
-      shows: [{ id: 123 }],
+      choices: [{ key: "v123" }],
     }); // prettier-ignore
     // Claude may see TVmaze's content, but none of TMDB's.
     const question = retryQuestionFor([
-      { item: item("S01E01"), previous: lost, shows: found.shows },
+      { item: item("S01E01"), previous: lost, choices: found.choices },
     ]);
-    expect(question).toContain('"id":123');
+    expect(question).toContain('"key":"v123"');
     for (const secret of ["אבודים", "TMDB genre", "PG-13", "4607"])
       expect(question).not.toContain(secret);
 
@@ -581,7 +646,7 @@ describe("series", () => {
     const long = { ...tmdbLost, episodeCounts: new Map([[1, 100]]) };
     const find = (...shows: TvmazeDetails[]) =>
       findTitle(
-        { tmdb: tmdbWith(long), tvmaze: tvmazeWith(...shows) },
+        { tmdb: tmdbWith(long), tvmaze: tvmazeWith(...shows), tmdbForClaude: true },
         item("S01E70", "S01E71"),
         lost,
         "US",
@@ -595,7 +660,7 @@ describe("series", () => {
   test("a name that only TMDB knows still leads to the show in TVmaze", async () => {
     const tmdb = tmdbWith({ ...tmdbLost, name: "Avudim" });
     const found = await findTitle(
-      { tmdb, tvmaze: tvmazeWith(show(123, "Lost", 4607)) },
+      { tmdb, tvmaze: tvmazeWith(show(123, "Lost", 4607)), tmdbForClaude: true },
       item("S01E01"),
       answer({ kind: "series", title: "Avudim" }),
       "US",
@@ -605,7 +670,11 @@ describe("series", () => {
 
   test("an older title moves to TVmaze when the numbers of its files allow it", async () => {
     const long = { ...tmdbLost, episodeCounts: new Map([[1, 100]]) };
-    const sources = { tmdb: tmdbWith(long), tvmaze: tvmazeWith(show(123, "Lost", 4607)) };
+    const sources = {
+      tmdb: tmdbWith(long),
+      tvmaze: tvmazeWith(show(123, "Lost", 4607)),
+      tmdbForClaude: true,
+    };
     const again = (episode: number) =>
       fetchAgain(sources, { tmdb: long.ref, tvmaze: null }, [{ season: 1, episode }], "US");
     const moved = (await again(5))!;
@@ -632,11 +701,18 @@ describe("series", () => {
     const sources = {
       tmdb: tmdbWith(),
       tvmaze: tvmazeWith(show(1, "Lost", null), show(2, "Lost", null, 1)),
+      tmdbForClaude: true,
     };
-    const other = { answer: lost, found: await chosenShow(sources, item("S01E01"), lost, 2, "US") };
+    const other = {
+      answer: lost,
+      found: await chosenTitle(sources, item("S01E01"), lost, "v2", "US"),
+    };
     expect(afterCheck(first("several"), other, false).found.details!.tvmaze!.id).toBe(2);
     // The show it chose does not have this episode, and the first one was clear.
-    const bad = { answer: lost, found: await chosenShow(sources, item("S01E05"), lost, 2, "US") };
+    const bad = {
+      answer: lost,
+      found: await chosenTitle(sources, item("S01E05"), lost, "v2", "US"),
+    };
     expect(afterCheck(first(null), bad, false).found).toMatchObject({
       details: { tvmaze: { id: 1 } },
       doubt: "disagreed",

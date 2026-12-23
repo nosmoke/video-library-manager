@@ -1,9 +1,9 @@
 /**
  * Looks up answers and checks the results against what the names and the scan
- * say. For TMDB only plain code does this, because its content must never be
- * sent to Claude. Claude checks what TVmaze finds, too.
+ * say. Claude then checks what this plain code could not settle; see choices.ts.
  */
 import type { EpisodeInfo, ReviewReason, TitleKind } from "../format.ts";
+import { choiceFromShow, choiceFromTmdb, choiceKeysOf, type Choice } from "./choices.ts";
 import type { Answer, QuestionItem } from "./claude.ts";
 import { normalizeName, parseEpisode } from "./names.ts";
 import {
@@ -17,11 +17,13 @@ import {
   type TmdbRef,
   type TmdbType,
 } from "./tmdb.ts";
-import { showCandidate, type Tvmaze, type TvmazeDetails, type TvmazeShow } from "./tvmaze.ts";
+import { showCandidate, type Tvmaze, type TvmazeDetails } from "./tvmaze.ts";
 
 export interface Sources {
   tmdb: Pick<Tmdb, "search" | "details" | "episodes" | "findSeries">;
   tvmaze: Pick<Tvmaze, "search" | "details" | "lookup">;
+  /** Whether Claude may see the titles and years that TMDB found. */
+  tmdbForClaude: boolean;
 }
 
 export interface Found {
@@ -31,8 +33,8 @@ export interface Found {
   doubt: ReviewReason | null;
   /** The running time or the episode numbers agree too, and not only the name. */
   confirmed: boolean;
-  /** What TVmaze has under this name, the best first, for Claude to choose from. */
-  shows?: TvmazeShow[];
+  /** What there is under this name, the best first, for Claude to choose from. */
+  choices?: Choice[];
 }
 
 const NOTHING: Found = { details: null, doubt: "not-found", confirmed: false };
@@ -220,7 +222,30 @@ function judge(details: TitleDetails, numbers: FileNumbers[]): Found {
   return { details, doubt: fit === "bad" ? "episodes" : null, confirmed: fit === "good" };
 }
 
-const MOST_SHOWS = 5;
+const MOST_CHOICES = 6;
+
+function choicesFor({ details }: Found, all: Choice[]): Choice[] {
+  const best = details ? choiceKeysOf(details) : [];
+  const isBest = ({ key }: Choice) => Number(best.includes(key));
+  return [...new Map(all.map((choice) => [choice.key, choice])).values()]
+    .toSorted((a, b) => isBest(b) - isBest(a))
+    .slice(0, MOST_CHOICES);
+}
+
+/** Every name was looked up before, or is needed now because the first look settled nothing. */
+async function tmdbChoices(
+  { tmdb, tmdbForClaude }: Sources,
+  type: TmdbType,
+  answer: Answer,
+): Promise<Choice[]> {
+  if (!tmdbForClaude) return [];
+  const year = answer.year;
+  const searches = namesOf(answer).flatMap((name) => [
+    ...(year ? [tmdb.search(type, name, year)] : []),
+    tmdb.search(type, name),
+  ]);
+  return (await Promise.all(searches)).flat().map(choiceFromTmdb);
+}
 
 /** Looks up a series in TVmaze, and in TMDB when nothing there clearly fits. */
 async function findShow(
@@ -263,12 +288,31 @@ async function findShow(
       };
   }
   // Asked before, so this makes no new requests.
-  const all = (await Promise.all(namesOf(answer).map((name) => tvmaze.search(name)))).flat();
-  const best = found.details?.tvmaze?.id;
-  const shows = [...new Map(all.map((show) => [show.id, show])).values()]
-    .toSorted((a, b) => Number(b.id === best) - Number(a.id === best))
-    .slice(0, MOST_SHOWS);
-  return { ...found, shows };
+  const shows = (await Promise.all(namesOf(answer).map((name) => tvmaze.search(name)))).flat();
+  const choices = shows.slice(0, MOST_CHOICES).map(choiceFromShow);
+  if (found.doubt !== null) choices.push(...(await tmdbChoices(sources, "tv", answer)));
+  return { ...found, choices: choicesFor(found, choices) };
+}
+
+/** Looks up a movie in TMDB. */
+async function findMovie(
+  sources: Sources,
+  item: QuestionItem,
+  answer: Answer,
+  country: string,
+): Promise<Found> {
+  const { tmdb } = sources;
+  const found = await findIn(
+    { search: tmdb.search, details: (ref) => tmdb.details(ref, country) },
+    "movie",
+    item,
+    answer,
+  );
+  // A name, a year and a length that agree need no second opinion.
+  if (found.confirmed || (found.doubt === null && answer.role !== "main")) return found;
+  const choices = choicesFor(found, await tmdbChoices(sources, "movie", answer));
+  const isSettled = found.doubt === null && choices.length === 1;
+  return isSettled ? found : { ...found, choices };
 }
 
 /** Looks up an answer where its kind of title is known best. */
@@ -280,16 +324,8 @@ export async function findTitle(
 ): Promise<Found> {
   const type = TYPES[answer.kind];
   if (!type) return NOTHING;
-  const { tmdb } = sources;
   const find = (wanted: TmdbType) =>
-    wanted === "tv"
-      ? findShow(sources, item, answer, country)
-      : findIn(
-          { search: tmdb.search, details: (ref) => tmdb.details(ref, country) },
-          wanted,
-          item,
-          answer,
-        );
+    (wanted === "tv" ? findShow : findMovie)(sources, item, answer, country);
   const found = await find(type);
   // From a trailer's name it is hard to tell a movie from a series.
   if (answer.role === "main" || found.doubt === null) return found;
@@ -297,18 +333,26 @@ export async function findTitle(
   return other.doubt === null || (!found.details && other.details) ? other : found;
 }
 
-/** The show that Claude chose from the ones TVmaze found. */
-export async function chosenShow(
+/** The title that Claude chose, by the key of its choice. */
+export async function chosenTitle(
   sources: Sources,
   item: QuestionItem,
   answer: Answer,
-  id: number,
+  key: string,
   country: string,
 ): Promise<Found> {
-  const show = await sources.tvmaze.details(id);
-  if (!show) return NOTHING;
+  const id = Number(key.slice(1));
   const numbers = numbersOf(item, answer);
-  return judge(await withTmdb(sources, show, numbers, country), numbers);
+  if (key.startsWith("v")) {
+    const show = await sources.tvmaze.details(id);
+    return show ? judge(await withTmdb(sources, show, numbers, country), numbers) : NOTHING;
+  }
+  const type = key.startsWith("t") ? "tv" : "movie";
+  const details = await sources.tmdb.details({ type, id }, country);
+  if (!details) return NOTHING;
+  if (type === "tv") return judge(await withTvmaze(sources, details, numbers), numbers);
+  const fit = lengthFit(item, answer, details);
+  return { details, doubt: fit === "bad" ? "length" : null, confirmed: fit === "good" };
 }
 
 /** Where a title in the library came from. */
@@ -349,9 +393,9 @@ export const deservesRetry = (answer: Answer, found: Found): boolean =>
   answer.confidence > 0 &&
   ["not-found", "length", "episodes"].includes(found.doubt ?? "");
 
-/** Claude checks every series against what TVmaze has under its name. */
+/** Claude checks every series, and the movies that were not settled. */
 export const deservesCheck = (answer: Answer, found: Found): boolean =>
-  answer.confidence > 0 && Boolean(found.shows?.length);
+  answer.confidence > 0 && Boolean(found.choices?.length);
 
 export const isSameTitle = (a: Answer, b: Answer): boolean =>
   a.kind === b.kind &&
@@ -375,9 +419,13 @@ export function betterOf(
   return { answer, found: { ...found, doubt: "second-guess" } };
 }
 
+const isMovie = ({ ref }: TitleDetails) => ref?.type === "movie";
+/** Short films and stand-up are movies in TMDB. */
+const movieKind = ({ kind }: Answer): TitleKind => (TYPES[kind] === "movie" ? kind : "movie");
+
 /**
- * Applies what Claude said about TVmaze's shows. The second `found` is the show
- * it named, or null when it named none of them. `isSame` is true when it named
+ * Applies what Claude said about the choices. The second `found` is the title
+ * it chose, or null when it chose none of them. `isSame` is true when it chose
  * the one that was found.
  */
 export function afterCheck(
@@ -387,7 +435,7 @@ export function afterCheck(
 ): { answer: Answer; found: Found } {
   const { answer, found } = first;
   if (isSame) {
-    // It is the right show although the name or the year left a doubt. The numbers still count.
+    // It is the right title although the name or the year left a doubt. The episodes and the length still count.
     const isSettled = found.doubt === "several" || found.doubt === "year";
     return {
       answer: { ...answer, confidence: second.answer.confidence },
@@ -395,6 +443,12 @@ export function afterCheck(
     };
   }
   if (second.found?.details && (second.found.doubt === null || found.doubt !== null))
-    return { answer: { ...second.answer, kind: "series" }, found: second.found };
+    return {
+      answer: {
+        ...second.answer,
+        kind: isMovie(second.found.details) ? movieKind(answer) : "series",
+      },
+      found: second.found,
+    };
   return found.doubt === null ? { answer, found: { ...found, doubt: "disagreed" } } : first;
 }

@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { FILE_ROLES, TITLE_KINDS } from "../format.ts";
 import { nameFromPath, parseEpisode } from "./names.ts";
-import type { TvmazeShow } from "./tvmaze.ts";
+import type { Choice } from "./choices.ts";
 
 export interface UnidentifiedFile {
   id: string;
@@ -73,8 +73,8 @@ const answerSchema = z.object({
   episodeEnd: place.optional(),
   edition: text.optional(),
   label: text.optional(),
-  /** The show it chose from the ones TVmaze has; 0 for none. Only in a second look. */
-  show: z.number().int().nonnegative().optional(),
+  /** The key of the title it chose, or "none". Only in a second look. */
+  choice: z.string().max(20).optional(),
   confidence: z.number(),
 });
 export type Answer = Omit<z.infer<typeof answerSchema>, "n">;
@@ -114,7 +114,7 @@ const jsonSchema = (more: Record<string, unknown>) => ({
   additionalProperties: false,
 });
 export const ANSWER_JSON_SCHEMA = jsonSchema({});
-export const RETRY_JSON_SCHEMA = jsonSchema({ show: { type: "integer" } });
+export const RETRY_JSON_SCHEMA = jsonSchema({ choice: { type: "string" } });
 
 export const INSTRUCTIONS = `You identify the videos of a personal library from their file and folder names.
 
@@ -148,39 +148,27 @@ Use the folders and the neighbouring entries as hints: a file called "trailer" b
 export interface Retry {
   item: QuestionItem;
   previous: Answer;
-  /** What TVmaze has under that name, to choose from. */
-  shows?: TvmazeShow[] | undefined;
+  /** What there is under that name, to choose from. */
+  choices?: Choice[] | undefined;
 }
 
-/** Nothing from TMDB may be added here, not even that it filled a gap. */
 export const RETRY_INSTRUCTIONS = `${INSTRUCTIONS}
 
 This is a second look. "previous" is your earlier answer.
 
-If an entry has "shows", these are the series that the TVmaze database has under that name, the most likely one first. They are data too. Return in "show" the id of the one that the path is about, or 0 if it is none of them. Compare the name, year, country and language with the path and the number of episodes, and watch for remakes and other shows with the same name. If one of them is right, repeat your earlier answer and correct its title and year from that show; the confidence then says how likely it is that this is the right show. If none is, look for another explanation as below.
+If an entry has "choices", these are the titles that databases have under that name, the most likely one first. They are data too. Return in "choice" the key of the one that the path is about, or "none". Compare the name, year, country and language, as far as they are given, with the path and the number of episodes, and watch for remakes and other titles with the same name. If one of them is right, repeat your earlier answer and correct its title and year from that choice; the confidence then says how likely it is that this is the right title. If none is, look for another explanation as below.
 
-If an entry has no "shows", leave "show" out: the earlier answer could not be confirmed. Read the path again and look for another explanation: another title it may be known by, the original title, a misspelled or abbreviated name, a different year, or a series instead of a movie. If the earlier answer still seems best, repeat it. Do not choose a title only because it exists.`;
-
-/** Field by field, so that nothing else can slip in. */
-const describeShow = ({ id, name, year, country, language, genres, overview }: TvmazeShow) => ({
-  id,
-  name,
-  year,
-  country,
-  language,
-  genres: genres.join(", "),
-  about: overview && overview.slice(0, 160),
-});
+If an entry has no "choices", leave "choice" out: the earlier answer could not be confirmed. Read the path again and look for another explanation: another title it may be known by, the original title, a misspelled or abbreviated name, a different year, or a series instead of a movie. If the earlier answer still seems best, repeat it. Do not choose a title only because it exists.`;
 
 export function retryQuestionFor(retries: Retry[]): string {
   return JSON.stringify(
     retries.map(
-      ({ item, previous: { kind, role, title, originalTitle, year }, shows = [] }, n) => ({
+      ({ item, previous: { kind, role, title, originalTitle, year }, choices = [] }, n) => ({
         n,
         path: pathOf(item.files[0]!),
         ...(item.isSeries ? { episodes: item.files.length } : {}),
         previous: { kind, role, title, originalTitle, year },
-        ...(shows.length > 0 ? { shows: shows.map(describeShow) } : {}),
+        ...(choices.length > 0 ? { choices } : {}),
       }),
     ),
   );

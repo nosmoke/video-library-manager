@@ -43,7 +43,7 @@ export function readClaudeOutput(output: string): unknown {
 export const askClaude = (items: QuestionItem[]) =>
   ask(INSTRUCTIONS, ANSWER_JSON_SCHEMA, questionFor(items), items);
 
-/** Asks to check the shows that were found, and to read names again that were not. */
+/** Asks to check the titles that were found, and to read names again that were not. */
 export const askClaudeAgain = (retries: Retry[]) =>
   ask(
     RETRY_INSTRUCTIONS,

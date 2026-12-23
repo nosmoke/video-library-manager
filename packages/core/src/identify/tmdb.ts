@@ -1,5 +1,5 @@
 /**
- * The Movie Database: the source for movies, and for what TVmaze lacks. Its content must never be sent to Claude and must be
+ * The Movie Database: the source for movies, and for what TVmaze lacks. Its content must be
  * refreshed within six months; see "Settled choices" in ROADMAP.md.
  */
 import { z } from "zod";

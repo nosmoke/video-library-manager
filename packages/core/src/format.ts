@@ -88,6 +88,8 @@ export const sharedSettingsSchema = z.looseObject({
   ratingCountryChangedAt: timestamp.default(0),
   /** The person's own TMDB key. Only their library holds it, never a build. */
   tmdbKey: z.string().nullable().default(null),
+  /** Whether Claude may see the titles and years that TMDB finds, to choose the right one. */
+  tmdbForClaude: z.boolean().default(true),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 

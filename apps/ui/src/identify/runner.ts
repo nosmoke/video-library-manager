@@ -9,19 +9,14 @@ import {
   SeriesFolders,
   answerFromName,
   groupItems,
-  betterOf,
-  deservesRetry,
-  afterCheck,
-  chosenShow,
-  deservesCheck,
   episodesFor,
   fetchAgain,
   findTitle,
-  isSameTitle,
+  lookAgain,
   placeItem,
   type Answer,
   type FileEntry,
-  type Found,
+  type Looked,
   type QuestionItem,
   type Retry,
   type Sources,
@@ -40,7 +35,7 @@ export interface Backend {
   settings(): Promise<{ sources: Sources; country: string }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   ask(items: QuestionItem[]): Promise<(Answer | null)[]>;
-  /** For answers that nothing confirmed, and to check the shows that were found. */
+  /** For answers that nothing confirmed, and to check what was found. */
   askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
@@ -313,7 +308,8 @@ export class Runner {
           answer: answers[n]!,
           found: await findTitle(sources, item, answers[n]!, country),
         });
-      if (active()) await lookAgain(backend, sources, country, looked);
+      if (active())
+        await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
       for (const { item, answer, found: match } of looked) {
         const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
         const episodes = details && (await episodesFor(sources, details));
@@ -394,55 +390,6 @@ export class Runner {
       }
       await backend.saveRefreshed(fresh);
     }
-  }
-}
-
-interface Looked {
-  item: QuestionItem;
-  answer: Answer;
-  found: Found;
-}
-
-/**
- * Lets Claude check the series that TVmaze found, and read the names again
- * where nothing fits. Keeps the better answer.
- */
-async function lookAgain(
-  backend: Backend,
-  sources: Sources,
-  country: string,
-  looked: Looked[],
-): Promise<void> {
-  const open = looked.filter(
-    ({ answer, found }) => deservesRetry(answer, found) || deservesCheck(answer, found),
-  );
-  const parts = Array.from({ length: Math.ceil(open.length / ITEMS_PER_QUESTION) }, (_, n) =>
-    open.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
-  );
-  const answers = await Promise.all(
-    parts.map((part) =>
-      backend.askAgain(
-        part.map(({ item, answer, found }) => ({ item, previous: answer, shows: found.shows })),
-      ),
-    ),
-  );
-  for (const [n, first] of open.entries()) {
-    const answer = answers.flat()[n];
-    if (!answer) continue;
-    const { item, found } = first;
-    const chosen = found.shows?.find((show) => show.id === answer.show);
-    if (chosen) {
-      const isSame = chosen.id === found.details?.tvmaze?.id;
-      const other = isSame ? null : await chosenShow(sources, item, answer, chosen.id, country);
-      Object.assign(first, afterCheck(first, { answer, found: other }, isSame));
-      continue;
-    }
-    let better: Pick<Looked, "answer" | "found"> = first;
-    if (!isSameTitle(answer, first.answer))
-      better = betterOf(first, { answer, found: await findTitle(sources, item, answer, country) });
-    if (better === first && answer.show === 0)
-      better = afterCheck(first, { answer, found: null }, false);
-    Object.assign(first, better);
   }
 }
 

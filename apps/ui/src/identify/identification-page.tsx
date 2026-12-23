@@ -157,6 +157,21 @@ export function IdentificationPage() {
           await changeSharedSettings(store, { tmdbKey: key });
         }}
       />
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings?.tmdbForClaude ?? true}
+          disabled={!settings}
+          onChange={(event) => {
+            if (store) void changeSharedSettings(store, { tmdbForClaude: event.target.checked });
+          }}
+        />
+        Let Claude choose between TMDB’s results
+      </label>
+      <p className="hint">
+        When the title, the year and the length do not settle it, Claude sees the titles and years
+        that TMDB found, and nothing else from TMDB.
+      </p>
     </>
   );
 }

@@ -1,6 +1,6 @@
 /**
  * TVmaze, the source for series. Its data is CC BY-SA 4.0, so it needs a credit
- * and may be shown to Claude, unlike TMDB's.
+ * and may be shown to Claude.
  */
 import { z } from "zod";
 import type { EpisodeInfo } from "../format.ts";
@@ -20,7 +20,7 @@ export interface ExternalIds {
   tvdb: number | null;
 }
 
-/** A search result. Nothing from TMDB may be added, because Claude gets to see it. */
+/** A search result. */
 export interface TvmazeShow {
   id: number;
   name: string;
