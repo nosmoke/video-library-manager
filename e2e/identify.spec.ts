@@ -148,7 +148,8 @@ test("scanned videos are identified, and a correction survives moving and rescan
   await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
   const share = page.getByLabel("Let Claude choose between TMDB’s results");
   await expect(share).toBeChecked();
-  await share.uncheck();
+  await share.click();
+  await expect(share).not.toBeChecked();
   const settings = `libraries/${await ownerId()}/settings`;
   await expect
     .poll(async () => (await list(settings)).some(({ fields }) => fields.tmdbForClaude))
