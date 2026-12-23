@@ -88,6 +88,17 @@ function closeMpc(): void {
 }
 test.afterEach(closeMpc);
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test.beforeAll(async () => {
+  // The very first start of MPC opens no file, seemingly until a question of its own is answered.
+  const program = await call<string | null>("find_player", { preset: "mpc" });
+  spawn(program!, { stdio: "ignore" });
+  await wait(8000);
+  closeMpc();
+  await wait(1000);
+});
+
 function video(...path: string[]): string {
   const file = join(folder, ...path);
   mkdirSync(dirname(file), { recursive: true });
@@ -112,15 +123,13 @@ for (const [description, path] of Object.entries(NAMES)) {
     // Without /new, MPC would hand the file to this window.
     const other = spawn(program!, [video("other.avi")], { stdio: "ignore" });
     await expect.poll(() => other.pid).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 4000));
+    await wait(4000);
 
     const id = await call<number>("play_video", { folder, file: video(...path), player: mpc });
     const ended = call<Report>("playback_report", { id });
-    await new Promise((resolve) => setTimeout(resolve, 14_000));
-    console.log(execFileSync("tasklist", ["/V", "/FI", "IMAGENAME eq mpc-hc64.exe"]).toString());
+    await wait(14_000);
     closeMpc();
     const report = await ended;
-    console.log(description, report);
     expect(report.handedOver).toBe(false);
     expect(report.openSeconds).toBeGreaterThan(8);
     expect(report.durationSeconds).toBeCloseTo(SECONDS, -1);

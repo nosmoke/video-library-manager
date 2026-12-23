@@ -289,7 +289,6 @@ mod windows {
             (data.dwData, units)
         };
         let text = String::from_utf16_lossy(&units);
-        eprintln!("DEBUG mpc {command:#x} {text:?}");
         FOLLOWING.with_borrow_mut(|following| {
             let Some(following) = following else { return };
             match command {
