@@ -62,3 +62,10 @@ test("every icon of the website exists", async ({ page, request }) => {
   const shown = page.getByRole("main").locator("img");
   await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
 });
+
+test("the sign-in screen is centered", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  const { x, width } = (await page.getByRole("main").boundingBox())!;
+  expect(x + width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
+});

@@ -557,6 +557,9 @@ select {
 .gate h1 {
   margin: 1rem 0;
 }
+.gate footer {
+  grid-area: auto;
+}
 .gate button {
   display: block;
   margin-top: 1.25rem;
