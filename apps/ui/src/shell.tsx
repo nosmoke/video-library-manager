@@ -1,0 +1,129 @@
+/** What surrounds every page: the menu, the top bar and the versions. */
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { PAGES, phoneBar, type Page } from "./navigation.tsx";
+import { appVersion, platform } from "./platform.ts";
+
+const phone = window.matchMedia("(max-width: 720px)");
+
+/** For what CSS alone cannot do. Must match the width in styles.css. */
+export const useIsPhone = (): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      phone.addEventListener("change", listener);
+      return () => phone.removeEventListener("change", listener);
+    },
+    () => phone.matches,
+  );
+
+export const Icon = ({ path }: { path: string }) => (
+  <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d={path} />
+  </svg>
+);
+
+const PageLink = ({ page, current }: { page: Page; current: string }) => (
+  <a href={`#/${page.id}`} aria-current={page.id === current ? "page" : undefined}>
+    <Icon path={page.icon} />
+    {page.label}
+  </a>
+);
+
+export function Shell({
+  current,
+  databaseVersion,
+  children,
+}: {
+  current: string;
+  databaseVersion: number | null;
+  children: ReactNode;
+}) {
+  const isPhone = useIsPhone();
+  const main = useRef<HTMLElement>(null);
+  // Arrow keys and Page Down should scroll the new page at once.
+  useEffect(() => {
+    main.current?.focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [current]);
+
+  return (
+    <div className="shell">
+      {isPhone ? (
+        <PhoneMenu current={current} />
+      ) : (
+        <nav aria-label="Main">
+          <span className="brand">
+            <img src="/icon.svg" alt="" width="28" height="28" />
+            Video Library
+          </span>
+          {PAGES.map((page, index) => (
+            <span
+              key={page.id}
+              className={
+                index > 0 && PAGES[index - 1]!.group !== page.group ? "new-group" : undefined
+              }
+            >
+              <PageLink page={page} current={current} />
+            </span>
+          ))}
+        </nav>
+      )}
+      <main ref={main} tabIndex={-1}>
+        {children}
+      </main>
+      <Versions databaseVersion={databaseVersion} />
+    </div>
+  );
+}
+
+function PhoneMenu({ current }: { current: string }) {
+  const { bar, more } = phoneBar(PAGES);
+  const sheet = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <nav aria-label="Main">
+        {bar.map((page) => (
+          <PageLink key={page.id} page={page} current={current} />
+        ))}
+        {more.length > 0 && (
+          <button
+            aria-haspopup="dialog"
+            className={more.some((page) => page.id === current) ? "current" : undefined}
+            onClick={() => sheet.current?.showModal()}
+          >
+            <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
+            More
+          </button>
+        )}
+      </nav>
+      <dialog
+        ref={sheet}
+        className="sheet menu-sheet"
+        aria-label="More pages"
+        // A tap on a page, or outside the sheet, closes it.
+        onClick={() => sheet.current?.close()}
+      >
+        {more.map((page) => (
+          <PageLink key={page.id} page={page} current={current} />
+        ))}
+      </dialog>
+    </>
+  );
+}
+
+export function Versions({
+  databaseVersion,
+  link,
+}: {
+  databaseVersion: number | null;
+  link?: boolean;
+}) {
+  return (
+    <footer>
+      <span>
+        {platform === "windows" ? "Windows app" : "Website"} {appVersion}
+      </span>
+      {databaseVersion !== null && <span>Database {databaseVersion}</span>}
+      {link && <a href="#/about">About</a>}
+    </footer>
+  );
+}
