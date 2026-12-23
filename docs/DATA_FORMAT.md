@@ -86,6 +86,12 @@ allowed account can read these counts, so the rules refuse any field that is not
 
 - `path` is relative to the library folder, with forward slashes and otherwise exactly as on disk.
   Compare paths with `pathKey`, because Windows ignores case.
+- A DVD or Blu-ray disc is one video, although it is many files. Its `path` ends in `VIDEO_TS` or
+  `BDMV`, which is a folder, or in `VIDEO_TS.IFO` when the files of a DVD lie directly in the folder of
+  the film. `size` is that of all its files, and `modifiedAt` that of the newest. `fingerprint` is made
+  from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
+  use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
+  which versions before 0.7.6 listed one by one.
 - Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.

@@ -122,8 +122,8 @@ jobs:
         run: |
           node scripts/render-rules.ts
           npm run build:windows -- --no-bundle --config '{"app":{"security":{"csp":null}}}'
-      - name: Install the media player that the tests use
-        run: choco install mpc-hc-clsid2 --yes --no-progress
+      - name: Install the media players that the tests use
+        run: choco install mpc-hc-clsid2 vlc --yes --no-progress
       - name: Install the app and test it
         shell: pwsh
         run: |

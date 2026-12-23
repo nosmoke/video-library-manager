@@ -1,4 +1,5 @@
 mod claude;
+mod disc;
 mod find;
 mod google;
 mod matroska;
