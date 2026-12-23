@@ -1,6 +1,7 @@
-//! Running time and picture size, as Windows itself shows them in Explorer.
+//! Running time and picture size of a video.
 
-use std::path::Path;
+use crate::matroska;
+use std::{fs::File, io::BufReader, path::Path};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct MediaInfo {
@@ -9,9 +10,25 @@ pub struct MediaInfo {
     pub height: Option<u32>,
 }
 
-/// Everything is empty for a damaged file or a format that Windows does not know.
-#[cfg(windows)]
+/// Everything is empty for a damaged file or an unknown format.
 pub fn read(path: &Path) -> MediaInfo {
+    let own = File::open(path)
+        .map(|file| matroska::read(&mut BufReader::new(file)))
+        .unwrap_or_default();
+    if own.duration_seconds.is_some() && own.height.is_some() {
+        return own;
+    }
+    let windows = read_with_windows(path);
+    MediaInfo {
+        duration_seconds: own.duration_seconds.or(windows.duration_seconds),
+        width: own.width.or(windows.width),
+        height: own.height.or(windows.height),
+    }
+}
+
+/// What Explorer shows in the details of a file.
+#[cfg(windows)]
+fn read_with_windows(path: &Path) -> MediaInfo {
     use windows::{
         core::{GUID, HSTRING},
         Win32::{
@@ -62,7 +79,7 @@ pub fn read(path: &Path) -> MediaInfo {
 
 /// Only so that the other tests also run on a developer's Mac or Linux PC.
 #[cfg(not(windows))]
-pub fn read(_: &Path) -> MediaInfo {
+fn read_with_windows(_: &Path) -> MediaInfo {
     MediaInfo::default()
 }
 

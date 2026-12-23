@@ -1,5 +1,6 @@
 mod claude;
 mod google;
+mod matroska;
 mod media;
 mod picker;
 mod scan;
