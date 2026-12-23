@@ -141,8 +141,8 @@ test("the usage counts match what the database received", async ({ page }) => {
   database.close();
   // Three batches: each index record is written once or twice, not once for every file.
   expect(database.writes.size).toBeLessThan(900 + 40);
-  // This device hears about its own index changes and the new scan time.
-  expect(after.reads - before.reads).toBeLessThan(45);
+  // Each index record is read again before it is changed, and this device hears about the change.
+  expect(after.reads - before.reads).toBeLessThan(80);
 
   await page.getByRole("link", { name: "Usage" }).click();
   const writes = (after.writes / 20_000) * 100;
@@ -164,7 +164,7 @@ test("a scan pauses at 80% of the daily writes", async ({ page }) => {
 
   await page.getByRole("button", { name: "Scan now" }).click();
   await expect(page.getByText(/Paused to stay within .* [\d,]+ videos are left/)).toBeVisible();
-  const saved = (await list(`libraries/${await ownerId()}/files?pageSize=300`)).length;
+  const saved = (await list(`libraries/${await ownerId()}/files`)).length;
   expect(saved).toBeGreaterThan(100);
   expect(saved).toBeLessThan(200);
   await page.reload();

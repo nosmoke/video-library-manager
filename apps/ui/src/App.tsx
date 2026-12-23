@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { useActions, useShortcutKeys } from "./actions.ts";
+import { useAutomaticScans } from "./automatic-scans.ts";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
+import { useFolderFinder } from "./folder-finder.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES } from "./navigation.tsx";
 import { platform } from "./platform.ts";
@@ -20,7 +22,9 @@ export function App() {
   const db = services?.db ?? null;
   const library = useLibraryIndex(db, uid);
   const roots = useLibraryRoots(db, uid);
-  useScanner(db, uid, library);
+  useScanner(db, uid, library, roots);
+  useFolderFinder(db, uid, library, roots);
+  useAutomaticScans(roots);
   useIdentifier(library, uid);
 
   useShortcutKeys();
