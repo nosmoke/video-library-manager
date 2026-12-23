@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SECONDS, closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
@@ -63,6 +63,65 @@ for (const [description, path] of Object.entries(NAMES)) {
   });
 }
 
+/** Unpacks a tiny disc. It has a trailer of 5 seconds, and goes on to a movie of 30 seconds. */
+function disc(name: "dvd" | "blu-ray", ...path: string[]): string {
+  const place = join(folder, ...path);
+  mkdirSync(place, { recursive: true });
+  copyFileSync(new URL(`./discs/${name}.tar.gz`, import.meta.url), join(place, "disc.tar.gz"));
+  execFileSync("tar", ["-xzf", "disc.tar.gz"], { cwd: place });
+  return place;
+}
+
+async function playDisc(file: string, player: object, forMs: number): Promise<Report> {
+  const id = await call<number>("play_video", { folder, file, player });
+  const ended = call<Report>("playback_report", { id });
+  if (forMs > 0) {
+    await wait(forMs);
+    closeMpc();
+  }
+  const report = await ended;
+  await call("playback_saved", { id });
+  return report;
+}
+
+const DISC_FOLDER = ["Discs", "It's 100% #1, é סרט"];
+
+test("MPC plays a DVD folder, and the movie on it is measured", async () => {
+  const place = disc("dvd", ...DISC_FOLDER, "DVD");
+  const report = await playDisc(join(place, "VIDEO_TS"), mpc, 22_000);
+  // Further than the trailer is long.
+  expect(report.furthestSeconds).toBeGreaterThan(6);
+  expect(report.furthestSeconds).toBeLessThan(25);
+  // The scan knows it better.
+  expect(report.durationSeconds).toBeNull();
+});
+
+test("MPC plays the movie of a Blu-ray folder", async () => {
+  const place = disc("blu-ray", ...DISC_FOLDER, "Blu-ray");
+  const report = await playDisc(join(place, "BDMV"), mpc, 14_000);
+  expect(report.durationSeconds).toBeCloseTo(SECONDS, -1);
+  expect(report.furthestSeconds).toBeGreaterThan(3);
+});
+
+for (const [name, start] of [
+  ["dvd", "VIDEO_TS"],
+  ["blu-ray", "BDMV"],
+] as const) {
+  test(`VLC plays a disc folder to its end: ${name}`, async () => {
+    const program = await call<string | null>("find_player", { preset: "vlc" });
+    expect(program).toBeTruthy();
+    const player = {
+      preset: "vlc",
+      path: "",
+      arguments: ["--no-qt-privacy-ask", "--play-and-exit"],
+    };
+    const place = disc(name, ...DISC_FOLDER, `${name} in VLC`);
+    const report = await playDisc(join(place, start), player, 0);
+    // It would close at once, or never, if it could not open the disc.
+    expect(report.openSeconds).toBeGreaterThan(SECONDS - 2);
+  });
+}
+
 test("a problem is explained by its cause", async () => {
   const problem = (args: object) =>
     call("play_video", { folder, player: mpc, ...args }).then(
@@ -70,6 +129,7 @@ test("a problem is explained by its cause", async () => {
       (error: unknown) => /"code":"([\w-]+)"/.exec(String(error))?.[1],
     );
   expect(await problem({ file: join(folder, "missing.avi") })).toBe("file-missing");
+  expect(await problem({ file: join(folder, "VIDEO_TS") })).toBe("file-missing");
   const gone = "Z:\\gone";
   expect(await problem({ folder: gone, file: `${gone}\\a.avi` })).toBe("folder-unreachable");
   const player = { preset: "custom", path: "C:\\missing.exe", arguments: [] };
