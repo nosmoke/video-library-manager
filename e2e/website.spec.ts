@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+import versions from "../versions.json" with { type: "json" };
+
+/** Matches ALLOWED_EMAIL in the CI workflow. */
+const OWNER = "owner@example.com";
+const PROJECT = "http://127.0.0.1:8080";
+const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
+
+const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
+
+async function setFormatVersion(version: number) {
+  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/meta/database`, {
+    method: "PATCH",
+    headers: asAdmin,
+    body: JSON.stringify({
+      fields: { formatVersion: { integerValue: version }, updatedAt: { integerValue: 1 } },
+    }),
+  });
+  expect(response.ok).toBe(true);
+}
+
+async function list(collection: string): Promise<{ fields: Record<string, object> }[]> {
+  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/${collection}`, { headers: asAdmin });
+  const body = (await response.json()) as { documents?: { fields: Record<string, object> }[] };
+  return body.documents ?? [];
+}
+
+async function signIn(page: Page, email: string) {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  await page.evaluate(
+    (address) =>
+      (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
+    email,
+  );
+}
+
+test.beforeEach(async () => {
+  const response = await fetch(`${PROJECT}/emulator/v1/${DOCUMENTS}`, { method: "DELETE" });
+  expect(response.ok).toBe(true);
+});
+
+test("the owner signs in, and an empty database is prepared", async ({ page }) => {
+  await signIn(page, OWNER);
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toHaveText(
+    `Website ${versions.web}Database ${versions.database}`,
+  );
+  expect((await list("meta"))[0]?.fields.formatVersion).toEqual({
+    integerValue: String(versions.database),
+  });
+  await expect.poll(async () => (await list("devices")).length).toBe(1);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+});
+
+test("another account is refused and can be changed", async ({ page }) => {
+  await signIn(page, "other@example.com");
+  await expect(page.getByText("other@example.com cannot open this library")).toBeVisible();
+  expect(await list("meta")).toEqual([]);
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+});
+
+test("an app older than the database asks for an update and changes nothing", async ({ page }) => {
+  await setFormatVersion(versions.database + 1);
+  await signIn(page, OWNER);
+  await expect(page.getByRole("heading", { name: "Update needed" })).toBeVisible();
+  expect(await list("devices")).toEqual([]);
+});
+
+test("About shows versions, credits and release notes", async ({ page }) => {
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "About" }).click();
+  await expect(page.getByTestId("app-version")).toHaveText(versions.web);
+  await expect(page.getByTestId("database-version")).toHaveText(String(versions.database));
+  await expect(page.getByText("Guy Harel-Eilam and Claude")).toBeVisible();
+  await expect(page.getByRole("heading", { name: versions.web, exact: true })).toBeVisible();
+});
+
+test("the website shows no Windows-only features", async ({ page }) => {
+  await signIn(page, OWNER);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Home", "About"]);
+  await page.goto("/#/this-pc");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByText("This PC")).toHaveCount(0);
+});
+
+test("the layout fits the screen", async ({ page, isMobile }) => {
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "About" }).click();
+  const viewport = page.viewportSize()!;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
+  const menu = (await page.getByRole("navigation").boundingBox())!;
+  if (isMobile) {
+    expect(menu.width).toBe(viewport.width);
+    expect(menu.y + menu.height).toBeCloseTo(viewport.height, 0);
+    for (const target of await page.getByRole("link").all())
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  } else {
+    expect(menu.x).toBe(0);
+    expect(menu.height).toBe(viewport.height);
+  }
+});

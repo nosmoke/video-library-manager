@@ -1,0 +1,104 @@
+# Releases whatever has a new number in versions.json. docs/RELEASING.md explains it.
+name: Release
+
+on:
+  push:
+    branches: [main, "release-trial/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Find new versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      trial: ${{ steps.plan.outputs.trial }}
+      any: ${{ steps.plan.outputs.any }}
+      web: ${{ steps.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/release.ts plan
+
+  test:
+    name: Test and build
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: ${{ needs.plan.outputs.any == 'true' && needs.plan.outputs.trial == 'false' }}
+    secrets: inherit
+
+  deploy:
+    name: Put online
+    needs: [plan, test]
+    if: needs.plan.outputs.any == 'true' && needs.plan.outputs.trial == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ALLOWED_EMAIL: ${{ secrets.ALLOWED_EMAIL }}
+      FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+      GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/../service-account.json
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: website
+          path: apps/ui/dist/web
+      - run: node scripts/render-rules.ts
+      - name: Write the service account
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "::error::The secret FIREBASE_SERVICE_ACCOUNT is missing"; exit 1; }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+      - name: Update the access rules
+        run: npx firebase deploy --only firestore --non-interactive --project "$(node scripts/firebase-config.ts)"
+      - name: Update the website
+        if: needs.plan.outputs.web == 'true'
+        run: npx firebase deploy --only hosting --non-interactive --project "$(node scripts/firebase-config.ts)"
+      - name: Remove the service account
+        if: always()
+        run: rm -f "$GOOGLE_APPLICATION_CREDENTIALS"
+
+  publish:
+    name: Tag and publish
+    needs: [plan, test, deploy]
+    # A trial skips "deploy"; a failed or cancelled job before this one stops it.
+    if: >-
+      !cancelled() && needs.plan.outputs.any == 'true' && needs.test.result == 'success' &&
+      (needs.deploy.result == 'success' ||
+      (needs.deploy.result == 'skipped' && needs.plan.outputs.trial == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: installer
+      - run: node scripts/release.ts publish
+        env:
+          GH_TOKEN: ${{ github.token }}

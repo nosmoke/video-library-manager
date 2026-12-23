@@ -1,0 +1,122 @@
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      release:
+        description: Refuse to build without the real Firebase and Google settings
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # A release calls this workflow and must never be cancelled by another run.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  code:
+    name: Code and website build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # release.ts compares the versions with all tags
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Require the real settings
+        if: inputs.release
+        run: test -n "$FIREBASE_WEB_CONFIG" || { echo "::error::The secret FIREBASE_WEB_CONFIG is missing"; exit 1; }
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: website
+          path: apps/ui/dist/web
+          if-no-files-found: error
+
+  firebase:
+    name: Access rules and website
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ALLOWED_EMAIL: owner@example.com # a made-up address for the emulator
+      VLM_EMULATORS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/render-rules.ts
+      - run: npm run test:rules
+      - run: npm run build:web
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: website-test-results
+          path: test-results
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+      GOOGLE_DESKTOP_CLIENT: ${{ secrets.GOOGLE_DESKTOP_CLIENT }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/windows/src-tauri
+      - run: npm ci
+      - name: Require the real settings
+        if: inputs.release
+        run: |
+          test -n "$FIREBASE_WEB_CONFIG" || { echo "::error::The secret FIREBASE_WEB_CONFIG is missing"; exit 1; }
+          test -n "$GOOGLE_DESKTOP_CLIENT" || { echo "::error::The secret GOOGLE_DESKTOP_CLIENT is missing"; exit 1; }
+      - name: Build the installer
+        run: npm run build:windows
+      - name: Check and test the native code
+        working-directory: apps/windows/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --release --all-targets -- -D warnings
+          cargo test --release
+      - name: Install the app and test it
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem apps/windows/src-tauri/target/release/bundle/nsis/*-setup.exe
+          Start-Process $installer -ArgumentList /S -Wait
+          $env:VLM_WINDOWS_APP = "$env:LOCALAPPDATA\Video Library Manager\video-library-manager.exe"
+          npx playwright test --project=windows
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: apps/windows/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

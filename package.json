@@ -1,0 +1,42 @@
+{
+  "name": "video-library-manager",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/ui",
+    "apps/windows"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @vlm/ui",
+    "build:web": "npm run build:web -w @vlm/ui",
+    "build:windows": "node scripts/build-windows.ts",
+    "check": "npm run format:check && npm run lint && npm run typecheck && node scripts/release.ts check",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint --deny-warnings",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:rules": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore \"vitest run --config vitest.rules.config.ts\"",
+    "test:e2e": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=desktop --project=phone\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.66.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "firebase-tools": "^16.0.1",
+    "jsdom": "^31.3.0",
+    "oxlint": "^1.99.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

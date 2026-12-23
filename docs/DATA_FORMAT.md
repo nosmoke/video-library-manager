@@ -1,0 +1,67 @@
+# Data format 1
+
+The exact fields and their defaults are in
+[`packages/core/src/format.ts`](../packages/core/src/format.ts). This page explains the layout. Times
+are milliseconds since 1970, UTC, except where noted.
+
+| Record                         | Holds                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `meta/database`                | The format version                                                                                  |
+| `settings/shared`              | Settings for every device, such as the watched threshold                                            |
+| `roots/{rootId}`               | A library folder's name and last scan                                                               |
+| `files/{fileId}`               | One video file: where it is, what it is, and which title it belongs to                              |
+| `titles/{titleId}`             | One page: a movie, a series, or a video that stands alone                                           |
+| `episodes/{titleId}`           | All known episodes of a series, in one record                                                       |
+| `index/{00–31}`                | The compact index of all titles and files                                                           |
+| `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
+| `profiles/{id}`                | A person's name, color and limits                                                                   |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, rating and watched marks for one title                                          |
+| `profiles/{id}/history/{id}`   | One viewing                                                                                         |
+| `devices/{deviceId}`           | An installed app or a browser                                                                       |
+| `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
+
+## Titles and files
+
+- A title has any number of files. `role` is `main` for the video itself, including each copy or
+  edition, and otherwise names the kind of extra.
+- An extra's `season` and `episode` say what it belongs to: neither means the whole title.
+- A title without files is on a wishlist. A title with only extras is marked as not in the library.
+- Pages list only files that exist in `files/`, never extras found online.
+- `titleId` is null until a file is identified. A home video gets a title of its own.
+- A value set by the user (`identifiedBy: "user"`, or a name in `userFields`) is never overwritten.
+
+## Folders and paths
+
+- `path` is relative to the library folder, with forward slashes and otherwise exactly as on disk.
+  Compare paths with `pathKey`, because Windows ignores case.
+- Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
+- The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
+  cannot write there reads it, and works without it if it does not exist.
+- A file's ID is calculated once, by `newFileId`. A moved file is found by its size and fingerprint
+  and keeps its ID. Never calculate the ID again.
+- A file that a scan does not find becomes `missing`. If the whole folder is unreachable, nothing
+  changes.
+
+## The compact index
+
+Reading 20,000 records at every start would use 40% of a day's free reads. The app instead reads the
+32 `index` records once, then only those with a newer `updatedAt`.
+
+- `titles` and `files` are maps from an ID to a packed entry; `shardOf(id)` gives the record.
+- Write an entry in the same batch as its title or file, with `setDoc(…, { merge: true })`. Devices
+  can then change different entries at once.
+- `updatedAt` here is Firestore's `serverTimestamp()`, unlike elsewhere. PC clocks differ, and a
+  device with a slow clock would otherwise hide its changes from the others.
+- With 20,000 files, a record is expected to stay below 300 KB of the 1 MiB limit. A test checks it.
+- Thumbnails never go into the index, only the `hasThumbnail` flag.
+
+## Changing the format
+
+Unknown fields are kept, so adding an optional field with a default needs no new version. Anything
+that would make an older app misread or damage data does: raise `database` in `versions.json` and
+`FORMAT_VERSION`, add an upgrade in `apps/ui/src/library.ts`, and write the notes. Apps that only
+know an older format then ask for an update instead of opening the library.
+
+Index entries are positional: append fields, and never reorder them or the lists they refer to.
+Image, map and other large fields are excluded from indexing in
+[`firestore.indexes.json`](../firebase/firestore.indexes.json).

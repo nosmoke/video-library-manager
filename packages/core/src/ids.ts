@@ -1,0 +1,75 @@
+import type { Target } from "./format.ts";
+
+const encoder = new TextEncoder();
+
+async function sha256(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+}
+
+function base64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+/**
+ * A file's permanent ID, derived from what it was when first seen. Two PCs that
+ * scan the same new file at once therefore create one record, not two. The ID
+ * is never recalculated: a moved file is matched by size and fingerprint and
+ * keeps its ID, and with it its history.
+ */
+export async function newFileId(
+  rootId: string,
+  path: string,
+  size: number,
+  contentFingerprint: string,
+): Promise<string> {
+  const text = [rootId, path, String(size), contentFingerprint].join("\0");
+  return base64Url((await sha256(encoder.encode(text))).slice(0, 15));
+}
+
+/** Bytes to read from each end of a file for its fingerprint. */
+export const FINGERPRINT_CHUNK = 65_536;
+
+/**
+ * SHA-256 of the first and last 64 KiB, as lowercase hex. A file of up to
+ * 128 KiB is hashed whole. The scanner in Rust must give the same result.
+ */
+export async function fingerprint(contents: Uint8Array): Promise<string> {
+  const whole = contents.length <= FINGERPRINT_CHUNK * 2;
+  const input = whole
+    ? new Uint8Array(contents)
+    : new Uint8Array([
+        ...contents.subarray(0, FINGERPRINT_CHUNK),
+        ...contents.subarray(contents.length - FINGERPRINT_CHUNK),
+      ]);
+  return Array.from(await sha256(input), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Document ID under profiles/{profileId}/items. */
+export function targetKey(target: Exclude<Target, { type: "folder" }>): string {
+  return `${target.type}_${target.id}`;
+}
+
+export type Watchable =
+  | { type: "main" }
+  | { type: "episode"; season: number; episode: number }
+  | { type: "extra"; fileId: string };
+
+/** Key inside ProfileItem.watched and HistoryEntry.watchKey. */
+export function watchKey(item: Watchable): string {
+  switch (item.type) {
+    case "main":
+      return "main";
+    case "episode":
+      return `s${item.season}e${item.episode}`;
+    case "extra":
+      return `f:${item.fileId}`;
+  }
+}
+
+/** Document ID under usage. */
+export function usageId(pacificDay: string, deviceId: string): string {
+  return `${pacificDay}_${deviceId}`;
+}
