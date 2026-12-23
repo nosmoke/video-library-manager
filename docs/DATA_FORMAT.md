@@ -53,6 +53,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
+- The runner compares episodes without numbers in their names with the titles in `episodes/`, once in
+  each session, and corrects `season` and `episode` unless a person set them.
 - Series come from TVmaze, and `tmdb` then holds what filled the gaps. `tvmaze.id` is null for a series
   that TVmaze lacks or numbers differently from its files. `tvmaze` itself is null when nobody looked
   there yet, and the runner then does so once.

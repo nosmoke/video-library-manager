@@ -22,8 +22,10 @@ import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import {
+  readEpisodes,
   saveFilms,
   saveIdentified,
+  saveNumbers,
   saveRefreshed,
   saveSongs,
   saveStills,
@@ -78,6 +80,8 @@ function backendFor(store: Store): Backend {
     askAgain: askClaudeAgain,
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
+    episodes: (titleId) => readEpisodes(store, titleId),
+    saveNumbers: (found) => saveNumbers(store, found),
     async still(file) {
       const location = getLocalSettings().rootLocations[file.rootId];
       if (!location) throw new Error("This folder is not on this PC");

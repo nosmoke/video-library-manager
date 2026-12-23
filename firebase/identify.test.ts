@@ -284,6 +284,29 @@ test("the episodes in short and the movies of a film series are saved with a tit
   expect(await films()).toEqual({});
 });
 
+test("numbers found by an episode's title are saved, but never over a person's", async () => {
+  const episode = { titleId: "t", type: "episode", identifiedBy: "claude", confidence: 0.5 };
+  const review = { ...episode, needsReview: true };
+  await addFile("a", { ...review, reviewReason: "no-number" });
+  await addFile("b", { ...review, reviewReason: "several" });
+  await addFile("mine", { ...episode, identifiedBy: "user" });
+  await addFile("moved", { ...episode, titleId: "other" });
+  const number = { titleId: "t", season: 2, episode: 4 };
+  await save.saveNumbers(
+    store,
+    ["a", "b", "mine", "moved"].map((fileId) => ({ fileId, ...number })),
+    9,
+  );
+  expect(await read("files", "a")).toMatchObject({
+    season: 2, episode: 4, confidence: 0.9, needsReview: false, reviewReason: null, fromNewerApp: "kept",
+  }); // prettier-ignore
+  expect(await fileEntry("a")).toMatchObject({ season: 2, episode: 4, needsReview: false });
+  expect(await fileEntry("b")).toMatchObject({ season: 2, needsReview: true, reviewReason: "several" }); // prettier-ignore
+  expect((await read("files", "mine"))!.season).toBeUndefined();
+  expect((await read("files", "moved"))!.season).toBeUndefined();
+  expect(await save.readEpisodes(store, "nothing")).toEqual([]);
+});
+
 test("songs are added to music videos once, and what another PC found stays", async () => {
   const base = { kind: "music-video", name: "Paper Boats", performer: "The Lanterns", source: "claude", createdAt: 1, updatedAt: 1, fromNewerApp: "kept" }; // prettier-ignore
   await setDoc(ref("titles", "a"), base);
