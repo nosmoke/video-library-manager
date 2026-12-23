@@ -2,6 +2,7 @@ import { targetKey, type ItemTarget } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCatalog } from "./catalog.ts";
 import { Grid } from "./grid.tsx";
+import { useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
 import {
@@ -81,6 +82,7 @@ export function HistoryPage() {
 
 function History({ profile }: { profile: ProfileRef }) {
   const { library } = useCommands();
+  const whole = useWholeLibrary();
   const [entries, setEntries] = useState<NamedHistoryEntry[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -122,15 +124,22 @@ function History({ profile }: { profile: ProfileRef }) {
     );
   }
 
+  // What the profile may not see is left out. What is gone for everyone is still listed.
+  const visible = entries.filter(({ titleId, fileId }) =>
+    fileId && whole.ignored.has(fileId)
+      ? false
+      : titleId
+        ? library.titles.has(titleId) || !whole.titles.has(titleId)
+        : !fileId || library.files.has(fileId) || !whole.files.has(fileId),
+  );
   const days = new Map<string, NamedHistoryEntry[]>();
-  for (const entry of entries) {
-    if (entry.fileId !== null && library.ignored.has(entry.fileId)) continue;
+  for (const entry of visible) {
     const day = localDay(new Date(entry.startedAt));
     days.set(day, [...(days.get(day) ?? []), entry]);
   }
   return (
     <>
-      {state === "ready" && days.size === 0 && next === null && (
+      {state === "ready" && visible.length === 0 && next === null && (
         <section className="empty">
           <h2>Nothing here yet</h2>
           <p>Videos appear here when you play them or mark them as watched.</p>

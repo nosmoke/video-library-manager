@@ -9,6 +9,7 @@ import {
   marksOf,
   parseTargetKey,
   profileItemSchema,
+  profileLimitsSchema,
   profileSchema,
   targetKey,
   watchKey,
@@ -17,9 +18,12 @@ import {
   type PlaybackReport,
   type Profile,
   type ProfileItems,
+  type ProfileLimits,
   type ViewableFile,
 } from "@vlm/core";
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteField,
   doc,
@@ -32,6 +36,7 @@ import {
   serverTimestamp,
   setDoc,
   startAfter,
+  updateDoc,
   writeBatch,
   type Firestore,
   type FirestoreError,
@@ -118,6 +123,36 @@ export function changeProfile(
 ): Promise<void> {
   const checked = profileSchema.pick({ name: true, color: true }).partial().parse(change);
   return setDoc(profileOf(library, id), { ...checked, updatedAt: Date.now() }, { merge: true });
+}
+
+/** Changes only the given parts of what a profile may see. */
+export function changeLimits(
+  library: Library,
+  id: string,
+  change: Partial<ProfileLimits>,
+): Promise<void> {
+  const checked = profileLimitsSchema.partial().parse(change);
+  return updateDoc(profileOf(library, id), {
+    ...Object.fromEntries(
+      Object.keys(change).map((key) => [`limits.${key}`, checked[key as keyof ProfileLimits]]),
+    ),
+    updatedAt: Date.now(),
+  });
+}
+
+/** Puts an item on one of a profile's two lists, or on neither. */
+export function setVisibility(
+  library: Library,
+  id: string,
+  { type, id: itemId }: ItemTarget,
+  list: "show" | "hide" | null,
+): Promise<void> {
+  const target = { type, id: itemId };
+  return updateDoc(profileOf(library, id), {
+    "limits.alwaysShow": list === "show" ? arrayUnion(target) : arrayRemove(target),
+    "limits.alwaysHide": list === "hide" ? arrayUnion(target) : arrayRemove(target),
+    updatedAt: Date.now(),
+  });
 }
 
 /** Firestore accepts at most 500 changes in one batch. */

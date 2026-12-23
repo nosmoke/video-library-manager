@@ -1,5 +1,11 @@
 import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { libraryPath, targetKey, type ProfileItems, type ViewableFile } from "@vlm/core";
+import {
+  libraryPath,
+  profileSchema,
+  targetKey,
+  type ProfileItems,
+  type ViewableFile,
+} from "@vlm/core";
 import {
   collection,
   doc,
@@ -228,4 +234,31 @@ test("the history is read in pages, newest first", async () => {
   expect(second.next).toBeNull();
   await profiles.deleteHistoryEntry(profile(db), "h5");
   expect((await profiles.readHistory(profile(db), null, 1)).entries[0]!.startedAt).toBe(4);
+});
+
+test("limits are changed in parts, by several devices", async () => {
+  const [a, b] = [device(), device()].map((db) => ({ db, uid: UID }));
+  const { id, saved } = profiles.createProfile(a!, { name: "Kid", color: "#5b8def" });
+  await saved;
+  const title = (name: string) => ({ type: "title", id: name }) as const;
+  await profiles.setVisibility(a!, id, title("one"), "show");
+  await profiles.setVisibility(b!, id, title("two"), "show");
+  await profiles.changeLimits(b!, id, { maximumAge: 7, kidFriendly: true });
+  await profiles.setVisibility(a!, id, title("one"), "hide");
+  const limits = async () => {
+    const { docs } = await getDocs(collection(b!.db, libraryPath(UID, "profiles")));
+    return profileSchema.parse(docs[0]!.data()).limits;
+  };
+  expect(await limits()).toEqual({
+    filter: null,
+    maximumAge: 7,
+    kidFriendly: true,
+    alwaysShow: [title("two")],
+    alwaysHide: [title("one")],
+  });
+  await profiles.setVisibility(b!, id, title("one"), null);
+  expect((await limits())!.alwaysHide).toEqual([]);
+  // A new name leaves the limits alone.
+  await profiles.changeProfile(a!, id, { name: "Child" });
+  expect((await limits())!.maximumAge).toBe(7);
 });

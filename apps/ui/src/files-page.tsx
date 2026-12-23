@@ -13,7 +13,7 @@ import {
   stopIgnoringFolder,
   useIgnoreChoice,
 } from "./ignored.ts";
-import { useLibrary } from "./library-index.ts";
+import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
 import { href, replace, type Route } from "./route.ts";
 import { formatDuration, formatMoment, formatNumber, plural } from "./text.ts";
@@ -95,6 +95,8 @@ export function IgnoredPage({ route }: { route: Route }) {
 }
 
 function IgnoredFolders() {
+  // Ignoring goes for every profile, but only what this one may see is listed.
+  const whole = useWholeLibrary();
   const library = useLibrary();
   const roots = useRoots();
   const folders = useMemo(
@@ -102,8 +104,9 @@ function IgnoredFolders() {
       library.ignoredMarks.folders
         .filter(({ rootId }) => roots.has(rootId))
         .map((folder) => ({ folder, count: filesInFolder(library, folder).length }))
+        .filter(({ count }) => count > 0 || library === whole)
         .toSorted((a, b) => byPath.compare(a.folder.path, b.folder.path)),
-    [library, roots],
+    [library, whole, roots],
   );
   if (folders.length === 0) return null;
   return (
@@ -119,7 +122,7 @@ function IgnoredFolders() {
               <span className="quiet-text">{plural(count, "video")}</span>
               <button
                 aria-label={`Stop ignoring the folder ${name}`}
-                onClick={() => stopIgnoringFolder(library, folder, name)}
+                onClick={() => stopIgnoringFolder(whole, folder, name)}
               >
                 Stop ignoring
               </button>
@@ -132,6 +135,8 @@ function IgnoredFolders() {
 }
 
 function Files({ route, isIgnored }: { route: Route; isIgnored: boolean }) {
+  // Ignoring goes for every profile, but only what this one may see is listed.
+  const whole = useWholeLibrary();
   const library = useLibrary();
   const { files, ignored } = library;
   const roots = useRoots();
@@ -168,7 +173,7 @@ function Files({ route, isIgnored }: { route: Route; isIgnored: boolean }) {
       return next;
     });
   const changeChosen = () => {
-    setIgnored(library, chosen, !isIgnored);
+    setIgnored(whole, chosen, !isIgnored);
     setPicked(new Set());
   };
   useIgnoreChoice(chosen.length > 0 ? changeChosen : null);
@@ -222,7 +227,7 @@ function Files({ route, isIgnored }: { route: Route; isIgnored: boolean }) {
           <FolderPath page={page} folder={folder} roots={roots} />
           <button onClick={() => change("folder", "")}>Show all folders</button>
           {!isIgnored && (
-            <button onClick={() => ignoreFolder(library, folder, nameOfFolder(folder, roots))}>
+            <button onClick={() => ignoreFolder(whole, folder, nameOfFolder(folder, roots))}>
               Ignore this folder
             </button>
           )}

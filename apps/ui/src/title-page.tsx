@@ -1,6 +1,7 @@
 /** The page of one title with everything that belongs to it, or of one unidentified file. */
 import {
   KIND_LABELS,
+  describeAge,
   episodeListSchema,
   fileTitle,
   isExtra,
@@ -26,7 +27,7 @@ import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { formatDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
-import { useLibrary } from "./library-index.ts";
+import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { Poster } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
@@ -56,11 +57,11 @@ export function TitlePage({ route }: { route: Route }) {
   const catalog = useCatalog();
   const type = route.page === "file" ? "file" : "title";
   const target = { type, id: route.id ?? "" } as const;
-  useOpenItem(target);
   const item = catalog.byKey.get(targetKey(target));
+  const isIgnored = videosOf(target, library).some((id) => library.ignored.has(id));
+  useOpenItem(item || isIgnored ? target : null);
   if (item) return <Details key={item.key} item={item} route={route} />;
-  if (videosOf(target, library).some((id) => library.ignored.has(id)))
-    return <IgnoredItem target={target} />;
+  if (isIgnored) return <IgnoredItem target={target} />;
   return (
     <>
       <LibraryStatus />
@@ -68,8 +69,8 @@ export function TitlePage({ route }: { route: Route }) {
         <section className="empty">
           <h1>Not in your library</h1>
           <p>
-            This page is about something that was removed or identified as something else.{" "}
-            <a href={href("home")}>Go to Home</a>
+            This page is about something that was removed, identified as something else, or hidden
+            by the limits of this profile. <a href={href("home")}>Go to Home</a>
           </p>
         </section>
       )}
@@ -80,6 +81,7 @@ export function TitlePage({ route }: { route: Route }) {
 /** The page of a title or file that is ignored, so that a mistake can be seen and undone. */
 function IgnoredItem({ target }: { target: ItemTarget }) {
   const library = useLibrary();
+  const whole = useWholeLibrary();
   const files = videosOf(target, library).map((id) => ({ ...library.files.get(id)!, id }));
   const [only] = files;
   const isOne = files.length === 1;
@@ -90,7 +92,7 @@ function IgnoredItem({ target }: { target: ItemTarget }) {
         {isOne ? "This video is" : `These ${plural(files.length, "video")} are`} ignored, and left
         out of browsing, search, Review and identification.
       </p>
-      <button className="primary" onClick={() => toggleIgnored(library, target)}>
+      <button className="primary" onClick={() => toggleIgnored(whole, target)}>
         Stop ignoring
       </button>
       <FileList title={isOne ? "Video" : "Videos"}>
@@ -132,7 +134,10 @@ function Details({ item, route }: { item: Item; route: Route }) {
       item.episodes > 0 &&
       `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
     quality(item.height),
-    record?.ratingLabel ?? (item.minimumAge ? `${item.minimumAge}+` : null),
+    // The record can arrive after the list.
+    record?.minimumAge === item.minimumAge && record.ratingLabel
+      ? record.ratingLabel
+      : item.minimumAge !== null && describeAge(item.minimumAge),
   ].filter(Boolean);
 
   return (

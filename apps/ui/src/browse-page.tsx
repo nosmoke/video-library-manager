@@ -6,9 +6,11 @@ import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from ".
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
 import { formatNumber, plural } from "./text.ts";
+import { ICONS } from "./icons.ts";
 import { Grid } from "./grid.tsx";
 import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
+import { RateTitles } from "./rating.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { useFacets } from "./watching-parts.tsx";
@@ -22,7 +24,9 @@ export function BrowsePage({ route }: { route: Route }) {
   const info = isSection(page) ? SECTION_INFO[page] : null;
   const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
   const { items, pool, selection, sort, descending } = browsing;
-  const filtersOpen = useOverlay() === "filters";
+  const overlay = useOverlay();
+  const filtersOpen = overlay === "filters";
+  const canRate = items.some((item) => item.target.type === "title");
   const header = useRef<HTMLElement>(null);
 
   const search = query.toString();
@@ -53,6 +57,15 @@ export function BrowsePage({ route }: { route: Route }) {
       run: () => sortBy(id),
     })),
   );
+  useActions([
+    {
+      id: "rate",
+      label: "Set the age rating of these titles",
+      group: "Title",
+      available: canRate,
+      run: () => showOverlay("rate"),
+    },
+  ]);
 
   const chips = browsing.facets.flatMap((facet) =>
     query.has(facet.id)
@@ -75,6 +88,16 @@ export function BrowsePage({ route }: { route: Route }) {
           <button onClick={() => showOverlay("filters")} aria-haspopup="dialog">
             <Icon path="M4 6h16M7 12h10M10 18h4" />
             Filters
+          </button>
+          <button
+            className="square"
+            disabled={!canRate}
+            aria-haspopup="dialog"
+            aria-label="Set the age rating of these titles"
+            title="Set the age rating of these titles"
+            onClick={() => showOverlay("rate")}
+          >
+            <Icon path={ICONS.rating} />
           </button>
           <label className="select">
             <span>Sort by</span>
@@ -141,6 +164,9 @@ export function BrowsePage({ route }: { route: Route }) {
         />
       )}
 
+      {overlay === "rate" && canRate && (
+        <RateTitles items={items} onClose={() => showOverlay(null)} />
+      )}
       {filtersOpen && (
         <Dialog label="Filters" className="sheet drawer" onClose={() => showOverlay(null)}>
           <h2>Filters</h2>

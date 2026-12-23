@@ -6,6 +6,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocFromCache,
   onSnapshot,
   setDoc,
   updateDoc,
@@ -129,10 +130,14 @@ export async function addFolder(
       removing: false,
     };
     scanner.expectRoot(rootId);
-    // Not awaited: it would wait for a connection, and it is shown at once anyway.
-    setDoc(doc(db, libraryPath(uid, "roots", rootId)), root).catch((error: unknown) =>
+    const record = doc(db, libraryPath(uid, "roots", rootId));
+    // Not awaited: it would wait for a connection.
+    setDoc(record, root).catch((error: unknown) =>
       console.error("The folder was not saved", error),
     );
+    // This answers once the change is safe on this device. If the app closed before
+    // that, the next start would take the folder for one that left the library.
+    await getDocFromCache(record).catch(() => {});
   }
   setLocation(rootId, location);
 }

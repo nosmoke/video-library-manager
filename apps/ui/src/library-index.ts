@@ -187,6 +187,11 @@ export function useLibraryIndex(db: Firestore | null, uid: string | null): Libra
   return index;
 }
 
+/** Everything, whatever the limits of the profile. For managing the library, not for showing it. */
+export const WholeLibraryContext = createContext<LibraryIndex>(EMPTY_INDEX);
+export const useWholeLibrary = (): LibraryIndex => useContext(WholeLibraryContext);
+
+/** What the profile may see. */
 export const LibraryContext = createContext<LibraryIndex>(EMPTY_INDEX);
 
 export const useLibrary = (): LibraryIndex => useContext(LibraryContext);

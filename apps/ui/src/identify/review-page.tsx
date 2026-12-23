@@ -2,7 +2,7 @@ import type { FileEntry, ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { setIgnored } from "../ignored.ts";
-import { useLibrary, type LibraryIndex } from "../library-index.ts";
+import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { asIdentifyError } from "./problem.ts";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
@@ -23,6 +23,7 @@ const REASONS: Record<ReviewReason, string> = {
 
 export function ReviewPage() {
   const library = useLibrary();
+  const whole = useWholeLibrary();
   const items = useMemo(() => reviewItems(library), [library]);
   const [shown, setShown] = useState(PAGE);
   const [changing, setChanging] = useState<string[] | null>(null);
@@ -40,7 +41,7 @@ export function ReviewPage() {
 
   const ignore = (item: ReviewItem) =>
     setIgnored(
-      library,
+      whole,
       item.files.map(([id]) => id),
       true,
       library.titles.get(item.titleId)?.name,

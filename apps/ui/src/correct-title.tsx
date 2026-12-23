@@ -12,7 +12,7 @@ import {
 } from "react";
 import { CorrectDialog } from "./identify/correct-dialog.tsx";
 import { setIgnored, toggleIgnored, useIgnoreChoice, videosOf } from "./ignored.ts";
-import { useLibrary, type LibraryIndex } from "./library-index.ts";
+import { useLibrary, useWholeLibrary, type LibraryIndex } from "./library-index.ts";
 import { currentStep, go, goBack, href, replace, type Route } from "./route.ts";
 import { formatNumber, plural } from "./text.ts";
 
@@ -75,6 +75,8 @@ export function CorrectionArea({
   children: ReactNode;
 }) {
   const library = useLibrary();
+  // Ignoring goes for every profile.
+  const whole = useWholeLibrary();
   const isChoosing = target.type === "title" && route.query.has(CHOOSING);
   // What was taken out, so that all are chosen at first.
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
@@ -104,7 +106,7 @@ export function CorrectionArea({
   }
 
   const ignoreChosen = () => {
-    setIgnored(library, chosen, true, library.titles.get(target.id)?.name);
+    setIgnored(whole, chosen, true, library.titles.get(target.id)?.name);
     stopChoosing(target.id);
   };
   useIgnoreChoice(isChoosing && chosen.size > 0 ? ignoreChosen : null);
@@ -136,6 +138,8 @@ export function CorrectionArea({
 /** Corrects or ignores videos from a title's page. */
 export function CorrectButtons({ target }: { target: ItemTarget }) {
   const library = useLibrary();
+  // Ignoring goes for every profile.
+  const whole = useWholeLibrary();
   const isChoosing = use(ChoosingContext) !== null;
   const count = useMemo(() => videosOf(target, library).length, [target, library]);
   if (isChoosing || count === 0) return null;
@@ -144,7 +148,7 @@ export function CorrectButtons({ target }: { target: ItemTarget }) {
     <div className="correct-buttons">
       <button onClick={correct}>Change what this is…</button>
       {/* Of several videos, a person first chooses which. */}
-      <button onClick={count > 1 ? correct : () => toggleIgnored(library, target)}>
+      <button onClick={count > 1 ? correct : () => toggleIgnored(whole, target)}>
         {count > 1 ? "Ignore…" : "Ignore"}
       </button>
     </div>

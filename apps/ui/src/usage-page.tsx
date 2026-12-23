@@ -10,7 +10,7 @@ import {
   type Period,
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
-import { useLibrary } from "./library-index.ts";
+import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { openLink } from "./platform.ts";
 import { formatBytes, formatMoment, formatNumber, formatUntil } from "./text.ts";
 import { usageMeter, useUsage } from "./usage-meter.ts";
@@ -86,7 +86,7 @@ const consoleAddress = () =>
 
 export function UsagePage() {
   const { today, month } = useUsage();
-  const { titles, files } = useLibrary();
+  const { titles, files } = useWholeLibrary();
   const now = useNow();
   useEffect(() => usageMeter.watchMonth(), []);
   const storage = useMemo(() => estimateStorage(titles.values(), files.values()), [titles, files]);
