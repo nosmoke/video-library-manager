@@ -5,7 +5,7 @@ import { useActions } from "./actions.ts";
 import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
-import { countOf, number } from "./format.ts";
+import { formatNumber, plural } from "./text.ts";
 import { Grid } from "./grid.tsx";
 import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -66,8 +66,8 @@ export function BrowsePage({ route }: { route: Route }) {
         <h1>{info?.label ?? "Search"}</h1>
         <p role="status">
           {info
-            ? countOf(items.length, info.noun, info.plural)
-            : typed && countOf(items.length, "result")}
+            ? plural(items.length, info.noun, info.plural)
+            : typed && plural(items.length, "result")}
         </p>
         <div className="tools">
           <button onClick={() => showOverlay("filters")} aria-haspopup="dialog">
@@ -152,7 +152,7 @@ export function BrowsePage({ route }: { route: Route }) {
                     checked={chosen}
                     onChange={() => change(toggled(route, browsing, facet.id, value))}
                   />
-                  {value} <small>{number(count)}</small>
+                  {value} <small>{formatNumber(count)}</small>
                 </label>
               ))}
             </fieldset>
@@ -160,7 +160,7 @@ export function BrowsePage({ route }: { route: Route }) {
           <div className="dialog-buttons">
             <button onClick={() => change(cleared(route))}>Clear all</button>
             <button className="primary" onClick={() => showOverlay(null)}>
-              Show {number(items.length)}
+              Show {formatNumber(items.length)}
             </button>
           </div>
         </Dialog>

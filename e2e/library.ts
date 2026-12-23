@@ -1,28 +1,7 @@
-/** What the website tests share: signing in, and reading and filling the test database. */
+/** Fills the test database with a sample library. */
 import { expect, type Page } from "@playwright/test";
 import { sampleIndex, type SampleLibrary } from "../packages/core/src/sample.ts";
-
-/** Matches ALLOWED_EMAIL in the CI workflow. */
-export const OWNER = "owner@example.com";
-const PROJECT = "http://127.0.0.1:8080";
-const DOCUMENTS = "projects/demo-vlm/databases/(default)/documents";
-const asAdmin = { Authorization: "Bearer owner", "Content-Type": "application/json" };
-
-export interface StoredRecord {
-  name: string;
-  fields: Record<string, object>;
-}
-
-export async function emptyDatabase(): Promise<void> {
-  const response = await fetch(`${PROJECT}/emulator/v1/${DOCUMENTS}`, { method: "DELETE" });
-  expect(response.ok).toBe(true);
-}
-
-export async function list(collection: string): Promise<StoredRecord[]> {
-  const response = await fetch(`${PROJECT}/v1/${DOCUMENTS}/${collection}`, { headers: asAdmin });
-  const body = (await response.json()) as { documents?: StoredRecord[] };
-  return body.documents ?? [];
-}
+import { DOCUMENTS, OWNER, PROJECT, asAdmin, ownerId, signIn } from "./emulator.ts";
 
 /** A plain value as Firestore's REST interface wants it. */
 function encode(value: unknown): object {
@@ -53,21 +32,11 @@ export async function write(records: Record<string, object>): Promise<void> {
   }
 }
 
-export async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-  await page.evaluate(
-    (address) =>
-      (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
-    email,
-  );
-}
-
 /** Signs in as the owner and returns the name of the empty library. */
 export async function openLibrary(page: Page): Promise<string> {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  return `libraries/${(await list("libraries"))[0]!.name.split("/").at(-1)!}`;
+  return `libraries/${await ownerId()}`;
 }
 
 /** Writes the index, and the title and episode records that the test opens. */

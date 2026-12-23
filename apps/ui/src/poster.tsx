@@ -1,7 +1,7 @@
 import { type Item } from "@vlm/core";
 import { useState } from "react";
 import { useStill } from "./catalog.ts";
-import { countOf } from "./format.ts";
+import { plural } from "./text.ts";
 import { href } from "./route.ts";
 
 const POSTERS = "https://image.tmdb.org/t/p/";
@@ -47,7 +47,7 @@ export function subtitle(item: Item): string {
   return [
     item.performer,
     item.year,
-    item.kind === "series" && item.seasons > 0 && countOf(item.seasons, "season"),
+    item.kind === "series" && item.seasons > 0 && plural(item.seasons, "season"),
     item.kind === null && "Not identified",
   ]
     .filter(Boolean)

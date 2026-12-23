@@ -1,0 +1,193 @@
+/**
+ * Works out what changed in the library folders since the last scan. Nothing
+ * here touches a disk or the database, so every case can be tested.
+ */
+import type { FileEntry } from "./compact-index.ts";
+import { newFileId } from "./ids.ts";
+import { isInFolder, pathKey } from "./paths.ts";
+
+/** What listing a folder tells about a video. */
+export interface ListedFile {
+  /** Stored form: relative to the library folder, with forward slashes. */
+  path: string;
+  size: number;
+  modifiedAt: number;
+}
+
+/** Two files with the same content are the same video. */
+export interface Content {
+  size: number;
+  fingerprint: string;
+}
+
+/** What opening the file tells. */
+export interface FileFacts extends Content {
+  modifiedAt: number;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+}
+
+export interface ListedRoot {
+  rootId: string;
+  files: ListedFile[];
+  /** Folders inside it that could not be opened. Nothing in them counts as gone. */
+  unreadable: string[];
+}
+
+/** Identifies a place on any disk. */
+export const placeKey = (rootId: string, path: string): string => `${rootId}/${pathKey(path)}`;
+
+/** True when a file is as it was when `facts` were read, so it need not be opened again. */
+export const isUnchanged = (file: ListedFile, facts: FileFacts | undefined): boolean =>
+  facts !== undefined && facts.size === file.size && facts.modifiedAt === file.modifiedAt;
+
+export type Change =
+  | { kind: "added"; id: string; rootId: string; path: string; facts: FileFacts }
+  | {
+      kind: "updated";
+      id: string;
+      rootId: string;
+      path: string;
+      facts: FileFacts;
+      /** What to tell the person; a file can be found again and moved at once. */
+      moved: boolean;
+      replaced: boolean;
+      returned: boolean;
+    }
+  | { kind: "missing"; id: string };
+
+export interface ScanState {
+  /** Only the folders that could be read. */
+  roots: ListedRoot[];
+  /** All files of the library, from the compact index. */
+  known: ReadonlyMap<string, FileEntry>;
+  /** By placeKey. A listed file without facts could not be opened. */
+  facts: ReadonlyMap<string, FileFacts>;
+  /** What the database holds, by file ID. */
+  saved: ReadonlyMap<string, Content>;
+}
+
+const sameContent = (a: Content, b: Content) =>
+  a.size === b.size && a.fingerprint === b.fingerprint;
+const contentKey = (content: Content) => `${content.size}/${content.fingerprint}`;
+const fileName = (path: string) => pathKey(path).slice(path.lastIndexOf("/") + 1);
+
+/** Files by place. When two records claim one place, the one that is not missing wins. */
+export function filesByPlace(known: ReadonlyMap<string, FileEntry>): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const [id, entry] of known) {
+    const place = placeKey(entry.rootId, entry.path);
+    const other = places.get(place);
+    if (other === undefined || known.get(other)!.missing) places.set(place, id);
+  }
+  return places;
+}
+
+/**
+ * Known files that are not where they were, and so may be the ones that turned
+ * up elsewhere. Files in folders that could not be read are left out.
+ */
+export function findGone(roots: ListedRoot[], known: ReadonlyMap<string, FileEntry>): string[] {
+  const read = new Map(roots.map((root) => [root.rootId, root]));
+  const listed = new Set(
+    roots.flatMap(({ rootId, files }) => files.map(({ path }) => placeKey(rootId, path))),
+  );
+  const places = filesByPlace(known);
+  return [...known].flatMap(([id, entry]) => {
+    const place = placeKey(entry.rootId, entry.path);
+    if (listed.has(place) && places.get(place) === id) return [];
+    if (entry.missing) return [id];
+    const root = read.get(entry.rootId);
+    if (!root || root.unreadable.some((folder) => isInFolder(entry.path, folder))) return [];
+    return [id];
+  });
+}
+
+/**
+ * Compares the folders with the library:
+ *
+ * 1. a file whose content is unchanged in its place is that file;
+ * 2. a file elsewhere with the content of one that is gone or replaced was moved;
+ * 3. a file in the place of a known one, with other content, replaced it;
+ * 4. what is left on disk is new, and what is left in the library is missing.
+ */
+export async function planScan({ roots, known, facts, saved }: ScanState): Promise<Change[]> {
+  const changes: Change[] = [];
+  const places = filesByPlace(known);
+  const gone = new Set(findGone(roots, known));
+  const open: { rootId: string; path: string; facts: FileFacts; here: string | undefined }[] = [];
+
+  const update = (id: string, rootId: string, path: string, now: FileFacts, replaced: boolean) => {
+    const before = known.get(id)!;
+    const moved = before.path !== path || before.rootId !== rootId;
+    if (moved || replaced || before.missing)
+      changes.push({
+        kind: "updated",
+        id,
+        rootId,
+        path,
+        facts: now,
+        moved,
+        replaced,
+        returned: before.missing,
+      });
+  };
+
+  for (const { rootId, files } of roots)
+    for (const { path } of files) {
+      const here = places.get(placeKey(rootId, path));
+      const now = facts.get(placeKey(rootId, path));
+      if (!now) continue;
+      const before = here === undefined ? undefined : saved.get(here);
+      if (here !== undefined && before && sameContent(before, now))
+        update(here, rootId, path, now, false);
+      else open.push({ rootId, path, facts: now, here });
+    }
+
+  const candidates = new Map<string, string[]>();
+  for (const id of new Set([...gone, ...open.flatMap(({ here }) => here ?? [])])) {
+    const content = saved.get(id);
+    if (!content) continue;
+    const key = contentKey(content);
+    candidates.set(key, [...(candidates.get(key) ?? []), id]);
+  }
+  const taken = new Set<string>();
+  /** Files whose place now holds another known file. */
+  const displaced = new Set<string>();
+  const match = (accept: (file: (typeof open)[number], candidate: FileEntry) => boolean) => {
+    for (let index = open.length - 1; index >= 0; index--) {
+      const file = open[index]!;
+      const id = candidates
+        .get(contentKey(file.facts))
+        ?.find((other) => !taken.has(other) && accept(file, known.get(other)!));
+      if (id === undefined) continue;
+      taken.add(id);
+      open.splice(index, 1);
+      if (file.here !== undefined) displaced.add(file.here);
+      update(id, file.rootId, file.path, file.facts, false);
+    }
+  };
+  // With several identical copies, one that kept its name is the best guess.
+  match((file, candidate) => fileName(file.path) === fileName(candidate.path));
+  match(() => true);
+
+  const ids = new Set(known.keys());
+  for (const { rootId, path, facts: now, here } of open) {
+    if (here !== undefined && !taken.has(here)) {
+      taken.add(here);
+      update(here, rootId, path, now, true);
+      continue;
+    }
+    // A copy put back where a moved file once was would get that file's ID.
+    let id = await newFileId(rootId, path, now.size, now.fingerprint);
+    for (let copy = 1; ids.has(id); copy++)
+      id = await newFileId(rootId, `${path}\0${copy}`, now.size, now.fingerprint);
+    ids.add(id);
+    changes.push({ kind: "added", id, rootId, path, facts: now });
+  }
+
+  for (const id of [...gone, ...displaced])
+    if (!taken.has(id) && !known.get(id)!.missing) changes.push({ kind: "missing", id });
+  return changes;
+}

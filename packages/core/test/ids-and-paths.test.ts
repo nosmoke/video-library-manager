@@ -34,6 +34,20 @@ test("a fingerprint covers both ends of a large file and all of a small one", as
   expect(await fingerprint(large)).not.toBe(before);
 });
 
+test("fingerprints are the same as those of the scanner", async () => {
+  // The same bytes and results as in apps/windows/src-tauri/src/scan.rs.
+  const bytes = (size: number) => Uint8Array.from({ length: size }, (_, n) => n % 251);
+  expect(await fingerprint(bytes(3))).toBe(
+    "ae4b3280e56e2faf83f414a6e3dabe9d5fbe18976544c05fed121accb85b53fc",
+  );
+  expect(await fingerprint(bytes(131_072))).toBe(
+    "feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
+  );
+  expect(await fingerprint(bytes(200_000))).toBe(
+    "88699cfd743d20dbd393392f3456a4901ff114d7d86e768d844070ce4ed93b3c",
+  );
+});
+
 test("the same file has one stored path, wherever its folder is", () => {
   expect(toStoredPath("Movies\\סרט טוב\\a.mkv")).toBe("Movies/סרט טוב/a.mkv");
   expect(toLocalPath("D:\\Media\\", "Movies/a.mkv")).toBe("D:\\Media\\Movies\\a.mkv");

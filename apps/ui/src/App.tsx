@@ -11,7 +11,9 @@ import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
 import { itemHref } from "./poster.tsx";
+import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { go, goBack, href, useRoute } from "./route.ts";
+import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
@@ -23,7 +25,10 @@ export function App() {
   const page = findPage(route);
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
-  const library = useLibraryIndex(services?.db ?? null, uid);
+  const db = services?.db ?? null;
+  const library = useLibraryIndex(db, uid);
+  const roots = useLibraryRoots(db, uid);
+  useScanner(db, uid, library);
 
   const catalog = useBuiltCatalog(library);
   const overlay = useOverlay();
@@ -104,6 +109,17 @@ export function App() {
     })),
   );
 
+  useActions([
+    {
+      id: "rescan",
+      label: "Scan library folders",
+      group: "App",
+      keys: ["f5"],
+      needs: "scan",
+      run: () => void scanner.scan(),
+    },
+  ]);
+
   if (session.state !== "ready" && page.id !== "about") {
     return (
       <Gate>
@@ -174,15 +190,17 @@ export function App() {
   };
   return (
     <LibraryContext value={library}>
-      <CatalogContext value={catalog}>
-        <Shell current={page.id} place={place} databaseVersion={databaseVersion}>
-          {page.render({ route, account, databaseVersion })}
-        </Shell>
-        {overlay === "commands" && (
-          <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
-        )}
-        {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
-      </CatalogContext>
+      <RootsContext value={roots}>
+        <CatalogContext value={catalog}>
+          <Shell current={page.id} place={place} databaseVersion={databaseVersion}>
+            {page.render({ route, account, databaseVersion })}
+          </Shell>
+          {overlay === "commands" && (
+            <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
+          )}
+          {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
+        </CatalogContext>
+      </RootsContext>
     </LibraryContext>
   );
 }

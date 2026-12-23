@@ -1,11 +1,16 @@
 import { expect, test } from "vitest";
+import indexes from "../../../firebase/firestore.indexes.json" with { type: "json" };
 import {
   NO_COUNTS,
   backgroundRoom,
+  FILE_FIELDS_NOT_INDEXED,
+  TITLE_FIELDS_NOT_INDEXED,
   dailyPeriod,
+  estimateStorage,
   forecast,
   monthlyPeriod,
   recordSize,
+  unpackFile,
   usageLevel,
 } from "../src/index.ts";
 
@@ -69,4 +74,19 @@ test("record sizes follow Google's example", () => {
   // The task from https://firebase.google.com/docs/firestore/storage-size
   const task = { type: "Personal", done: false, priority: 1, description: "Learn Cloud Firestore" };
   expect(recordSize("users/jeff/tasks/my_task_id", task)).toBe(147);
+});
+
+test("the storage estimate knows which fields are not indexed", () => {
+  const fields = (group: string) =>
+    indexes.fieldOverrides.filter((o) => o.collectionGroup === group).map((o) => o.fieldPath);
+  expect(fields("files")).toEqual(FILE_FIELDS_NOT_INDEXED);
+  expect(fields("titles")).toEqual(TITLE_FIELDS_NOT_INDEXED);
+});
+
+test("20,000 scanned files fit well inside the free storage", () => {
+  const file = unpackFile(JSON.stringify(["r".repeat(36), "Series/Name/Season 1/S01E01.mkv", 1]));
+  const size = estimateStorage([], Array(20_000).fill(file));
+  expect(size).toBeGreaterThan(10e6);
+  expect(size).toBeLessThan(100e6);
+  expect(estimateStorage([], [{ ...file, hasThumbnail: true }])).toBeGreaterThan(15_000);
 });

@@ -1,11 +1,16 @@
 import { expect, test } from "@playwright/test";
 import versions from "../versions.json" with { type: "json" };
-import { OWNER, emptyDatabase, list, signIn, write } from "./library.ts";
+import {
+  OWNER,
+  clearDatabase,
+  list,
+  ownerId,
+  setFormatVersion,
+  signIn,
+  writeIndex,
+} from "./emulator.ts";
 
-test.beforeEach(emptyDatabase);
-
-const writeIndex = (uid: string, shard: string, files: Record<string, string>) =>
-  write({ [`libraries/${uid}/index/${shard}`]: { files, updatedAt: new Date() } });
+test.beforeEach(clearDatabase);
 
 test("the owner signs in, and an empty database is prepared", async ({ page }) => {
   await signIn(page, OWNER);
@@ -31,7 +36,7 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
 test("the library index is loaded and followed, also by keyboard", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const uid = await ownerId();
   const video = (id: string) => ({ [id]: JSON.stringify(["root", `${id}.mkv`, 1]) });
 
   await page.goto("/#/other");
@@ -61,7 +66,7 @@ test("database use is counted", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
   // The new library and this browser.
   await expect.poll(async () => (await used())?.writes).toBe(2);
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
+  const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/devices`)).length).toBe(1);
 
   const before = (await used())!;
@@ -84,8 +89,8 @@ test("another account is refused and can be changed", async ({ page }) => {
 test("an app older than the database asks for an update and changes nothing", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  const uid = (await list("libraries"))[0]!.name.split("/").at(-1)!;
-  await write({ [`libraries/${uid}`]: { formatVersion: versions.database + 1, createdAt: 1 } });
+  const uid = await ownerId();
+  await setFormatVersion(uid, versions.database + 1);
   const before = await list("libraries");
 
   await page.reload();

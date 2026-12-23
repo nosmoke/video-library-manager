@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { PAGES, phoneBar, type Page } from "./navigation.tsx";
 import { appVersion, platform } from "./platform.ts";
 import { SearchBox } from "./search-box.tsx";
+import { LimitNotice } from "./usage-page.tsx";
 
 const phone = window.matchMedia("(max-width: 720px)");
 
@@ -76,6 +77,7 @@ export function Shell({
         <SearchBox />
       </header>
       <main key={place} ref={main} tabIndex={-1}>
+        <LimitNotice />
         {children}
       </main>
       <Versions databaseVersion={databaseVersion} />

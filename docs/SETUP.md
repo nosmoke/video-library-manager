@@ -46,7 +46,8 @@ export ALLOWED_EMAIL=owner@example.com VLM_EMULATORS=1
 node scripts/render-rules.ts
 npm run test:rules      # who can read and write what
 npm run build:web
-npm run test:e2e        # the website, at desktop and phone sizes
+npm run build:windows-ui
+npm run test:e2e        # the website at desktop and phone sizes, and scanning real folders
 ```
 
 `npm run build:windows` builds the Windows installer, and `cargo test` in `apps/windows/src-tauri`

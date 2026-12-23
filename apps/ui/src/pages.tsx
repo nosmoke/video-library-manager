@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LibraryFolders } from "./library-folders.tsx";
 import type { Account } from "./navigation.tsx";
 import { appVersion, native, platform } from "./platform.ts";
 import { ShortcutSettings } from "./shortcut-list.tsx";
@@ -33,7 +34,7 @@ export function ThisPcPage() {
         <dt>Computer</dt>
         <dd data-testid="computer-name">{name}</dd>
       </dl>
-      <p>Library folders and your media player will be set up here from version 0.2.</p>
+      <LibraryFolders />
     </>
   );
 }
