@@ -2,6 +2,7 @@
 import {
   episodeListSchema,
   fileSchema,
+  isRatedByHand,
   libraryPath,
   packFile,
   packTitle,
@@ -11,6 +12,7 @@ import {
   withoutTmdb,
   type EpisodeInfo,
   type FileLink,
+  type Rating,
   type Resolution,
   type Title,
   type TmdbDetails,
@@ -264,20 +266,65 @@ export async function saveStills(
   });
 }
 
-/** Titles whose TMDB content is due for a refresh. */
+const TITLES_AT_ONCE = 200;
+
+/** Writes needed for one call of saveRatings, at most. */
+export const writesForRatings = (titles: number): number =>
+  titles + 32 * Math.ceil(titles / TITLES_AT_ONCE);
+
+/** Changes the age ratings of titles, and returns what they were, to undo it. */
+export async function saveRatings(
+  store: Store,
+  titleIds: string[],
+  ratingOf: (title: Title, id: string) => Rating,
+  now = Date.now(),
+): Promise<Map<string, Rating>> {
+  const before = new Map<string, Rating>();
+  for (let start = 0; start < titleIds.length; start += TITLES_AT_ONCE) {
+    const part = titleIds.slice(start, start + TITLES_AT_ONCE);
+    await runTransaction(store.db, async (transaction) => {
+      const records = await Promise.all(part.map((id) => transaction.get(at(store, "titles", id))));
+      const index = new IndexChanges();
+      for (const [i, id] of part.entries()) {
+        const title = titleSchema.safeParse(records[i]!.data()).data;
+        if (!title) continue;
+        const { minimumAge, ratingLabel, userFields } = title;
+        before.set(id, { minimumAge, ratingLabel, userFields });
+        const rating = ratingOf(title, id);
+        const change = { ...rating, updatedAt: now };
+        // TMDB's own rating was not kept, so it is fetched again.
+        const isDue = title.tmdb && isRatedByHand(title) && !isRatedByHand(rating);
+        transaction.set(
+          at(store, "titles", id),
+          isDue ? { ...change, tmdb: { refreshAt: 0 } } : change,
+          { merge: true },
+        );
+        index.title(id, { ...title, ...change });
+      }
+      index.write(transaction, store);
+    });
+  }
+  return before;
+}
+
+/**
+ * Titles whose TMDB content is due for a refresh, or was fetched before the
+ * person chose another country for the ratings.
+ */
 export async function titlesToRefresh(
   { db, uid }: Store,
   most: number,
+  countryChangedAt = 0,
   now = Date.now(),
 ): Promise<{ id: string; tmdb: NonNullable<Title["tmdb"]> }[]> {
-  const due = await getDocs(
-    query(
-      collection(db, libraryPath(uid, "titles")),
-      where("tmdb.refreshAt", "<=", now),
-      limit(most),
-    ),
-  );
-  return due.docs.flatMap((record) => {
+  const titles = collection(db, libraryPath(uid, "titles"));
+  let { docs } = await getDocs(query(titles, where("tmdb.refreshAt", "<=", now), limit(most)));
+  // A device whose clock is ahead must not make this one fetch the same titles again and again.
+  if (docs.length === 0 && countryChangedAt > 0 && countryChangedAt <= now)
+    ({ docs } = await getDocs(
+      query(titles, where("tmdb.fetchedAt", "<", countryChangedAt), limit(most)),
+    ));
+  return docs.flatMap((record) => {
     const tmdb = titleSchema.safeParse(record.data()).data?.tmdb;
     return tmdb ? [{ id: record.id, tmdb }] : [];
   });

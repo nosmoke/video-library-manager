@@ -3,12 +3,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
 import { isBrowsing } from "./browsing.ts";
-import { CatalogContext, useBuiltCatalog } from "./catalog.ts";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
-import { LibraryContext, useLibraryIndex } from "./library-index.ts";
+import { WholeLibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
@@ -35,7 +34,6 @@ export function App() {
   useScanner(db, uid, library);
   useIdentifier(library, uid);
 
-  const catalog = useBuiltCatalog(library);
   const overlay = useOverlay();
   const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
   const isOpen = session.state === "ready";
@@ -211,19 +209,17 @@ export function App() {
     </>
   );
   return (
-    <LibraryContext value={library}>
+    <WholeLibraryContext value={library}>
       <RootsContext value={roots}>
-        <CatalogContext value={catalog}>
-          <WatchingProvider
-            db={isReady && services ? services.db : null}
-            uid={isReady ? session.user.uid : null}
-            ownerName={isReady ? session.user.displayName : null}
-          >
-            {content}
-          </WatchingProvider>
-        </CatalogContext>
+        <WatchingProvider
+          db={isReady && services ? services.db : null}
+          uid={isReady ? session.user.uid : null}
+          ownerName={isReady ? session.user.displayName : null}
+        >
+          {content}
+        </WatchingProvider>
       </RootsContext>
-    </LibraryContext>
+    </WholeLibraryContext>
   );
 }
 

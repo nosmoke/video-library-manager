@@ -21,7 +21,7 @@ import {
 } from "@vlm/core";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
-import { useLibrary, type LibraryIndex } from "../library-index.ts";
+import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { asIdentifyError } from "./problem.ts";
 import { correctFiles, removeIfUnused, type Store, type Target } from "./save.ts";
 import { useSharedSettings } from "../shared-settings.ts";
@@ -116,6 +116,8 @@ export function CorrectDialog({
   onClose: () => void;
 }) {
   const library = useLibrary();
+  // What this profile may not see still counts when titles are matched or removed.
+  const whole = useWholeLibrary();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo<Store | null>(
     () => (services && uid ? { db: services.db, uid } : null),
@@ -191,7 +193,7 @@ export function CorrectDialog({
         typed,
         role ?? (roles.has("main") ? "main" : first!.role),
         fileIds[0]!,
-        library,
+        whole,
         settings,
       );
       const single = fileIds.length === 1;
@@ -210,10 +212,10 @@ export function CorrectDialog({
         ...(single ? { label: label.trim() || null, edition: edition.trim() || null } : {}),
       }));
       const moved = new Set(fileIds);
-      const left = new Set(fileIds.map((id) => library.files.get(id)?.titleId));
+      const left = new Set(fileIds.map((id) => whole.files.get(id)?.titleId));
       for (const id of left) {
         if (!id || id === target.titleId) continue;
-        const used = [...library.files].some(([f, file]) => file.titleId === id && !moved.has(f));
+        const used = [...whole.files].some(([f, file]) => file.titleId === id && !moved.has(f));
         if (!used) await removeIfUnused(store, id);
       }
       onSaved?.(target.titleId);

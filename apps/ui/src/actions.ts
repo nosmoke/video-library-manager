@@ -124,11 +124,11 @@ export function setCustomKeys(actionId: string, keys: string[] | null): void {
 
 let openItem: ItemTarget | null = null;
 
-/** Declares which title or file the current page is about. */
-export function useOpenItem(target: ItemTarget): void {
-  const { type, id } = target;
+/** Declares which title or file the current page is about, or null for none. */
+export function useOpenItem(target: ItemTarget | null): void {
+  const { type = null, id = null } = target ?? {};
   useEffect(() => {
-    openItem = { type, id };
+    openItem = type && id ? { type, id } : null;
     return () => {
       openItem = null;
     };

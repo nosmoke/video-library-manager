@@ -133,6 +133,12 @@ export class Runner {
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
   }
 
+  /** Looks for titles to refresh soon, and not only at the next daily look. */
+  refreshSoon(): void {
+    this.#lastRefresh = 0;
+    if (this.#on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
+  }
+
   /** Whether videos wait for it, and nothing but the daily limit keeps it from going on. */
   waits(): boolean {
     const { problem } = this.#state;

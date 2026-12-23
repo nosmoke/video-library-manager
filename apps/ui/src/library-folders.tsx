@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { services } from "./firebase.ts";
-import { useLibrary } from "./library-index.ts";
+import { useWholeLibrary } from "./library-index.ts";
 import { useLocalSettings } from "./local-settings.ts";
 import { native } from "./platform.ts";
 import { addFolder, deleteFolder, folderName, forgetFolder, useRoots } from "./roots.ts";
@@ -14,7 +14,7 @@ const PROBLEMS_SHOWN = 100;
 export function LibraryFolders() {
   const { rootLocations } = useLocalSettings();
   const roots = useRoots();
-  const { files } = useLibrary();
+  const { files } = useWholeLibrary();
   const status = useScanStatus();
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);

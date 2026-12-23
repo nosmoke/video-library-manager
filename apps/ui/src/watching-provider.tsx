@@ -1,9 +1,10 @@
-import { SECTIONS, type ProfileItems } from "@vlm/core";
+import { SECTIONS, buildCatalog, limitLibrary, type ProfileItems } from "@vlm/core";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
-import { useCatalog } from "./catalog.ts";
-import { useLibrary } from "./library-index.ts";
+import { CatalogContext, useCatalog } from "./catalog.ts";
+import { identifier } from "./identify/identifier.ts";
+import { EMPTY_INDEX, LibraryContext, useLibrary, useWholeLibrary } from "./library-index.ts";
 import type { Firestore } from "./metered.ts";
 import { Notices, notify, reportFailure } from "./notices.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -26,7 +27,8 @@ const NOT_LOADED = "Your profiles could not be loaded. Restart the app or reload
 const chosenKey = (uid: string) => `vlm.profile.${uid}`;
 
 /**
- * Loads the profiles and the marks of the chosen one, for everything inside.
+ * Loads the profiles and the marks of the chosen one, for everything inside,
+ * and leaves out of the library what that profile may not see.
  * It is also there before a library is open, without giving anything, so that
  * the About page does not start again when the library opens.
  */
@@ -83,6 +85,12 @@ export function WatchingProvider({
     };
   }, [db, uid, ownerName]);
 
+  // Titles are fetched again from TMDB when the country changes, on any device.
+  const countryChangedAt = shared.ratingCountryChangedAt;
+  useEffect(() => {
+    if (countryChangedAt > 0) identifier.refreshSoon();
+  }, [countryChangedAt]);
+
   const current = profiles.find(({ id }) => id === chosen) ?? profiles[0] ?? null;
   const profileId = current?.id ?? null;
   useEffect(() => {
@@ -93,6 +101,19 @@ export function WatchingProvider({
       reportFailure(NOT_LOADED),
     );
   }, [db, uid, profileId]);
+
+  const library = useWholeLibrary();
+  const whole = useMemo(() => buildCatalog(library.titles, library.files), [library]);
+  const limits = current?.limits ?? null;
+  const visible = useMemo(() => {
+    // Until the profile is known, nothing may be shown that it should not see.
+    if (profileId === null) return { ...EMPTY_INDEX, uid, problem: library.problem };
+    return limitLibrary(library, limits);
+  }, [library, limits, profileId, uid]);
+  const catalog = useMemo(
+    () => (visible === library ? whole : buildCatalog(visible.titles, visible.files)),
+    [visible, library, whole],
+  );
 
   const watching = useMemo((): Watching | null => {
     if (!db || !uid) return null;
@@ -108,17 +129,22 @@ export function WatchingProvider({
       items: ready ? marks.items : EMPTY,
       ready,
       shared,
+      whole,
     };
-  }, [db, uid, current, profileId, profiles, marks, shared]);
+  }, [db, uid, current, profileId, profiles, marks, shared, whole]);
 
   return (
     <WatchingContext value={watching}>
-      {watching && <Shortcuts watching={watching} />}
-      {children}
-      {db && uid && overlay === "profiles" && (
-        <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
-      )}
-      <Notices />
+      <LibraryContext value={visible}>
+        <CatalogContext value={catalog}>
+          {watching && <Shortcuts watching={watching} />}
+          {children}
+          {db && uid && overlay === "profiles" && (
+            <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
+          )}
+          <Notices />
+        </CatalogContext>
+      </LibraryContext>
     </WatchingContext>
   );
 }
