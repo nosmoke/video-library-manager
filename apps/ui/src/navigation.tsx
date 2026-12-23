@@ -1,9 +1,13 @@
 /** The pages of the app. Add one here, and the menu, its shortcut and the command box follow. */
-import type { Capability } from "@vlm/core";
+import type { Capability, SectionId } from "@vlm/core";
 import type { ReactNode } from "react";
-import { AboutPage, HomePage, SettingsPage, ThisPcPage } from "./pages.tsx";
+import { BrowsePage } from "./browse-page.tsx";
+import { SECTION_INFO } from "./browsing.ts";
+import { HomePage } from "./home-page.tsx";
+import { AboutPage, SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
 import type { Route } from "./route.ts";
+import { TitlePage } from "./title-page.tsx";
 
 export interface Account {
   email: string | null;
@@ -33,6 +37,16 @@ export interface Page {
   render: (context: PageContext) => ReactNode;
 }
 
+const section = (id: SectionId, goKey: string, icon: string, inPhoneBar = false): Page => ({
+  id,
+  label: SECTION_INFO[id].label,
+  icon,
+  group: "library",
+  goKey,
+  inPhoneBar,
+  render: ({ route }) => <BrowsePage route={route} />,
+});
+
 const ALL_PAGES: Page[] = [
   {
     id: "home",
@@ -43,6 +57,27 @@ const ALL_PAGES: Page[] = [
     inPhoneBar: true,
     render: () => <HomePage />,
   },
+  section(
+    "movies",
+    "m",
+    "M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
+    true,
+  ),
+  section("series", "s", "M3 7h18v12H3zM8 3l4 4 4-4", true),
+  section("shorts", "c", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l2.5 2.5"),
+  section("trailers", "t", "M4 10h16v10H4zM4 10l1-5 15-1v3zM9 5l2 4M14 4.5l2 4"),
+  section(
+    "music",
+    "v",
+    "M9 18V6l11-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+  ),
+  section(
+    "stand-up",
+    "u",
+    "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+  ),
+  section("home-videos", "p", "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
+  section("other", "e", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
   {
     id: "this-pc",
     label: "This PC",
@@ -69,6 +104,13 @@ const ALL_PAGES: Page[] = [
   },
 ];
 
+/** Reached from other pages, so not in the menu. */
+const HIDDEN_PAGES: Record<string, Page["render"]> = {
+  search: ({ route }) => <BrowsePage route={route} />,
+  title: ({ route }) => <TitlePage route={route} />,
+  file: ({ route }) => <TitlePage route={route} />,
+};
+
 export const PAGES = ALL_PAGES.filter((page) => !page.needs || can(page.needs));
 
 /** The most a phone's bar holds, More included. */
@@ -79,4 +121,11 @@ export function phoneBar(pages: Page[]): { bar: Page[]; more: Page[] } {
   if (pages.length <= PHONE_BAR) return { bar: pages, more: [] };
   const bar = pages.filter((page) => page.inPhoneBar).slice(0, PHONE_BAR - 1);
   return { bar, more: pages.filter((page) => !bar.includes(page)) };
+}
+
+/** What an address shows. An unknown one, or one this app does not have, shows Home. */
+export function findPage({ page }: Route): { id: string; render: Page["render"] } {
+  const hidden = Object.hasOwn(HIDDEN_PAGES, page) ? HIDDEN_PAGES[page] : undefined;
+  if (hidden) return { id: page, render: hidden };
+  return PAGES.find(({ id }) => id === page) ?? PAGES[0]!;
 }

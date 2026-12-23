@@ -1,0 +1,313 @@
+/** The page of one title with everything that belongs to it, or of one unidentified file. */
+import {
+  KIND_LABELS,
+  episodeListSchema,
+  fileTitle,
+  isExtra,
+  quality,
+  seriesView,
+  targetKey,
+  titleSchema,
+  type CatalogFile,
+  type FileRole,
+  type Item,
+  type SectionId,
+  type SeriesEpisode,
+  type SeriesSeason,
+  type TitleKind,
+} from "@vlm/core";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { useOpenItem } from "./actions.ts";
+import { useCatalog, useRecord } from "./catalog.ts";
+import { calendarDay, countOf, duration } from "./format.ts";
+import { useLibrary } from "./library-index.ts";
+import { LibraryStatus } from "./library-status.tsx";
+import { Poster } from "./poster.tsx";
+import { href, replace, type Route } from "./route.ts";
+
+const SECTION_OF: Record<TitleKind, SectionId> = {
+  movie: "movies",
+  series: "series",
+  short: "shorts",
+  "music-video": "music",
+  "stand-up": "stand-up",
+  "home-video": "home-videos",
+  other: "other",
+};
+
+const EXTRA_LABELS: Record<Exclude<FileRole, "main">, { one: string; many: string }> = {
+  trailer: { one: "Trailer", many: "Trailers" },
+  featurette: { one: "Featurette", many: "Featurettes" },
+  "behind-the-scenes": { one: "Behind the scenes", many: "Behind the scenes" },
+  "deleted-scene": { one: "Deleted scene", many: "Deleted scenes" },
+  "other-extra": { one: "Extra", many: "Other extras" },
+};
+
+export function TitlePage({ route }: { route: Route }) {
+  const { ready } = useLibrary();
+  const catalog = useCatalog();
+  const type = route.page === "file" ? "file" : "title";
+  const target = { type, id: route.id ?? "" } as const;
+  useOpenItem(target);
+  const item = catalog.byKey.get(targetKey(target));
+  if (item) return <Details key={item.key} item={item} route={route} />;
+  return (
+    <>
+      <LibraryStatus />
+      {ready && (
+        <section className="empty">
+          <h1>Not in your library</h1>
+          <p>
+            This page is about something that was removed or identified as something else.{" "}
+            <a href={href("home")}>Go to Home</a>
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Details({ item, route }: { item: Item; route: Route }) {
+  const { files: allFiles } = useLibrary();
+  const { filesOf } = useCatalog();
+  const isTitle = item.target.type === "title";
+  const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
+  const files = useMemo((): CatalogFile[] => {
+    if (isTitle) return filesOf.get(item.target.id) ?? [];
+    const file = allFiles.get(item.target.id);
+    return file ? [{ ...file, id: item.target.id }] : [];
+  }, [isTitle, item, filesOf, allFiles]);
+
+  const section = item.kind && SECTION_OF[item.kind];
+  const facts = [
+    item.kind ? KIND_LABELS[item.kind] : "Not identified yet",
+    item.year,
+    item.durationSeconds && duration(item.durationSeconds),
+    item.kind === "series" &&
+      item.episodes > 0 &&
+      `${countOf(item.seasons, "season")}, ${countOf(item.episodes, "episode")}`,
+    quality(item.height),
+    record?.ratingLabel ?? (item.minimumAge ? `${item.minimumAge}+` : null),
+  ].filter(Boolean);
+
+  return (
+    <article className="title-page">
+      <header>
+        <Poster item={item} large />
+        <div>
+          <h1 dir="auto">{item.name}</h1>
+          {item.otherNames.map((name) => (
+            <p key={name} className="other-name" dir="auto">
+              {name}
+            </p>
+          ))}
+          <p className="facts">{facts.join(" · ")}</p>
+          {!item.owned && (
+            <p className="notice">
+              Not in your library.{" "}
+              {item.extras > 0 ? `You have only ${countOf(item.extras, "extra")} for it.` : ""}
+            </p>
+          )}
+          {(item.performer || (section && item.genres.length > 0)) && (
+            <div className="chips" data-arrows>
+              {item.performer && (
+                <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
+                  <bdi>{item.performer}</bdi>
+                </a>
+              )}
+              {section &&
+                item.genres.map((genre) => (
+                  <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
+                    {genre}
+                  </a>
+                ))}
+            </div>
+          )}
+          {record?.overview && <p dir="auto">{record.overview}</p>}
+        </div>
+      </header>
+      {item.kind === "series" ? (
+        <Series item={item} files={files} route={route} />
+      ) : (
+        <>
+          <Copies files={files.filter((file) => !isExtra(file.role))} />
+          <Extras files={files.filter((file) => isExtra(file.role))} />
+        </>
+      )}
+    </article>
+  );
+}
+
+function Copies({ files }: { files: CatalogFile[] }) {
+  if (files.length === 0) return null;
+  return (
+    <FileList title={files.length === 1 ? "Video" : `${files.length} copies`}>
+      {files.map((file) => (
+        <FileRow key={file.id} file={file} name={file.edition ?? fileTitle(file.path)} />
+      ))}
+    </FileList>
+  );
+}
+
+function Extras({ files, about }: { files: CatalogFile[]; about?: string }) {
+  return (Object.keys(EXTRA_LABELS) as (keyof typeof EXTRA_LABELS)[]).map((role) => {
+    const matching = files.filter((file) => file.role === role);
+    if (matching.length === 0) return null;
+    const { one, many } = EXTRA_LABELS[role];
+    return (
+      <FileList key={role} title={about ? `${about}: ${many.toLowerCase()}` : many}>
+        {matching.map((file) => (
+          <FileRow key={file.id} file={file} name={file.label ?? one} />
+        ))}
+      </FileList>
+    );
+  });
+}
+
+const FileList = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="files">
+    <h2>{title}</h2>
+    <ul>{children}</ul>
+  </section>
+);
+
+/** Each part keeps its own direction, so that Hebrew folders stay in order. */
+const FilePath = ({ path }: { path: string }) => (
+  <span className="path selectable">
+    {path.split("/").map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && "/"}
+        <bdi>{part}</bdi>
+      </Fragment>
+    ))}
+  </span>
+);
+
+function FileRow({ file, name }: { file: CatalogFile; name: string }) {
+  const facts = [
+    file.durationSeconds && duration(file.durationSeconds),
+    quality(file.height),
+  ].filter(Boolean);
+  return (
+    <li>
+      <span className="file-name" dir="auto">
+        {name}
+      </span>
+      <span className="facts">{facts.join(" · ")}</span>
+      <FilePath path={file.path} />
+    </li>
+  );
+}
+
+const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
+
+function Series({ item, files, route }: { item: Item; files: CatalogFile[]; route: Route }) {
+  const list = useRecord("episodes", item.target.id, episodeListSchema);
+  const view = useMemo(() => seriesView(files, list?.episodes), [files, list]);
+  const chosen = route.query.get("season");
+  const season =
+    view.seasons.find((each) => String(each.season) === chosen) ??
+    // Without a choice, the first season there is something of.
+    view.seasons.find((each) => each.episodes.some((episode) => episode.files.length > 0)) ??
+    view.seasons[0];
+  return (
+    <>
+      {view.seasons.length > 1 && (
+        <div className="chips seasons" role="group" aria-label="Seasons" data-arrows>
+          {view.seasons.map((each) => (
+            <button
+              key={each.season}
+              aria-pressed={each === season}
+              onClick={() =>
+                replace(
+                  href("title", route.id, new URLSearchParams({ season: String(each.season) })),
+                )
+              }
+            >
+              {seasonName(each.season)}
+            </button>
+          ))}
+        </div>
+      )}
+      {season && <Season season={season} />}
+      {view.unplaced.length > 0 && (
+        <FileList title="Episode not known">
+          {view.unplaced.map((file) => (
+            <FileRow key={file.id} file={file} name={fileTitle(file.path)} />
+          ))}
+        </FileList>
+      )}
+      <Extras files={view.extras} about={view.seasons.length > 0 ? "Whole series" : undefined} />
+    </>
+  );
+}
+
+function Season({ season }: { season: SeriesSeason }) {
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const isOut = ({ info, files }: SeriesEpisode) =>
+    files.length > 0 || !info?.airDate || info.airDate <= today;
+  const out = season.episodes.filter(isOut);
+  const owned = out.filter((episode) => episode.files.length > 0).length;
+  return (
+    <section className="files">
+      <h2>
+        {seasonName(season.season)}{" "}
+        <small>
+          {owned === out.length
+            ? countOf(owned, "episode")
+            : `${owned} of ${countOf(out.length, "episode")}`}
+        </small>
+      </h2>
+      <ol className="episodes">
+        {season.episodes.map((episode) => (
+          <Episode key={episode.episode} episode={episode} isOut={isOut(episode)} />
+        ))}
+      </ol>
+      <Extras files={season.extras} about={seasonName(season.season)} />
+    </section>
+  );
+}
+
+function Episode({ episode, isOut }: { episode: SeriesEpisode; isOut: boolean }) {
+  const { info, files, extras } = episode;
+  const [first] = files;
+  const facts = [
+    info?.airDate && calendarDay(info.airDate),
+    first?.durationSeconds && duration(first.durationSeconds),
+    files.length > 1
+      ? files.map((file) => file.edition ?? quality(file.height) ?? "Copy").join(", ")
+      : first && quality(first.height),
+    first?.episodeEnd &&
+      first.episode !== null &&
+      first.episodeEnd > first.episode &&
+      `One file for ${first.episode} to ${first.episodeEnd}`,
+  ].filter(Boolean);
+  return (
+    <li className={first ? undefined : "absent"}>
+      <span className="episode-number">{episode.episode}</span>
+      <span className="file-name" dir="auto">
+        {info?.name ?? `Episode ${episode.episode}`}
+      </span>
+      <span className="facts">
+        {[...facts, !first && (isOut ? "Not in your library" : "Not out yet")]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+      {info?.overview && <p dir="auto">{info.overview}</p>}
+      {files.map((file) => (
+        <FilePath key={file.id} path={file.path} />
+      ))}
+      {extras.length > 0 && (
+        <ul>
+          {extras.map((file) => (
+            <FileRow
+              key={file.id}
+              file={file}
+              name={file.label ?? EXTRA_LABELS[file.role as keyof typeof EXTRA_LABELS].one}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}

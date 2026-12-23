@@ -1,0 +1,194 @@
+/** Sections, filters and sorting for the poster grid. */
+import type { Item } from "./catalog.ts";
+import type { TitleKind } from "./format.ts";
+
+export const SECTIONS = {
+  movies: (item: Item) => item.kind === "movie",
+  series: (item: Item) => item.kind === "series",
+  shorts: (item: Item) => item.kind === "short",
+  /** The titles that have trailers, so that a trailer leads to its movie. */
+  trailers: (item: Item) => item.trailers > 0,
+  music: (item: Item) => item.kind === "music-video",
+  "stand-up": (item: Item) => item.kind === "stand-up",
+  "home-videos": (item: Item) => item.kind === "home-video",
+  other: (item: Item) => item.kind === "other" || item.kind === null,
+} as const;
+export type SectionId = keyof typeof SECTIONS;
+
+export const KIND_LABELS: Record<TitleKind, string> = {
+  movie: "Movie",
+  series: "TV series",
+  short: "Short",
+  "music-video": "Music video",
+  "stand-up": "Stand-up",
+  "home-video": "Home video",
+  other: "Other",
+};
+
+/**
+ * What the height says about the quality. Wide movies are cut at the top and
+ * bottom, so 1920 × 800 is still 1080p.
+ */
+export function quality(height: number | null): string | null {
+  if (height === null || height === 0) return null;
+  if (height > 1500) return "4K";
+  if (height > 1100) return "1440p";
+  if (height > 730) return "1080p";
+  if (height > 500 && height !== 540 && height !== 576) return "720p";
+  return "SD";
+}
+
+function ageGroup(age: number | null): string {
+  if (age === null) return "Not rated";
+  if (age <= 6) return "Everyone";
+  if (age <= 12) return "7 to 12";
+  if (age <= 15) return "13 to 15";
+  return age <= 17 ? "16 to 17" : "18 and over";
+}
+
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+function languageName(tag: string): string {
+  try {
+    return languageNames.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+/** One filter. An item passes when any of its values is chosen. */
+export interface Facet {
+  id: string;
+  label: string;
+  values: (item: Item) => string[];
+  /** The order of its values. Without it, the most common comes first. */
+  order?: string[] | "descending";
+}
+
+const one = (value: string | null): string[] => (value === null ? [] : [value]);
+
+export const FACETS: Facet[] = [
+  {
+    id: "type",
+    label: "Type",
+    values: (item) => [item.kind === null ? "Not identified" : KIND_LABELS[item.kind]],
+  },
+  { id: "genre", label: "Genre", values: (item) => item.genres },
+  {
+    id: "language",
+    label: "Language",
+    values: (item) => one(item.language && languageName(item.language)),
+  },
+  {
+    id: "decade",
+    label: "Decade",
+    values: (item) => (item.year === null ? [] : [`${Math.floor(item.year / 10)}0s`]),
+    order: "descending",
+  },
+  {
+    id: "quality",
+    label: "Quality",
+    values: (item) => one(quality(item.height)),
+    order: ["4K", "1440p", "1080p", "720p", "SD"],
+  },
+  {
+    id: "age",
+    label: "Age rating",
+    values: (item) => [ageGroup(item.minimumAge)],
+    order: ["Everyone", "7 to 12", "13 to 15", "16 to 17", "18 and over", "Not rated"],
+  },
+  {
+    id: "library",
+    label: "In your library",
+    values: (item) => [item.owned ? "Yes" : "No"],
+    order: ["Yes", "No"],
+  },
+];
+
+/** The chosen values by facet ID. */
+export type Selection = ReadonlyMap<string, ReadonlySet<string>>;
+
+function passes(item: Item, facets: Facet[], selection: Selection, except?: string): boolean {
+  return facets.every((facet) => {
+    const chosen = selection.get(facet.id);
+    if (!chosen?.size || facet.id === except) return true;
+    return facet.values(item).some((value) => chosen.has(value));
+  });
+}
+
+export const filterItems = (items: Item[], facets: Facet[], selection: Selection): Item[] =>
+  items.filter((item) => passes(item, facets, selection));
+
+export interface FacetOption {
+  value: string;
+  /** How many items it would show, given the other filters. */
+  count: number;
+  chosen: boolean;
+}
+
+/** The choices of each filter. One that makes no difference here is left out. */
+export function facetOptions(
+  items: Item[],
+  facets: Facet[],
+  selection: Selection,
+): { facet: Facet; options: FacetOption[] }[] {
+  return facets.flatMap((facet) => {
+    const chosen = selection.get(facet.id) ?? new Set<string>();
+    const counts = new Map([...chosen].map((value) => [value, 0]));
+    for (const item of items) {
+      const passing = passes(item, facets, selection, facet.id);
+      for (const value of facet.values(item))
+        counts.set(value, (counts.get(value) ?? 0) + (passing ? 1 : 0));
+    }
+    if (counts.size < 2 && chosen.size === 0) return [];
+    const { order } = facet;
+    const options = [...counts]
+      .map(([value, count]) => ({ value, count, chosen: chosen.has(value) }))
+      .toSorted((a, b) =>
+        order === "descending"
+          ? b.value.localeCompare(a.value, "en", { numeric: true })
+          : order
+            ? order.indexOf(a.value) - order.indexOf(b.value)
+            : b.count - a.count || a.value.localeCompare(b.value, "en"),
+      );
+    return [{ facet, options }];
+  });
+}
+
+export const SORTS = {
+  name: { label: "Name", descending: false },
+  added: { label: "Date added", descending: true },
+  year: { label: "Year", descending: true },
+  length: { label: "Length", descending: true },
+  performer: { label: "Performer", descending: false },
+} as const;
+export type SortId = keyof typeof SORTS;
+
+const SORT_VALUES: Record<SortId, (item: Item) => number | string | null> = {
+  name: () => null, // the catalog is in this order already
+  added: (item) => item.addedAt,
+  year: (item) => item.year,
+  length: (item) => item.durationSeconds,
+  performer: (item) => item.performer,
+};
+
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/**
+ * Sorts items that are in catalog order. Items without a value come last in
+ * both directions, and equal ones stay alphabetical.
+ */
+export function sortItems(items: Item[], sort: SortId, descending: boolean): Item[] {
+  if (sort === "name") return descending ? items.toReversed() : items;
+  const direction = descending ? -1 : 1;
+  const valueOf = SORT_VALUES[sort];
+  return items
+    .map((item) => ({ item, value: valueOf(item) }))
+    .toSorted((a, b) => {
+      if (a.value === null || b.value === null)
+        return Number(a.value === null) - Number(b.value === null);
+      return typeof a.value === "string"
+        ? direction * collator.compare(a.value, String(b.value))
+        : direction * (a.value - Number(b.value));
+    })
+    .map(({ item }) => item);
+}

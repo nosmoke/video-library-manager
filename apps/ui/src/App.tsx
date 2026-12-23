@@ -1,22 +1,99 @@
-import type { ReactNode } from "react";
-import { useActions, useShortcutKeys } from "./actions.ts";
+import { SECTIONS, type ItemTarget } from "@vlm/core";
+import { useEffect, useState, type ReactNode } from "react";
+import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
+import { useArrowKeys } from "./arrows.ts";
+import { browse, isBrowsing } from "./browsing.ts";
+import { CatalogContext, useBuiltCatalog } from "./catalog.ts";
+import { CommandBox } from "./command-box.tsx";
 import { services } from "./firebase.ts";
 import { LibraryContext, useLibraryIndex } from "./library-index.ts";
-import { PAGES } from "./navigation.tsx";
+import { PAGES, findPage } from "./navigation.tsx";
+import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
-import { go, href, useRoute } from "./route.ts";
+import { itemHref } from "./poster.tsx";
+import { go, goBack, href, useRoute } from "./route.ts";
+import { SEARCH_BOX } from "./search-box.tsx";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
+import { ShortcutHelp } from "./shortcut-list.tsx";
 
 export function App() {
   const { session, signIn, signOut, retry } = useSession();
   const route = useRoute();
-  const page = PAGES.find(({ id }) => id === route.page) ?? PAGES[0]!;
+  const page = findPage(route);
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
   const library = useLibraryIndex(services?.db ?? null, uid);
 
+  const catalog = useBuiltCatalog(library);
+  const overlay = useOverlay();
+  const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
+  const isOpen = session.state === "ready";
+
   useShortcutKeys();
+  useArrowKeys();
+  useActions([
+    {
+      id: "commands",
+      label: "Open the command box",
+      group: "Find",
+      keys: ["ctrl+k"],
+      available: isOpen,
+      run: () => {
+        setCommandTarget(currentItem());
+        showOverlay("commands");
+      },
+    },
+    {
+      id: "search",
+      label: "Search",
+      group: "Find",
+      keys: ["/"],
+      available: isOpen,
+      run: () => {
+        const box = document.getElementById(SEARCH_BOX) as HTMLInputElement | null;
+        box?.focus();
+        box?.select();
+      },
+    },
+    {
+      id: "filters",
+      label: "Show filters",
+      group: "Find",
+      keys: ["f"],
+      available: isOpen && isBrowsing(page.id),
+      run: () => showOverlay("filters"),
+    },
+    {
+      id: "surprise",
+      label: "Surprise me",
+      group: "Find",
+      keys: ["r"],
+      available: isOpen && catalog.items.length > 0,
+      run: () => {
+        // From what is on screen, or from all movies and series.
+        const shown = isBrowsing(page.id) ? browse(catalog, route).items : [];
+        const { movies, series } = SECTIONS;
+        const pool = (
+          shown.length > 0 ? shown : catalog.items.filter((item) => movies(item) || series(item))
+        ).filter((item) => item.owned);
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        if (pick) go(itemHref(pick));
+      },
+    },
+    { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
+    {
+      id: "shortcuts",
+      label: "Show all shortcuts",
+      group: "App",
+      keys: ["?"],
+      run: () => showOverlay("shortcuts"),
+    },
+  ]);
+  // A panel belongs to the page it was opened on.
+  const place = `${page.id}/${route.id ?? ""}`;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  useEffect(() => showOverlay(null), [place]);
   useActions(
     PAGES.map(({ id, label, goKey }) => ({
       id: `go-${id}`,
@@ -97,9 +174,15 @@ export function App() {
   };
   return (
     <LibraryContext value={library}>
-      <Shell current={page.id} databaseVersion={databaseVersion}>
-        {page.render({ route, account, databaseVersion })}
-      </Shell>
+      <CatalogContext value={catalog}>
+        <Shell current={page.id} place={place} databaseVersion={databaseVersion}>
+          {page.render({ route, account, databaseVersion })}
+        </Shell>
+        {overlay === "commands" && (
+          <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
+        )}
+        {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
+      </CatalogContext>
     </LibraryContext>
   );
 }

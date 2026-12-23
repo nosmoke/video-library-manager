@@ -30,8 +30,31 @@ export function href(page: string, id?: string | null, query?: URLSearchParams):
   return `#/${page}${id ? `/${encodeURIComponent(id)}` : ""}${search ? `?${search}` : ""}`;
 }
 
+/** Kept by the browser for every step in its history. */
+interface Step {
+  key: string;
+  /** Steps back to where the app was opened. */
+  depth: number;
+}
+
+let lastDepth = -1;
+
+/** The current step. It has the same key again after going back to it. */
+export function currentStep(): Step {
+  let step = window.history.state as Step | null;
+  if (typeof step?.key !== "string") {
+    step = { key: crypto.randomUUID(), depth: lastDepth + 1 };
+    window.history.replaceState(step, "");
+  }
+  lastDepth = step.depth;
+  return step;
+}
+
 const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+const notify = () => {
+  currentStep();
+  listeners.forEach((listener) => listener());
+};
 
 function subscribe(listener: () => void): () => void {
   if (listeners.size === 0) window.addEventListener("hashchange", notify);
@@ -55,4 +78,10 @@ export function go(address: string): void {
 export function replace(address: string): void {
   window.history.replaceState(window.history.state, "", address);
   notify();
+}
+
+/** Back within the app, and never out of it. */
+export function goBack(): void {
+  if (currentStep().depth > 0) window.history.back();
+  else go(href("home"));
 }

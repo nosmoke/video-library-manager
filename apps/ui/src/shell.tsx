@@ -2,6 +2,7 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { PAGES, phoneBar, type Page } from "./navigation.tsx";
 import { appVersion, platform } from "./platform.ts";
+import { SearchBox } from "./search-box.tsx";
 
 const phone = window.matchMedia("(max-width: 720px)");
 
@@ -30,20 +31,24 @@ const PageLink = ({ page, current }: { page: Page; current: string }) => (
 
 export function Shell({
   current,
+  place,
   databaseVersion,
   children,
 }: {
+  /** The page to mark in the menu. */
   current: string;
+  /** Changes when something else is shown, which then starts at the top. */
+  place: string;
   databaseVersion: number | null;
   children: ReactNode;
 }) {
   const isPhone = useIsPhone();
   const main = useRef<HTMLElement>(null);
-  // Arrow keys and Page Down should scroll the new page at once.
+  // Page Down should scroll the new page at once, but typing in the search box goes on.
   useEffect(() => {
-    main.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) main.current?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [current]);
+  }, [place]);
 
   return (
     <div className="shell">
@@ -67,7 +72,10 @@ export function Shell({
           ))}
         </nav>
       )}
-      <main ref={main} tabIndex={-1}>
+      <header className="top-bar">
+        <SearchBox />
+      </header>
+      <main key={place} ref={main} tabIndex={-1}>
         {children}
       </main>
       <Versions databaseVersion={databaseVersion} />

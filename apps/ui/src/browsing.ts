@@ -1,0 +1,123 @@
+/** What a page of posters shows, worked out from its address alone. */
+import {
+  FACETS,
+  SECTIONS,
+  SORTS,
+  facetOptions,
+  filterItems,
+  searchCatalog,
+  sortItems,
+  type Catalog,
+  type Item,
+  type SectionId,
+  type Selection,
+  type SortId,
+} from "@vlm/core";
+import type { GridShape } from "./grid.tsx";
+import type { Route } from "./route.ts";
+
+export interface SectionInfo {
+  label: string;
+  /** What to call its items: "3 movies". */
+  noun: string;
+  plural?: string;
+  sort: SortId;
+  shape: GridShape;
+}
+
+export const SECTION_INFO: Record<SectionId, SectionInfo> = {
+  movies: { label: "Movies", noun: "movie", sort: "name", shape: "poster" },
+  series: { label: "TV series", noun: "series", plural: "series", sort: "name", shape: "poster" },
+  shorts: { label: "Shorts", noun: "short", sort: "name", shape: "poster" },
+  trailers: { label: "Trailers", noun: "title", sort: "name", shape: "poster" },
+  music: { label: "Music videos", noun: "music video", sort: "performer", shape: "wide" },
+  "stand-up": { label: "Stand-up", noun: "show", sort: "performer", shape: "poster" },
+  "home-videos": { label: "Home videos", noun: "video", sort: "added", shape: "wide" },
+  other: { label: "Other", noun: "video", sort: "added", shape: "wide" },
+};
+
+export const isSection = (page: string): page is SectionId => Object.hasOwn(SECTIONS, page);
+
+export const isBrowsing = (page: string): boolean => page === "search" || isSection(page);
+
+/** In the address, for a filter that was emptied although it starts with a value. */
+const ANY = "any";
+
+/** Sections start with what is in the library. Trailers are often all there is of a movie. */
+const startsWithOwned = (page: string) => isSection(page) && page !== "trailers";
+
+export interface Browsing {
+  /** Before the filters. */
+  pool: Item[];
+  /** What to show, in order. */
+  items: Item[];
+  selection: Selection;
+  /** Null for search results in order of relevance. */
+  sort: SortId | null;
+  descending: boolean;
+}
+
+export function browse(catalog: Catalog, { page, query }: Route): Browsing {
+  const pool = isSection(page)
+    ? catalog.items.filter(SECTIONS[page])
+    : searchCatalog(catalog, query.get("q") ?? "");
+
+  const selection = new Map<string, ReadonlySet<string>>();
+  for (const { id } of FACETS) {
+    const values = query.getAll(id);
+    if (values.length > 0) selection.set(id, new Set(values.filter((value) => value !== ANY)));
+  }
+  if (startsWithOwned(page) && !selection.has("library"))
+    selection.set("library", new Set(["Yes"]));
+
+  const wanted = query.get("sort") ?? "";
+  const sort = Object.hasOwn(SORTS, wanted)
+    ? (wanted as SortId)
+    : isSection(page)
+      ? SECTION_INFO[page].sort
+      : null;
+  const descending =
+    sort !== null && (query.has("reverse") ? !SORTS[sort].descending : SORTS[sort].descending);
+  const filtered = filterItems(pool, FACETS, selection);
+  // Search results by name need the alphabet, not the order of relevance.
+  const base = sort !== null && !isSection(page) ? inOrder(catalog, filtered) : filtered;
+  return {
+    pool,
+    items: sort === null ? base : sortItems(base, sort, descending),
+    selection,
+    sort,
+    descending,
+  };
+}
+
+export const optionsFor = ({ pool, selection }: Browsing) => facetOptions(pool, FACETS, selection);
+
+/** The address after a filter value is chosen or no longer chosen. */
+export function toggled(
+  { page, query }: Route,
+  { selection }: Browsing,
+  facetId: string,
+  value: string,
+): URLSearchParams {
+  const next = new URLSearchParams(query);
+  const values = new Set(selection.get(facetId));
+  if (!values.delete(value)) values.add(value);
+  next.delete(facetId);
+  const owned = facetId === "library" && startsWithOwned(page);
+  if (owned && values.size === 1 && values.has("Yes")) return next;
+  if (owned && values.size === 0) next.set(facetId, ANY);
+  for (const each of values) next.append(facetId, each);
+  return next;
+}
+
+/** The address without any filters. */
+export function cleared({ query }: Route): URLSearchParams {
+  const next = new URLSearchParams(query);
+  for (const { id } of FACETS) next.delete(id);
+  return next;
+}
+
+function inOrder(catalog: Catalog, items: Item[]): Item[] {
+  const wanted = new Set(items);
+  return catalog.items.filter((item) => wanted.has(item));
+}

@@ -81,7 +81,7 @@ button.primary:hover {
 /* Shell: a side menu, or a bar at the bottom on small screens. */
 .shell {
   display: grid;
-  grid: "nav main" 1fr "nav footer" auto / 220px 1fr;
+  grid: "nav top" auto "nav main" 1fr "nav footer" auto / 220px minmax(0, 1fr);
   height: 100dvh;
 }
 .shell > nav {
@@ -139,7 +139,7 @@ button.primary:hover {
 .shell > main {
   grid-area: main;
   overflow: auto;
-  padding: 2rem;
+  padding: 1.5rem 2rem 2rem;
 }
 .shell > main:focus {
   outline: none;
@@ -194,6 +194,430 @@ dd {
   margin-inline-start: 1.25rem;
 }
 
+.top-bar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 2rem;
+  border-bottom: 1px solid var(--line);
+}
+.top-bar form {
+  position: relative;
+  flex: 1;
+  max-width: 34rem;
+}
+.top-bar form .icon {
+  position: absolute;
+  inset-block-start: 11px;
+  left: 12px;
+  color: var(--quiet);
+  pointer-events: none;
+}
+input:not([type="checkbox"]),
+select {
+  min-height: 44px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.top-bar input {
+  width: 100%;
+  padding: 0 0.75rem 0 44px;
+}
+::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+/* Browsing */
+.page-header {
+  flex-wrap: wrap;
+}
+.page-header > p {
+  margin: 0;
+  flex: 1;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tools button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tools .square {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.tools .select {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--quiet);
+}
+.tools select {
+  padding: 0 0.6rem;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.chips > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.chips > :is(a, button):hover {
+  border-color: var(--quiet);
+}
+.chips .icon {
+  width: 16px;
+  height: 16px;
+}
+.chips .plain {
+  color: var(--accent);
+  background: none;
+  border-color: transparent;
+}
+.chips [aria-pressed="true"] {
+  color: #1b1404;
+  background: var(--accent);
+  border-color: transparent;
+}
+.notice {
+  padding: 0.6rem 0.9rem;
+  background: var(--panel);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 4px;
+}
+.empty > p:only-child {
+  margin: 0 auto;
+  text-align: center;
+}
+
+.grid {
+  position: relative;
+  margin-top: 1.25rem;
+}
+.grid > * {
+  position: absolute;
+}
+.grid > h2 {
+  margin: 0;
+  padding-top: 0.9rem;
+  font-size: 1.1rem;
+}
+.card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+  scroll-margin: 16px;
+}
+.card-image {
+  position: relative;
+  display: block;
+}
+.poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  background: var(--panel);
+  border-radius: 8px;
+}
+.shape-wide .poster {
+  aspect-ratio: 16 / 9;
+}
+.no-poster {
+  display: grid;
+  place-items: end start;
+  padding: 0.75rem;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.2;
+  color: hsl(var(--hue) 60% 90%);
+  overflow-wrap: anywhere;
+  background: linear-gradient(160deg, hsl(var(--hue) 38% 34%), hsl(calc(var(--hue) + 40) 42% 17%));
+}
+.card:hover .poster {
+  filter: brightness(1.12);
+}
+.card:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--text);
+  background: rgb(10 12 18 / 0.85);
+  border-radius: 4px;
+}
+.card-name,
+.card-more {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-name {
+  margin-top: 0.4rem;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.card-more {
+  min-height: 1.4em;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--quiet);
+}
+.poster-row > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.poster-row h2 {
+  margin: 1.75rem 0 0.75rem;
+}
+.poster-row > header a {
+  padding: 0.6rem 0;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.poster-row ul {
+  display: flex;
+  gap: 18px;
+  margin: 0 -8px;
+  padding: 8px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.poster-row li {
+  flex: none;
+  width: 150px;
+}
+.poster-row .shape-wide li {
+  width: 230px;
+}
+
+/* A title and its files */
+.title-page > header {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 2rem;
+}
+.title-page > header .no-poster {
+  font-size: 1.4rem;
+}
+.title-page h1 {
+  font-size: 2.1rem;
+}
+/* A right-to-left name keeps its own order, but starts where the others do. */
+:is(h1, h2, .other-name, .file-name, .card-name, .card-more)[dir="auto"] {
+  text-align: left;
+}
+.other-name {
+  color: var(--quiet);
+}
+.facts {
+  color: var(--quiet);
+  font-size: 0.92rem;
+}
+.seasons {
+  margin-top: 2rem;
+}
+.files h2 small {
+  font-weight: 400;
+  color: var(--quiet);
+}
+.files :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: baseline;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+.file-name {
+  flex: 1;
+  min-width: 12rem;
+}
+.files :is(.path, li > p, li > ul) {
+  flex-basis: 100%;
+}
+.path {
+  font-size: 0.82rem;
+  color: var(--quiet);
+}
+.episodes > li {
+  position: relative;
+  padding-inline-start: 3rem;
+}
+.episode-number {
+  position: absolute;
+  inset-inline-start: 0;
+  width: 2rem;
+  text-align: end;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+.absent .file-name {
+  color: var(--quiet);
+}
+
+/* Keys and commands */
+.more {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+.keys {
+  white-space: nowrap;
+}
+.keys + .keys {
+  margin-inline-start: 0.35rem;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-inline-end: 3px;
+  padding: 0.05rem 0.4rem;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: center;
+  color: var(--text);
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.command-box,
+.help {
+  width: min(40rem, calc(100% - 2rem));
+  padding: 0;
+  border-radius: 12px;
+}
+.command-box {
+  margin-top: 12dvh;
+}
+.command-box .dialog-content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: 70dvh;
+}
+.command-box input {
+  min-height: 56px;
+  padding: 0 1.25rem;
+  font-size: 1.1rem;
+  background: none;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  outline: none;
+}
+.command-box ul {
+  margin: 0;
+  padding: 0.5rem;
+  overflow-y: auto;
+  list-style: none;
+}
+.command-box li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.command-box li[aria-selected="true"] {
+  background: var(--line);
+}
+.command-box p {
+  padding: 0 1.25rem 0.75rem;
+}
+.help {
+  width: min(52rem, calc(100% - 2rem));
+  max-height: 86dvh;
+  padding: 1.5rem;
+}
+.help h2,
+.drawer h2 {
+  margin: 0;
+}
+.help-groups {
+  columns: 2 20rem;
+  column-gap: 2.5rem;
+}
+.help section {
+  break-inside: avoid;
+}
+.help h3 {
+  margin-top: 1rem;
+}
+.help dl {
+  display: block;
+  margin: 0;
+}
+.help dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.3rem 0;
+}
+.help dt {
+  color: inherit;
+}
+.shortcut-settings ul {
+  max-width: 46rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shortcut-settings li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--line);
+}
+.shortcut-settings li > :first-child {
+  flex: 1;
+}
+
 /* A panel that opens over the page: from the bottom on a phone. */
 dialog {
   color: var(--text);
@@ -211,6 +635,80 @@ dialog::backdrop {
   padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   border-width: 1px 0 0;
   border-radius: 16px 16px 0 0;
+}
+@media (min-width: 721px) {
+  .drawer {
+    width: 24rem;
+    height: 100dvh;
+    max-height: none;
+    margin: 0 0 0 auto;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+  }
+  /* The results stay visible while choosing. */
+  .drawer::backdrop {
+    background: rgb(0 0 0 / 0.25);
+  }
+}
+.drawer {
+  padding: 0;
+}
+.drawer .dialog-content {
+  padding: 1.25rem 1.25rem 0;
+}
+.drawer fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.drawer legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  cursor: pointer;
+}
+.option small {
+  color: var(--quiet);
+}
+.option:has(:checked) {
+  border-color: var(--accent);
+}
+.option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.option input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+  outline: none;
+}
+.dialog-buttons {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0.75rem;
+  margin: 1.25rem -1.25rem 0;
+  padding: 0.9rem 1.25rem max(0.9rem, env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.dialog-buttons .primary {
+  flex: 1;
 }
 .menu-sheet[open] {
   display: grid;
@@ -240,7 +738,7 @@ dialog::backdrop {
 
 @media (max-width: 720px) {
   .shell {
-    grid: "main" 1fr "footer" auto "nav" auto / 1fr;
+    grid: "top" auto "main" 1fr "footer" auto "nav" auto / minmax(0, 1fr);
   }
   .shell > nav {
     flex-direction: row;
@@ -263,5 +761,54 @@ dialog::backdrop {
   }
   footer {
     justify-content: center;
+  }
+  .top-bar {
+    padding: max(0.6rem, env(safe-area-inset-top)) 1rem 0.6rem;
+  }
+  .page-header h1 {
+    font-size: 1.4rem;
+  }
+  .tools {
+    width: 100%;
+  }
+  .tools .select {
+    flex: 1;
+  }
+  .tools .select span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tools select {
+    width: 100%;
+  }
+  .chips > :is(a, button) {
+    min-height: 44px;
+    border-radius: 22px;
+  }
+  .poster-row ul {
+    gap: 10px;
+  }
+  .poster-row li {
+    width: 106px;
+  }
+  .poster-row .shape-wide li {
+    width: 180px;
+  }
+  .no-poster {
+    padding: 0.5rem;
+    font-size: 0.85rem;
+  }
+  .title-page > header {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .title-page > header .no-poster {
+    font-size: 1rem;
+  }
+  .title-page h1 {
+    font-size: 1.45rem;
   }
 }

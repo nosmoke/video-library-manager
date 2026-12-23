@@ -1,0 +1,188 @@
+import { expect, test } from "vitest";
+import {
+  FACETS,
+  SECTIONS,
+  buildCatalog,
+  facetOptions,
+  fileTitle,
+  filterItems,
+  packFile,
+  packTitle,
+  quality,
+  searchCatalog,
+  searchable,
+  sortItems,
+  unpackFile,
+  unpackTitle,
+  type FileEntry,
+  type Item,
+  type TitleEntry,
+} from "../src/index.ts";
+import { sampleLibrary } from "../src/sample.ts";
+
+const title = (change: Partial<TitleEntry>): TitleEntry => ({
+  kind: "movie",
+  name: "Untitled",
+  originalName: null,
+  englishName: null,
+  language: null,
+  year: null,
+  performer: null,
+  genres: [],
+  minimumAge: null,
+  posterPath: null,
+  addedAt: 1,
+  ...change,
+});
+const file = (titleId: string | null, path: string, change: Partial<FileEntry> = {}) => ({
+  ...unpackFile(JSON.stringify(["root", path, 5, titleId])),
+  ...change,
+});
+
+const catalog = buildCatalog(
+  new Map([
+    ["harbor", title({ name: "The Harbor", year: 1999, genres: ["Drama"], language: "en" })],
+    ["harbor2", title({ name: "Harbor Lights", year: 2015, genres: ["Drama", "Comedy"] })],
+    ["he", title({ name: "הנמל", englishName: "Port City", year: 2020, language: "he" })],
+    ["web", title({ name: "Web-Master: Amélie’s Return", year: 2020, minimumAge: 13 })],
+    ["wanted", title({ name: "Harbor Wanted", year: 2021 })],
+    ["show", title({ kind: "series", name: "Night Shift" })],
+    ["gig", title({ kind: "stand-up", name: "Live", performer: "Dana Finch" })],
+  ]),
+  new Map([
+    ["f1", file("harbor", "Movies/Harbor.mkv", { height: 800, durationSeconds: 6000 })],
+    ["f2", file("harbor", "Movies/Harbor 4K.mkv", { height: 2160, durationSeconds: 6100 })],
+    ["f3", file("harbor2", "Movies/HL.mkv", { height: 480, addedAt: 9_000_000 })],
+    ["f4", file("he", "Movies/namal.mkv")],
+    ["f5", file("web", "Movies/web.mkv")],
+    ["f6", file("wanted", "Trailers/w.mkv", { role: "trailer" })],
+    ["f7", file("show", "TV/ns.101.mkv", { season: 1, episode: 1, episodeEnd: 2 })],
+    ["f8", file("show", "TV/ns.special-cut.mkv", { season: 2, episode: 1 })],
+    ["f9", file("gig", "Live.mkv")],
+    ["f10", file(null, "Downloads/unknown.thing.avi")],
+    ["f11", file("not-here-yet", "Downloads/early.avi")],
+    ["f12", file("harbor2", "Movies/gone.mkv", { missing: true, height: 2160 })],
+  ]),
+);
+const names = (items: Item[]) => items.map((item) => item.name);
+const find = (query: string) => names(searchCatalog(catalog, query));
+
+test("a title sums up its present files", () => {
+  expect(catalog.byKey.get("title_harbor")).toMatchObject({
+    owned: true,
+    height: 2160,
+    durationSeconds: 6100,
+  });
+  expect(catalog.byKey.get("title_harbor2")).toMatchObject({ height: 480, addedAt: 9_000_000 });
+  expect(catalog.byKey.get("title_show")).toMatchObject({ seasons: 2, episodes: 3 });
+  expect(catalog.byKey.get("title_wanted")).toMatchObject({ owned: false, trailers: 1, extras: 1 });
+});
+
+test("files without a known title stand alone", () => {
+  expect(names(catalog.items.filter(SECTIONS.other))).toEqual(["early", "unknown.thing"]);
+  expect(fileTitle("a/b.c/.hidden")).toBe(".hidden");
+});
+
+test("names are in order without their article", () => {
+  expect(names(catalog.items.filter(SECTIONS.movies)).slice(0, 3)).toEqual([
+    "The Harbor",
+    "Harbor Lights",
+    "Harbor Wanted",
+  ]);
+});
+
+test("search ignores accents, vowel points, case and punctuation", () => {
+  expect(searchable("  Amélie’s RETURN!")).toBe("amelies return");
+  expect(searchable("שָׁלוֹם")).toBe(searchable("שלום"));
+  expect(find("amelies")).toEqual(["Web-Master: Amélie’s Return"]);
+  expect(find("webmaster")).toEqual(["Web-Master: Amélie’s Return"]);
+});
+
+test("search finds every name, the performer, the year and files", () => {
+  expect(find("port city")).toEqual(["הנמל"]);
+  expect(find("הנמל")).toEqual(["הנמל"]);
+  expect(find("finch")).toEqual(["Live"]);
+  expect(find("harbor 2015")).toEqual(["Harbor Lights"]);
+  expect(find("special cut")).toEqual(["Night Shift"]);
+  expect(searchCatalog(catalog, "special cut", false)).toEqual([]);
+  expect(find("unknown")).toEqual(["unknown.thing"]);
+  expect(find("nothing like it")).toEqual([]);
+  expect(find(" ")).toEqual([]);
+});
+
+test("the best match comes first, and owned titles before others", () => {
+  expect(find("harbor")).toEqual(["The Harbor", "Harbor Lights", "Harbor Wanted"]);
+});
+
+test("filters: any value within one, all of them together", () => {
+  const movies = catalog.items.filter(SECTIONS.movies);
+  const pick = (selection: Record<string, string[]>) =>
+    names(
+      filterItems(
+        movies,
+        FACETS,
+        new Map(Object.entries(selection).map(([id, values]) => [id, new Set(values)])),
+      ),
+    );
+  expect(pick({ genre: ["Drama"] })).toEqual(["The Harbor", "Harbor Lights"]);
+  expect(pick({ genre: ["Comedy", "Drama"], quality: ["4K"] })).toEqual(["The Harbor"]);
+  expect(pick({ language: ["Hebrew"] })).toEqual(["הנמל"]);
+  expect(pick({ library: ["No"] })).toEqual(["Harbor Wanted"]);
+  expect(pick({ genre: [] })).toHaveLength(5);
+});
+
+test("a filter counts what each value would show", () => {
+  const movies = catalog.items.filter(SECTIONS.movies);
+  const options = facetOptions(movies, FACETS, new Map([["genre", new Set(["Comedy"])]]));
+  const of = (id: string) => options.find(({ facet }) => facet.id === id)?.options;
+  expect(of("genre")).toEqual([
+    { value: "Drama", count: 2, chosen: false },
+    { value: "Comedy", count: 1, chosen: true },
+  ]);
+  expect(of("decade")?.map(({ value, count }) => [value, count])).toEqual([
+    ["2020s", 0],
+    ["2010s", 1],
+    ["1990s", 0],
+  ]);
+  expect(of("type")).toBeUndefined(); // all are movies
+});
+
+test("sorting keeps what has no value at the end", () => {
+  const movies = catalog.items.filter(SECTIONS.movies);
+  expect(names(sortItems(movies, "length", true))[0]).toBe("The Harbor");
+  expect(names(sortItems(movies, "length", false))[0]).toBe("The Harbor");
+  expect(names(sortItems(movies, "added", true))[0]).toBe("Harbor Lights");
+  expect(names(sortItems(movies, "year", false))[0]).toBe("The Harbor");
+  expect(names(sortItems(catalog.items, "performer", true))[0]).toBe("Live");
+});
+
+test("quality follows the picture even when a wide movie is cut", () => {
+  const expected = {
+    2160: "4K",
+    1600: "4K",
+    1080: "1080p",
+    800: "1080p",
+    720: "720p",
+    534: "720p",
+  };
+  for (const [height, name] of Object.entries(expected)) expect(quality(+height)).toBe(name);
+  expect([576, 480, 0, null].map(quality)).toEqual(["SD", "SD", null, null]);
+});
+
+test("20,000 videos open, search and filter quickly", () => {
+  const sample = sampleLibrary();
+  expect(sample.files.size).toBe(20_000);
+  const titles = new Map([...sample.titles].map(([id, t]) => [id, unpackTitle(packTitle(t))]));
+  const files = new Map([...sample.files].map(([id, f]) => [id, unpackFile(packFile(f))]));
+  const time = (work: () => unknown) => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  };
+  let big = catalog;
+  // Generous limits, because test machines are slow. Typical times are a tenth of these.
+  expect(time(() => (big = buildCatalog(titles, files)))).toBeLessThan(2000);
+  expect(time(() => searchCatalog(big, "harbor"))).toBeLessThan(2000); // prepares the text
+  expect(time(() => searchCatalog(big, "S02E05 lantern"))).toBeLessThan(200);
+  expect(time(() => facetOptions(big.items, FACETS, new Map()))).toBeLessThan(300);
+});

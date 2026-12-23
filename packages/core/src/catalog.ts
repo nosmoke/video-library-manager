@@ -1,0 +1,162 @@
+/**
+ * The library as people see it: one item for every title, with what its files
+ * say about it, and one for every file that has not been identified yet.
+ */
+import type { FileEntry, TitleEntry } from "./compact-index.ts";
+import { isExtra, type TitleKind } from "./format.ts";
+import { targetKey, type ItemTarget } from "./ids.ts";
+
+export interface CatalogFile extends FileEntry {
+  id: string;
+}
+
+export interface Item {
+  target: ItemTarget;
+  /** targetKey(target) */
+  key: string;
+  name: string;
+  /** The original and the English name, where they differ from the shown one. */
+  otherNames: string[];
+  /** Null for a file that has not been identified yet. */
+  kind: TitleKind | null;
+  performer: string | null;
+  year: number | null;
+  language: string | null;
+  genres: string[];
+  minimumAge: number | null;
+  posterPath: string | null;
+  /** The file whose still image stands in for a poster. */
+  stillFrom: string | null;
+  /** True when the movie, episode or video itself is there, and not only extras. */
+  owned: boolean;
+  /** When its newest video was added. */
+  addedAt: number;
+  /** Of the longest copy. For a series this is null. */
+  durationSeconds: number | null;
+  /** Of the best copy. */
+  height: number | null;
+  episodes: number;
+  seasons: number;
+  trailers: number;
+  /** Trailers included. */
+  extras: number;
+}
+
+export interface Catalog {
+  /** In alphabetical order. */
+  items: Item[];
+  byKey: ReadonlyMap<string, Item>;
+  /** The present files of every title, by path. Missing files are left out. */
+  filesOf: ReadonlyMap<string, CatalogFile[]>;
+}
+
+const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** "The Harbor" is found under H. */
+export const withoutArticle = (name: string): string => name.replace(/^(the|an?)\s+(?=\S)/i, "");
+
+/** The file name without its folder and extension. */
+export function fileTitle(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name.replace(/(?<=.)\.[^.\s]{1,5}$/, "");
+}
+
+const largest = (values: (number | null)[]): number | null =>
+  values.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
+
+function fileItem(file: CatalogFile): Item {
+  const target: ItemTarget = { type: "file", id: file.id };
+  return {
+    target,
+    key: targetKey(target),
+    name: fileTitle(file.path),
+    otherNames: [],
+    kind: null,
+    performer: null,
+    year: null,
+    language: null,
+    genres: [],
+    minimumAge: null,
+    posterPath: null,
+    stillFrom: file.hasThumbnail ? file.id : null,
+    owned: true,
+    addedAt: file.addedAt,
+    durationSeconds: file.durationSeconds,
+    height: file.height,
+    episodes: 0,
+    seasons: 0,
+    trailers: 0,
+    extras: 0,
+  };
+}
+
+function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
+  const target: ItemTarget = { type: "title", id };
+  const main = files.filter((file) => !isExtra(file.role));
+  const isSeries = title.kind === "series";
+  const placed = isSeries ? main.filter((file) => file.season !== null) : [];
+  return {
+    target,
+    key: targetKey(target),
+    name: title.name,
+    otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
+    kind: title.kind,
+    performer: title.performer,
+    year: title.year,
+    language: title.language,
+    genres: title.genres,
+    minimumAge: title.minimumAge,
+    posterPath: title.posterPath,
+    stillFrom: [...main, ...files].find((file) => file.hasThumbnail)?.id ?? null,
+    owned: main.length > 0,
+    addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
+    durationSeconds: isSeries ? null : largest(main.map((file) => file.durationSeconds)),
+    height: largest(main.map((file) => file.height)),
+    episodes: new Set(
+      placed.flatMap(({ season, episode, episodeEnd }) =>
+        episode === null
+          ? []
+          : range(episode, episodeEnd ?? episode).map((number) => `${season}/${number}`),
+      ),
+    ).size,
+    seasons: new Set(placed.map((file) => file.season)).size,
+    trailers: files.filter((file) => file.role === "trailer").length,
+    extras: files.length - main.length,
+  };
+}
+
+/** Both ends included. A damaged end cannot make it longer than a season could be. */
+export function range(from: number, to: number): number[] {
+  const length = Math.min(Math.max(to - from + 1, 1), 100);
+  return Array.from({ length }, (_, i) => from + i);
+}
+
+export function buildCatalog(
+  titles: ReadonlyMap<string, TitleEntry>,
+  files: ReadonlyMap<string, FileEntry>,
+): Catalog {
+  const filesOf = new Map<string, CatalogFile[]>();
+  const items: Item[] = [];
+  for (const [id, entry] of files) {
+    if (entry.missing) continue;
+    const file = { ...entry, id };
+    // A title may arrive a moment after its files. Until then they stand alone.
+    if (file.titleId === null || !titles.has(file.titleId)) items.push(fileItem(file));
+    else {
+      const siblings = filesOf.get(file.titleId);
+      if (siblings) siblings.push(file);
+      else filesOf.set(file.titleId, [file]);
+    }
+  }
+  for (const siblings of filesOf.values())
+    siblings.sort((a, b) => alphabetical.compare(a.path, b.path));
+  for (const [id, title] of titles) items.push(titleItem(id, title, filesOf.get(id) ?? []));
+
+  const sorted = items
+    .map((item) => ({ item, name: withoutArticle(item.name) }))
+    .toSorted(
+      (a, b) => alphabetical.compare(a.name, b.name) || (a.item.year ?? 0) - (b.item.year ?? 0),
+    )
+    .map(({ item }) => item);
+  return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), filesOf };
+}
