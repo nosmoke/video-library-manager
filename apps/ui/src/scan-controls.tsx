@@ -13,6 +13,7 @@ export const isWorking = ({ state }: ScanStatus): boolean =>
 export function describeResult(result: ScanResult): string {
   const parts = [
     result.added && `${formatNumber(result.added)} new`,
+    result.joined && `${formatNumber(result.joined)} files joined into discs`,
     result.moved && `${formatNumber(result.moved)} moved`,
     result.replaced && `${formatNumber(result.replaced)} replaced`,
     result.returned && `${formatNumber(result.returned)} found again`,

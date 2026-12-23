@@ -1,5 +1,6 @@
 /** The question for Claude, and the check of its answer. */
 import { z } from "zod";
+import { namedPath } from "../discs.ts";
 import { FILE_ROLES, TITLE_KINDS } from "../format.ts";
 import { nameFromPath, parseEpisode } from "./names.ts";
 
@@ -47,7 +48,8 @@ export function groupItems(files: UnidentifiedFile[]): QuestionItem[] {
   return items;
 }
 
-const pathOf = (file: UnidentifiedFile) => `${file.rootName}/${file.path}`;
+const pathOf = ({ rootName, path }: UnidentifiedFile) =>
+  [rootName, namedPath(path)].filter(Boolean).join("/");
 function comparePaths(a: UnidentifiedFile, b: UnidentifiedFile): number {
   const [x, y] = [pathOf(a), pathOf(b)];
   return x < y ? -1 : x > y ? 1 : 0;

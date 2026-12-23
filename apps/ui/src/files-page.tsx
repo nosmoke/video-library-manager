@@ -1,4 +1,4 @@
-import { describeShortTracks, type FileEntry } from "@vlm/core";
+import { describeShortTracks, discKind, namedPath, type FileEntry } from "@vlm/core";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
@@ -120,12 +120,19 @@ function TrackList({ file }: { file: FileEntry }) {
 }
 
 function FileRow({ file, root }: { file: FileEntry; root: string | undefined }) {
-  const at = file.path.lastIndexOf("/");
-  const folder = [root, ...file.path.slice(0, Math.max(0, at)).split("/")].filter(Boolean);
+  const disc = discKind(file.path);
+  // A disc is known by the folder that it is in.
+  const path = namedPath(file.path) || root || file.path;
+  const at = path.lastIndexOf("/");
+  const folder = [
+    namedPath(file.path) && root,
+    ...path.slice(0, Math.max(0, at)).split("/"),
+  ].filter(Boolean);
   return (
     <tr className={file.missing ? "missing" : undefined}>
       <td>
-        <bdi>{file.path.slice(at + 1)}</bdi>
+        <bdi>{path.slice(at + 1)}</bdi>
+        {disc && <span className="tag">{disc}</span>}
         {file.missing && <span className="tag">Missing</span>}
         {/* Each name is isolated, so that Hebrew and English ones keep their order. */}
         <span className="folder">

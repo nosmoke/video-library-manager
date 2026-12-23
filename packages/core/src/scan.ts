@@ -3,6 +3,7 @@
  * here touches a disk or the database, so every case can be tested.
  */
 import type { FileEntry } from "./compact-index.ts";
+import { isDisc, isPartOf } from "./discs.ts";
 import { newFileId } from "./ids.ts";
 import { isInFolder, pathKey } from "./paths.ts";
 import type { Tracks, TracksInside } from "./tracks.ts";
@@ -116,6 +117,32 @@ export function findGone(roots: ListedRoot[], known: ReadonlyMap<string, FileEnt
     if (!root || root.unreadable.some((folder) => isInFolder(entry.path, folder))) return [];
     return [id];
   });
+}
+
+/**
+ * Known files that turned out to be parts of a listed disc. Older versions
+ * listed each video file of a disc by itself.
+ */
+export function partsOfDiscs(
+  roots: Pick<ListedRoot, "rootId" | "files">[],
+  known: ReadonlyMap<string, FileEntry>,
+): string[] {
+  const discs = new Map<string, string[]>();
+  const listed = new Set<string>();
+  for (const { rootId, files } of roots)
+    for (const { path } of files) {
+      listed.add(placeKey(rootId, path));
+      if (isDisc(path)) discs.set(rootId, [...(discs.get(rootId) ?? []), path]);
+    }
+  if (discs.size === 0) return [];
+  // Few files can be a part of any disc, so not every file is compared with every disc.
+  return [...known].flatMap(([id, { rootId, path }]) =>
+    /\.(vob|m2ts)$/i.test(path) &&
+    !listed.has(placeKey(rootId, path)) &&
+    discs.get(rootId)?.some((disc) => isPartOf(path, disc))
+      ? [id]
+      : [],
+  );
 }
 
 /** What became of a change: another PC may have been there first. */

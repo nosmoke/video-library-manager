@@ -387,6 +387,47 @@ test("videos from an older version get their tracks after they are identified", 
   expect(world.tracksRead).toHaveLength(2);
 });
 
+test("the separate files of a disc become one video", async () => {
+  world.disks["D:\\V"] = {
+    "a.mkv": "x",
+    "Up/VIDEO_TS/VTS_01_1.VOB": "one",
+    "Up/VIDEO_TS/VTS_01_2.VOB": "two",
+    "Gone/VIDEO_TS/VTS_01_1.VOB": "three",
+    "Blu/BDMV/STREAM/00001.m2ts": "four",
+  };
+  await world.scan();
+  // A newer version lists the discs instead.
+  world.disks["D:\\V"] = { "a.mkv": "x", "Up/VIDEO_TS": "onetwo", "Blu/BDMV": "four" };
+  const result = await world.scan();
+  expect(result).toMatchObject({ added: 2, joined: 3, missing: 1, moved: 0, replaced: 0 });
+  expect(world.files).toEqual({
+    "a.mkv": "present",
+    "Up/VIDEO_TS": "present",
+    "Blu/BDMV": "present",
+    "Gone/VIDEO_TS/VTS_01_1.VOB": "missing",
+  });
+  expect(world.contentReads).toBe(0);
+  expect(await world.scan()).toMatchObject({ added: 0, joined: 0, missing: 0 });
+});
+
+test("the files of a disc stay in the library until the disc itself is saved", async () => {
+  world.disks["D:\\V"] = { "Up/VIDEO_TS/VTS_01_1.VOB": "one" };
+  world.readOnly = true;
+  await world.scan();
+  world.disks["D:\\V"] = { "Up/VIDEO_TS": "one" };
+  world.locked.add("Up/VIDEO_TS");
+  expect(await world.scan()).toMatchObject({ added: 0, joined: 0, missing: 0 });
+  expect(world.files).toEqual({ "Up/VIDEO_TS/VTS_01_1.VOB": "present" });
+
+  // Today's limit allows no more deletes, so the next scan does it.
+  world.locked.clear();
+  world.used.deletes = 20_000;
+  expect(await world.scan()).toMatchObject({ added: 1, joined: 0, missing: 0 });
+  world.used.deletes = 0;
+  expect(await world.scan()).toMatchObject({ added: 0, joined: 1, missing: 0 });
+  expect(world.files).toEqual({ "Up/VIDEO_TS": "present" });
+});
+
 /** Another PC with its own memory and drive letter, but the same database. */
 function secondPc(first: World, location: string) {
   const other = new World();

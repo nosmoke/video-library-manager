@@ -2,7 +2,7 @@
 //! done in packages/core/src/scan.ts. Nothing here changes a video.
 
 use crate::{
-    media,
+    disc, media,
     tracks::{self, Tracks},
 };
 use serde::Serialize;
@@ -137,8 +137,16 @@ fn list_folder(
     folders: &mut Vec<(PathBuf, String)>,
     listing: &mut Listing,
 ) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
+    let entries = fs::read_dir(folder)?.collect::<io::Result<Vec<_>>>()?;
+    let disc = dvd_in(folder, stored, &entries)?;
+    let in_dvd_folder = disc
+        .as_ref()
+        .is_some_and(|(path, _)| path.as_str() == stored);
+    let is_part = |name: &str| disc.is_some() && disc::is_dvd_part(name, in_dvd_folder);
+    if let Some((path, disc)) = &disc {
+        listing.files.push(listed_disc(path.clone(), disc));
+    }
+    for entry in entries {
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             let shown = format!("{stored}/{}", name.to_string_lossy());
@@ -147,17 +155,27 @@ fn list_folder(
                 .push(shown.trim_start_matches('/').into());
             continue;
         };
-        let path = if stored.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{stored}/{name}")
-        };
+        let path = join(stored, name);
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            if !SYSTEM_FOLDERS.contains(&name.to_ascii_lowercase().as_str()) {
-                folders.push((entry.path(), path));
+            if SYSTEM_FOLDERS.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
             }
-        } else if kind.is_file() && is_video(name) {
+            if disc::is_bluray_folder(name) {
+                match disc::find(&entry.path()) {
+                    Ok(Some(disc)) => {
+                        listing.files.push(listed_disc(path, &disc));
+                        continue;
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        listing.unreadable.push(path);
+                        continue;
+                    }
+                }
+            }
+            folders.push((entry.path(), path));
+        } else if kind.is_file() && is_video(name) && !is_part(name) {
             let metadata = entry.metadata()?;
             if metadata.len() > 0 {
                 listing.files.push(ListedFile {
@@ -172,6 +190,47 @@ fn list_folder(
         // Links to other folders are not followed, because they can form a circle.
     }
     Ok(())
+}
+
+fn join(stored: &str, name: &str) -> String {
+    if stored.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{stored}/{name}")
+    }
+}
+
+fn listed_disc(path: String, disc: &disc::Disc) -> ListedFile {
+    ListedFile {
+        path,
+        size: disc.size(),
+        modified_at: disc.modified_at(),
+    }
+}
+
+/// The DVD whose files lie directly in this folder, and its stored path.
+fn dvd_in(
+    folder: &Path,
+    stored: &str,
+    entries: &[fs::DirEntry],
+) -> io::Result<Option<(String, disc::Disc)>> {
+    // The library folder itself has no path that could stand for the disc.
+    let (path, stored) = if !stored.is_empty() && disc::is_dvd_folder(last_name(stored)) {
+        (folder.to_path_buf(), stored.to_owned())
+    } else {
+        let names = entries
+            .iter()
+            .filter_map(|entry| entry.file_name().into_string().ok());
+        let Some(start) = names.into_iter().find(|name| disc::is_dvd_start(name)) else {
+            return Ok(None);
+        };
+        (folder.join(&start), join(stored, &start))
+    };
+    Ok(disc::find(&path)?.map(|disc| (stored, disc)))
+}
+
+fn last_name(stored: &str) -> &str {
+    stored.rsplit('/').next().unwrap_or(stored)
 }
 
 /// The same as `fingerprint` in packages/core/src/ids.ts.
@@ -196,7 +255,29 @@ fn fingerprint(file: &mut File, size: u64) -> io::Result<String> {
         .collect())
 }
 
+fn inspect_disc(path: &Path, disc: &disc::Disc) -> io::Result<Inspected> {
+    let fingerprint = disc.fingerprint()?;
+    let (info, tracks) = disc.read();
+    let (size, modified_at) = (disc.size(), disc.modified_at());
+    let after = disc::find(path)?.map(|after| (after.size(), after.modified_at()));
+    if after != Some((size, modified_at)) {
+        return Err(io::Error::other("the disc is still being written"));
+    }
+    Ok(Inspected {
+        size,
+        modified_at,
+        fingerprint,
+        duration_seconds: info.duration_seconds,
+        width: info.width,
+        height: info.height,
+        tracks,
+    })
+}
+
 fn inspect(path: &Path) -> io::Result<Inspected> {
+    if let Some(disc) = disc::find(path)? {
+        return inspect_disc(path, &disc);
+    }
     let mut file = File::open(path)?;
     let before = file.metadata()?;
     let fingerprint = fingerprint(&mut file, before.len())?;
@@ -217,8 +298,16 @@ fn inspect(path: &Path) -> io::Result<Inspected> {
     })
 }
 
-/// Adds the names in one folder, and in the subtitle folders inside it.
-fn list_nearby(root: &Path, folder: &str, in_subtitles: usize, report: &mut TrackReport) {
+/// Adds the names in one folder, and in the subtitle folders inside it. Discs
+/// that are asked about are added before, and `has_disc` tells that the files
+/// of one lie directly in this folder.
+fn list_nearby(
+    root: &Path,
+    folder: &str,
+    has_disc: bool,
+    in_subtitles: usize,
+    report: &mut TrackReport,
+) {
     let local = root.join(folder.replace('/', MAIN_SEPARATOR_STR));
     let Ok(entries) = fs::read_dir(local) else {
         return;
@@ -227,15 +316,11 @@ fn list_nearby(root: &Path, folder: &str, in_subtitles: usize, report: &mut Trac
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        let path = if folder.is_empty() {
-            name.clone()
-        } else {
-            format!("{folder}/{name}")
-        };
+        let path = join(folder, &name);
         if is_subtitle(&name) {
             report.subtitles.push(path);
         } else if is_video(&name) {
-            if in_subtitles == 0 {
+            if in_subtitles == 0 && !(has_disc && disc::is_dvd_part(&name, false)) {
                 report.videos.push(path);
             }
         } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
@@ -244,22 +329,40 @@ fn list_nearby(root: &Path, folder: &str, in_subtitles: usize, report: &mut Trac
                 || in_subtitles == 0
                     && SUBTITLE_FOLDERS.contains(&name.to_ascii_lowercase().as_str()))
         {
-            list_nearby(root, &path, in_subtitles + 1, report);
+            list_nearby(root, &path, false, in_subtitles + 1, report);
         }
+    }
+}
+
+fn folder_of(stored: &str) -> &str {
+    stored.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// Whether the video is there, and its tracks.
+fn tracks_at(path: &Path) -> (bool, Option<Tracks>) {
+    match disc::find(path) {
+        Ok(Some(disc)) => (true, disc.read().1),
+        Ok(None) => (path.is_file(), tracks::read(path)),
+        Err(_) => (false, None),
     }
 }
 
 fn report_tracks(root: &Path, paths: &[String]) -> TrackReport {
     let mut report = TrackReport::default();
-    let folders: BTreeSet<&str> = paths
-        .iter()
-        .map(|path| path.rsplit_once('/').map_or("", |(folder, _)| folder))
-        .collect();
+    let folders: BTreeSet<&str> = paths.iter().map(|path| folder_of(path)).collect();
     for folder in folders {
-        list_nearby(root, folder, 0, &mut report);
+        let mut has_disc = false;
+        for path in paths.iter().filter(|path| folder_of(path) == folder) {
+            let name = last_name(path);
+            has_disc |= disc::is_dvd_start(name);
+            if disc::is_dvd_start(name) || disc::is_dvd_folder(name) || disc::is_bluray_folder(name)
+            {
+                report.videos.push(path.clone());
+            }
+        }
+        list_nearby(root, folder, has_disc, 0, &mut report);
     }
-    for (reached, tracks) in for_each_file(root, paths, |path| (path.is_file(), tracks::read(path)))
-    {
+    for (reached, tracks) in for_each_file(root, paths, tracks_at) {
         report.reached.push(reached);
         report.tracks.push(tracks);
     }
@@ -517,6 +620,93 @@ mod tests {
             ]
         );
         assert_eq!(list(root.path()).unwrap().subtitles.len(), 5);
+    }
+
+    #[test]
+    fn a_disc_is_one_video() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            // A normal DVD, with the folders of a copied disc beside it.
+            "Up/VIDEO_TS/VIDEO_TS.IFO",
+            "Up/VIDEO_TS/VTS_01_0.BUP",
+            "Up/VIDEO_TS/VTS_01_1.VOB",
+            "Up/VIDEO_TS/VTS_01_2.VOB",
+            "Up/AUDIO_TS/notes.txt",
+            "Up/Up.he.srt",
+            // Other names, and a video that is not a part of the disc.
+            "Old/video_ts/movie.vob",
+            "Old/video_ts/trailer.mkv",
+            // Its files lie directly in the folder of the film.
+            "Loose/video_ts.ifo",
+            "Loose/VTS_01_1.VOB",
+            "Loose/VTS_02_1.VOB",
+            "Loose/holiday.vob",
+            // No discs.
+            "Lone/VTS_01_1.VOB",
+            "Empty/VIDEO_TS/notes.txt",
+            "Camera/BDMV/STREAM/00001.MTS",
+            "Camera/BDMV/STREAM/00002.MTS",
+        ] {
+            put(root.path(), name, b"video");
+        }
+        put(root.path(), "Camera/BDMV/INDEX.BDM", b"INDX0100");
+        put(root.path(), "Blu/BDMV/index.bdmv", b"INDX0200");
+        put(root.path(), "Blu/BDMV/STREAM/00001.m2ts", b"film");
+        put(root.path(), "Blu/BDMV/STREAM/00002.m2ts", b"menu");
+        put(root.path(), "Blu/BDMV/BACKUP/index.bdmv", b"INDX0200");
+        let listing = list(root.path()).unwrap();
+        assert_eq!(
+            paths(&listing),
+            [
+                "Blu/BDMV",
+                "Camera/BDMV/STREAM/00001.MTS",
+                "Camera/BDMV/STREAM/00002.MTS",
+                "Lone/VTS_01_1.VOB",
+                "Loose/holiday.vob",
+                "Loose/video_ts.ifo",
+                "Old/video_ts",
+                "Old/video_ts/trailer.mkv",
+                "Up/VIDEO_TS",
+            ]
+        );
+        assert!(listing.unreadable.is_empty());
+        let paths: Vec<String> = paths(&listing).into_iter().map(Into::into).collect();
+        for (listed, read) in listing.files.iter().zip(inspect_all(root.path(), &paths)) {
+            let Inspection::Read(facts) = read else {
+                panic!("{} was not read", listed.path);
+            };
+            assert_eq!(
+                (facts.size, facts.modified_at),
+                (listed.size, listed.modified_at),
+                "{}",
+                listed.path
+            );
+        }
+        let sizes = |path| listing.files.iter().find(|file| file.path == path);
+        assert_eq!(sizes("Blu/BDMV").unwrap().size, 8);
+        assert_eq!(sizes("Up/VIDEO_TS").unwrap().size, 20);
+
+        let asked = ["Up/VIDEO_TS", "Loose/video_ts.ifo", "Gone/VIDEO_TS"].map(String::from);
+        let mut report = report_tracks(root.path(), &asked);
+        report.videos.retain(|path| !path.starts_with("Gone"));
+        report.videos.sort();
+        assert_eq!(report.reached, [true, true, false]);
+        assert_eq!(
+            report.videos,
+            ["Loose/holiday.vob", "Loose/video_ts.ifo", "Up/VIDEO_TS"]
+        );
+        assert_eq!(report.subtitles, ["Up/Up.he.srt"]);
+    }
+
+    #[test]
+    fn a_library_folder_can_itself_be_a_disc() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("VIDEO_TS");
+        put(&folder, "VIDEO_TS.IFO", b"x");
+        put(&folder, "VTS_01_1.VOB", b"x");
+        assert_eq!(paths(&list(&folder).unwrap()), ["VIDEO_TS.IFO"]);
+        let results = inspect_all(&folder, &["VIDEO_TS.IFO".into()]);
+        assert!(matches!(&results[0], Inspection::Read(facts) if facts.size == 2));
     }
 
     #[test]

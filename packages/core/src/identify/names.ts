@@ -1,5 +1,7 @@
 /** What can be read from a file name with certainty, without asking Claude. */
 
+import { isDisc, namedPath } from "../discs.ts";
+
 const EPISODE =
   /(?<![a-z0-9])s(\d{1,2})[ ._-]*e(\d{1,4})(?:[ ._-]*(?:-|e|-[ ._]*e)(\d{1,4})(?!\d|p))?/i;
 const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
@@ -22,8 +24,11 @@ export function normalizeName(name: string): string {
 }
 
 export function splitPath(path: string): { folders: string[]; stem: string } {
-  const folders = path.split("/");
+  const named = namedPath(path);
+  const folders = (named || path).split("/");
   const file = folders.pop() ?? "";
+  // The name of a folder has no extension, but can end like one: "Movie.2009".
+  if (isDisc(path)) return { folders, stem: file };
   return { folders, stem: file.replace(/\.[a-z0-9]{2,5}$/i, "") };
 }
 

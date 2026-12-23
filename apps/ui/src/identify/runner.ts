@@ -4,6 +4,7 @@
  * the list of work, so stopping at any point loses at most one round.
  */
 import {
+  isInsideDvd,
   TitleFinder,
   ITEMS_PER_QUESTION,
   SeriesFolders,
@@ -69,8 +70,11 @@ const MINUTE = 60_000;
 /** A scan saves in many steps, so give it a moment. */
 const START_AFTER = 20_000;
 
+/** Leaves out the separate files of a DVD, which the next scan joins into one video. */
 export function unidentified(library: LibraryIndex): [string, FileEntry][] {
-  return [...library.files].filter(([, file]) => file.titleId === null && !file.missing);
+  return [...library.files].filter(
+    ([, file]) => file.titleId === null && !file.missing && !isInsideDvd(file.path),
+  );
 }
 
 /** One file for each title that has neither a poster nor a still image. */

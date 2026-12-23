@@ -11,12 +11,14 @@ import {
   describeTracks,
   findGone,
   filesByPlace,
+  isDisc,
   isInFolder,
   isUnchanged,
   markerFileSchema,
   matchSubtitles,
   needsTracks,
   newFileId,
+  partsOfDiscs,
   placeKey,
   planScan,
   shardOf,
@@ -67,6 +69,8 @@ export interface ScanProblem {
 export interface ScanResult {
   finishedAt: number;
   added: number;
+  /** Videos that are now a part of a DVD or Blu-ray disc, and no longer listed by themselves. */
+  joined: number;
   moved: number;
   replaced: number;
   returned: number;
@@ -115,6 +119,7 @@ interface Connection {
 
 const NOTHING: Omit<ScanResult, "finishedAt" | "problems"> = {
   added: 0,
+  joined: 0,
   moved: 0,
   replaced: 0,
   returned: 0,
@@ -313,7 +318,7 @@ export class Scanner {
 
   private async scanWith({ uid, writer }: Connection, memory: ScanMemory): Promise<void> {
     // Changes that other PCs make from here on are found when saving.
-    const known = this.library!;
+    const library = this.library!;
     const problems: ScanProblem[] = [];
     const roots: ListedRoot[] = [];
     const locations = this.parts.locations();
@@ -332,6 +337,9 @@ export class Scanner {
     }
     await this.inspect(uid, roots, locations, memory, problems);
 
+    const parts = partsOfDiscs(roots, library);
+    const known = new Map(library);
+    for (const id of parts) known.delete(id);
     if (!(await this.learnContents(writer, roots, known, memory))) {
       this.pause(null);
       return;
@@ -348,15 +356,37 @@ export class Scanner {
           beside.get(placeKey(change.rootId, change.path)) ?? [],
         );
     }
-    // Files that share an index record are saved together, which saves writes.
+    // Files that share an index record are saved together, which saves writes. Discs
+    // go first, because the files that they replace leave the library after that.
+    const order = (change: Change) =>
+      `${change.kind === "added" && isDisc(change.path) ? 0 : 1}${shardOf(change.id)}`;
     const changes = plan
-      .map((change) => ({ change, shard: shardOf(change.id) }))
-      .toSorted((a, b) => a.shard.localeCompare(b.shard))
+      .map((change) => ({ change, key: order(change) }))
+      .toSorted((a, b) => a.key.localeCompare(b.key))
       .map(({ change }) => change);
+    const firstOther = changes.findIndex((change) => order(change).startsWith("1"));
+    const discs = firstOther < 0 ? changes.length : firstOther;
 
     const counts = { ...NOTHING };
-    for (let done = 0; done < changes.length;) {
+    const inLibrary = new Set(filesByPlace(known).keys());
+    let joined = parts.length === 0;
+    for (let done = 0; done < changes.length || !joined;) {
       this.checkStopped();
+      if (!joined && done >= discs) {
+        joined = true;
+        const saved = roots.map(({ rootId, files }) => ({
+          rootId,
+          files: files.filter(({ path }) => inLibrary.has(placeKey(rootId, path))),
+        }));
+        const replaced = new Set(partsOfDiscs(saved, library));
+        // What finds no room today is done by the next scan.
+        counts.joined = await this.remove(
+          writer,
+          parts.filter((id) => replaced.has(id)),
+          library,
+        );
+        continue;
+      }
       const room = Math.min(this.writesLeft(), this.parts.room().reads);
       if (room < SMALLEST_ROOM) {
         this.pause(changes.length - done, this.givesWay());
@@ -374,6 +404,7 @@ export class Scanner {
         if (outcome === "conflict" || change.kind === "missing") continue;
         const { size, fingerprint } = change.facts;
         memory.saved.set(change.id, { size, fingerprint });
+        inLibrary.add(placeKey(change.rootId, change.path));
       }
       await this.remember(uid, memory);
       done += next.length;
@@ -396,6 +427,31 @@ export class Scanner {
     for (const listener of this.finished) listener(result);
   }
 
+  /** Removes as many as today's limit allows, and returns how many. */
+  private async remove(
+    writer: FileWriter,
+    ids: string[],
+    library: ReadonlyMap<string, FileEntry>,
+  ): Promise<number> {
+    const sorted = ids
+      .map((id) => ({ id, shard: shardOf(id) }))
+      .toSorted((a, b) => a.shard.localeCompare(b.shard))
+      .map(({ id }) => id);
+    let done = 0;
+    while (done < sorted.length) {
+      this.checkStopped();
+      const { deletes, writes } = this.parts.room();
+      // A file with a still image takes two deletes.
+      const size = Math.min(FILES_PER_BATCH, Math.floor(deletes / 2));
+      if (size === 0 || writes < SMALLEST_ROOM) break;
+      const batch = sorted.slice(done, done + size);
+      const progress = { state: "removing", done, total: sorted.length } as const;
+      await this.confirmed(progress, () => writer.remove(batch, library));
+      done += batch.length;
+    }
+    return done;
+  }
+
   /** Lists one folder, after making sure that it is the right one. */
   private async list(
     rootId: string,
@@ -415,7 +471,11 @@ export class Scanner {
       const expected = [...this.library!.values()].filter(
         (file) => file.rootId === rootId && !file.missing,
       );
-      if (expected.length > 0 && !expected.some((file) => listed.has(placeKey(rootId, file.path))))
+      if (
+        expected.length > 0 &&
+        !expected.some((file) => listed.has(placeKey(rootId, file.path))) &&
+        partsOfDiscs([{ rootId, files }], this.library!).length === 0
+      )
         throw new Error(
           "None of its known videos are there, so this looks like another disk or an empty " +
             "folder. Nothing was changed.",
@@ -631,26 +691,13 @@ export class Scanner {
     let complete = false;
     await this.run(async ({ writer }) => {
       const library = this.library!;
-      const ids = [...library]
-        .filter(([, file]) => file.rootId === rootId)
-        .map(([id]) => ({ id, shard: shardOf(id) }))
-        .toSorted((a, b) => a.shard.localeCompare(b.shard))
-        .map(({ id }) => id);
-      for (let done = 0; done < ids.length;) {
-        this.checkStopped();
-        const { deletes, writes, resetsAt } = this.parts.room();
-        // A file with a still image takes two deletes.
-        const size = Math.min(FILES_PER_BATCH, Math.floor(deletes / 2));
-        if (size === 0 || writes < SMALLEST_ROOM)
-          throw new Error(
-            `Today’s free limit is nearly used up. ${ids.length - done} videos are left; ` +
-              `remove the folder again after ${resetsAt.toLocaleString()}.`,
-          );
-        const batch = ids.slice(done, done + size);
-        const progress = { state: "removing", done, total: ids.length } as const;
-        await this.confirmed(progress, () => writer.remove(batch, library));
-        done += batch.length;
-      }
+      const ids = [...library].filter(([, file]) => file.rootId === rootId).map(([id]) => id);
+      const done = await this.remove(writer, ids, library);
+      if (done < ids.length)
+        throw new Error(
+          `Today’s free limit is nearly used up. ${ids.length - done} videos are left; ` +
+            `remove the folder again after ${this.parts.room().resetsAt.toLocaleString()}.`,
+        );
       complete = true;
       this.show({ state: "idle", result: null });
     });
