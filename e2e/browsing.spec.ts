@@ -277,6 +277,7 @@ for (const [name, size] of [
       "search?q=harbor",
       `title/${withExtras.target.id}`,
       `title/${series.target.id}`,
+      "review",
       "settings",
       "about",
     ]) {

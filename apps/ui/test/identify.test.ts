@@ -1,0 +1,357 @@
+import {
+  answerFromName,
+  titleSchema,
+  fileSchema,
+  packFile,
+  packTitle,
+  unpackFile,
+  unpackTitle,
+  type Answer,
+  type QuestionItem,
+  type Tmdb,
+} from "@vlm/core";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { LibraryIndex } from "../src/library-index.ts";
+import type { Backend } from "../src/identify/runner.ts";
+
+// These modules reach the browser's storage and the build's constants.
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+vi.stubGlobal("__PLATFORM__", "windows");
+vi.stubGlobal("__APP_VERSION__", "0.0.0");
+const { Runner, wantStill } = await import("../src/identify/runner.ts");
+const { readClaudeOutput } = await import("../src/identify/ask-claude.ts");
+const { reviewItems } = await import("../src/identify/review-items.ts");
+const { IdentifyError } = await import("../src/identify/problem.ts");
+
+const file = (path: string, fields: object = {}) =>
+  unpackFile(
+    packFile(
+      fileSchema.parse({
+        rootId: "r", path, size: 1, modifiedAt: 1, fingerprint: "x", addedAt: 1, updatedAt: 1, ...fields,
+      }),
+    ),
+  ); // prettier-ignore
+const title = (name: string, fields: object = {}) =>
+  unpackTitle(
+    packTitle(
+      titleSchema.parse({ kind: "movie", name, source: "claude", createdAt: 1, updatedAt: 1, ...fields }),
+    ),
+  ); // prettier-ignore
+const library = (files: Record<string, object>, titles: Record<string, object> = {}) =>
+  ({
+    uid: "owner",
+    ready: true,
+    problem: null,
+    files: new Map(Object.entries(files)),
+    titles: new Map(Object.entries(titles)),
+  }) as LibraryIndex;
+
+const movie = (name: string): Answer => ({
+  kind: "movie",
+  role: "main",
+  title: name,
+  confidence: 0.9,
+});
+
+function fakeBackend(change: Partial<Backend> = {}) {
+  const saved: string[] = [];
+  const asked: string[][] = [];
+  const backend: Backend = {
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        tmdb: { search: () => Promise.resolve([]) } as unknown as Tmdb,
+      }),
+    rootNames: () => Promise.resolve(new Map([["r", "Movies"]])),
+    ask: (items: QuestionItem[]) => {
+      asked.push(items.map((item) => item.files[0]!.path));
+      return Promise.resolve(items.map((item) => movie(item.files[0]!.path)));
+    },
+    tracks: () => Promise.resolve(new Map()),
+    askAgain: (retries) => Promise.resolve(retries.map(() => null)),
+    save: (found) => {
+      saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
+      return Promise.resolve();
+    },
+    still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
+    saveStills: () => Promise.resolve(),
+    noStill: { has: () => false, add: () => {} },
+    toRefresh: () => Promise.resolve([]),
+    saveRefreshed: () => Promise.resolve(),
+    room: () => ({ reads: 10_000, writes: 10_000, resetsAt: new Date(Date.now() + 3_600_000) }),
+    ...change,
+  };
+  return { backend, saved, asked };
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+test("everything not identified is asked about once, and known series are not asked about", async () => {
+  const { backend, saved, asked } = fakeBackend();
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {
+        a: file("A.mkv"),
+        gone: file("Gone.mkv", { status: "missing" }),
+        e1: file("Lost/Lost.S01E01.mkv", { titleId: "lost", type: "episode" }),
+        e2: file("Lost/Lost.S01E02.mkv"),
+      },
+      { lost: title("Lost", { kind: "series" }) },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(asked).toEqual([["A.mkv"]]);
+  expect(saved.toSorted()).toEqual(["a", "e2"]);
+  expect(runner.getState()).toMatchObject({ working: null, problem: null });
+  await runner.start();
+  expect(asked).toHaveLength(1);
+});
+
+test("tracks that are not known yet are saved together with the identification", async () => {
+  const tracks = { audio: [], subtitles: [] };
+  const read = vi.fn<Backend["tracks"]>(() => Promise.resolve(new Map([["a", tracks]])));
+  const saved: Record<string, unknown> = {};
+  const { backend } = fakeBackend({
+    tracks: read,
+    save: (found) => {
+      for (const one of found.flatMap(({ links }) => links)) saved[one.fileId] = one.tracks;
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library({ a: file("A.mkv"), b: file("B.mkv"), known: file("C.mkv", tracks) }),
+    false,
+  );
+  await runner.start();
+  expect(read.mock.calls.map(([files]) => files.map(([id]) => id))).toEqual([["a", "b"]]);
+  expect(saved).toEqual({ a: tracks, b: undefined, known: undefined });
+});
+
+test("a missing answer is asked for once more, and then the file name is used", async () => {
+  const names: string[] = [];
+  const ask = vi.fn((items: QuestionItem[]) =>
+    Promise.resolve(
+      items.map((item) => (item.files[0]!.path === "Bad.mkv" ? null : movie("Good"))),
+    ),
+  );
+  const { backend } = fakeBackend({
+    ask,
+    save: (found) => {
+      names.push(...found.map((item) => item.newTitle!.name));
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("Bad.mkv"), b: file("Good.mkv") }), false);
+  await runner.start();
+  expect(ask.mock.calls.map(([items]) => items.length)).toEqual([2, 1]);
+  expect(names).toEqual([
+    answerFromName({ id: "", rootId: "", rootName: "", path: "Bad.mkv" }).title,
+    "Good",
+  ]);
+});
+
+test("Claude reads a name again when TMDB has nothing that fits", async () => {
+  const askAgain = vi.fn<Backend["askAgain"]>((retries) =>
+    Promise.resolve(retries.map(() => movie("Alien"))),
+  );
+  const alien = { type: "movie" as const, id: 348 };
+  const { backend } = fakeBackend({
+    askAgain,
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        tmdb: {
+          search: (_: string, name: string) =>
+            Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
+          details: () =>
+            Promise.resolve({
+              ref: alien, name: "Alien", names: ["Alien"], genres: [], seasons: [],
+              originalName: null, englishName: null, language: null, year: 1979, overview: null,
+              minimumAge: null, ratingLabel: null, posterPath: null,
+              runtimeMinutes: 117, episodeCounts: new Map(),
+            }),
+        } as unknown as Tmdb,
+      }), // prettier-ignore
+  });
+  const links: Record<string, unknown> = {};
+  backend.save = (found) => {
+    for (const { newTitle, links: all } of found)
+      for (const { fileId, link } of all)
+        links[fileId] = [newTitle?.name ?? "known", link.reviewReason];
+    return Promise.resolve();
+  };
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library({
+      fits: file("aln.mkv", { durationSeconds: 117 * 60 }),
+      guess: file("bln.mkv"),
+    }),
+    false,
+  );
+  await runner.start();
+  expect(askAgain).toHaveBeenCalledTimes(1);
+  expect(askAgain.mock.calls[0]![0].map(({ previous }) => previous.title)).toEqual([
+    "aln.mkv",
+    "bln.mkv",
+  ]);
+  expect(links).toEqual({ fits: ["Alien", null], guess: ["known", "second-guess"] });
+});
+
+test("it stops before the daily limit without asking Claude, and goes on after the reset", async () => {
+  let writes = 10;
+  const { backend, asked } = fakeBackend({
+    room: () => ({ reads: 9999, writes, resetsAt: new Date(Date.now() + 3_600_000) }),
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("A.mkv") }), true);
+  expect(runner.waits()).toBe(true);
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(runner.waits()).toBe(true);
+  expect(runner.getState().problem?.reason).toBe("daily-limit");
+  writes = 10_000;
+  await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+  expect(asked).toHaveLength(1);
+});
+
+test("a limit of the Claude plan is retried, and a missing sign-in waits for the person", async () => {
+  for (const [reason, retries] of [
+    ["claude-limit", true],
+    ["signed-out", false],
+  ] as const) {
+    const ask = vi.fn(() => Promise.reject(new IdentifyError(reason, "")));
+    const runner = new Runner();
+    runner.connect(fakeBackend({ ask }).backend);
+    runner.update(library({ a: file("A.mkv") }), true);
+    await runner.start();
+    expect(runner.getState().retryAt !== null).toBe(retries);
+    expect(runner.waits()).toBe(false); // so that a scan may use the whole day
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    expect(ask).toHaveBeenCalledTimes(retries ? 2 : 1);
+    runner.stop();
+  }
+});
+
+test("stopping saves what Claude already answered, and asks nothing more", async () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 300 }, (_, i) => [`f${i}`, file(`Movie ${1000 + i}.mkv`)]),
+  );
+  const { backend, saved, asked } = fakeBackend();
+  const runner = new Runner();
+  const { ask } = backend;
+  backend.ask = (items) => {
+    queueMicrotask(() => runner.stop());
+    return ask(items);
+  };
+  runner.connect(backend);
+  runner.update(library(many), false);
+  await runner.start();
+  expect(asked.flat()).toHaveLength(120);
+  expect(saved).toHaveLength(120);
+});
+
+test("one still is made for each title without a poster, and a damaged file stops nothing", async () => {
+  const lib = library(
+    {
+      trailer: file("a trailer.mkv", { titleId: "home", role: "trailer" }),
+      main: file("b.mkv", { titleId: "home" }),
+      poster: file("c.mkv", { titleId: "poster" }),
+      done: file("d.mkv", { titleId: "done", hasThumbnail: true }),
+      damaged: file("e.mkv", { titleId: "damaged" }),
+      offline: file("f.mkv", { titleId: "offline", rootId: "other" }),
+      last: file("g.mkv", { titleId: "last" }),
+    },
+    {
+      home: title("Home"), done: title("Done"), damaged: title("D"), offline: title("O"), last: title("L"),
+      poster: title("P", { tmdb: { type: "movie", id: 1, posterPath: "/p.jpg", fetchedAt: 1 } }),
+    },
+  ); // prettier-ignore
+  const none = { has: () => false, add: vi.fn() };
+  expect(wantStill(lib, none).map(([id]) => id)).toEqual(["main", "damaged", "offline", "last"]);
+
+  const stills: string[] = [];
+  const { backend } = fakeBackend({
+    noStill: none,
+    still: ({ path }) =>
+      path === "f.mkv"
+        ? Promise.reject(new Error("offline"))
+        : Promise.resolve(path === "e.mkv" ? null : { width: 1, height: 1, jpegBase64: "" }),
+    saveStills: (all) => {
+      stills.push(...all.map((still) => still.fileId));
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(lib, false);
+  await runner.start();
+  expect(stills).toEqual(["main", "last"]);
+  expect(none.add.mock.calls).toEqual([["damaged"]]);
+});
+
+test("a video that was just identified gets its still without a restart", async () => {
+  const stills: string[] = [];
+  const { backend } = fakeBackend({
+    saveStills: (all) => {
+      stills.push(...all.map((still) => still.fileId));
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("A.mkv") }), true);
+  await runner.start();
+  expect(stills).toEqual([]); // the library does not show the new title yet
+  runner.update(library({ a: file("A.mkv", { titleId: "t" }) }, { t: title("A") }), true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(stills).toEqual(["a"]);
+});
+
+test("Claude Code's output is read, and its problems are told apart", () => {
+  expect(
+    readClaudeOutput('Warning: old\n{"is_error":false,"structured_output":{"items":[]}}'),
+  ).toEqual({ items: [] });
+  const reasonOf = (output: object | string) => {
+    try {
+      readClaudeOutput(typeof output === "string" ? output : JSON.stringify(output));
+    } catch (error) {
+      return (error as InstanceType<typeof IdentifyError>).reason;
+    }
+    return null;
+  };
+  expect(
+    reasonOf({
+      is_error: true,
+      api_error: "no_credential",
+      result: "Not logged in · Please run /login",
+    }),
+  ).toBe("signed-out");
+  expect(reasonOf({ is_error: true, result: "You've hit your session limit" })).toBe(
+    "claude-limit",
+  );
+  expect(reasonOf({ is_error: true, result: "Overloaded" })).toBe("failed");
+  expect(reasonOf("what?")).toBe("failed");
+});
+
+test("the review list joins the episodes of a series and keeps the rest apart", () => {
+  const review = { needsReview: true, titleId: "t" };
+  const items = reviewItems(
+    library({
+      b: file("S/2.mkv", { ...review, type: "episode", season: 1, episode: 2 }),
+      a: file("S/1.mkv", { ...review, type: "episode", season: 1, episode: 1 }),
+      odd: file("S/odd.mkv", { ...review, type: "episode" }),
+      fine: file("S/3.mkv", { titleId: "t", type: "episode", season: 1, episode: 3 }),
+    }),
+  );
+  expect(items.map((item) => item.files.map(([id]) => id))).toEqual([["a", "b"], ["odd"]]);
+});

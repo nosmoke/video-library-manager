@@ -119,7 +119,7 @@ export function WatchedSetting() {
     setDraft(null);
     const value = Math.round(Number(text));
     if (!profile || !(value >= 5 && value <= 100) || value === percent) return;
-    changeSharedSettings(profile.ref.db, profile.ref.uid, { watchedThreshold: value / 100 }).catch(
+    changeSharedSettings(profile.ref, { watchedThreshold: value / 100 }).catch(
       reportFailure("The setting could not be saved. Try again in a moment."),
     );
   }

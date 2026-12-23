@@ -56,7 +56,7 @@ test("a video is found in this PC's own folder, and its viewing is saved", async
 
 test("the shared threshold decides", async () => {
   native.playbackReport.mockResolvedValue(report(500));
-  const shared = { watchedThreshold: 0.5, ratingCountry: "US" };
+  const shared = { watchedThreshold: 0.5, ratingCountry: "US", tmdbKey: null };
   expect(await (await play({ profile, file, local, shared })).ended).toBe("watched");
   expect(await (await play({ profile, file, local })).ended).toBe("partly");
 });

@@ -4,7 +4,10 @@
  * and goes on after the reset. packages/core/src/scan.ts decides what changed.
  */
 import {
+  BACKGROUND_SHARE,
+  DAILY_LIMITS,
   MARKER_FILE_NAME,
+  SCAN_SHARE_WHILE_IDENTIFYING,
   describeTracks,
   findGone,
   filesByPlace,
@@ -42,6 +45,8 @@ const TRACKS_PER_BATCH = 100;
 const SMALLEST_ROOM = 50;
 const REMEMBER_EVERY = 15_000;
 const STALLED_AFTER = 30_000;
+/** After giving way to identification, less than this is not worth listing the folders again. */
+const WORTH_CONTINUING = 500;
 /** Google resets "around" midnight. */
 const AFTER_RESET = 10 * 60_000;
 const CONTINUE_KEY = "vlm.scanContinuesAt";
@@ -74,7 +79,13 @@ export type ScanStatus =
   | { state: "tracks"; done: number; total: number; stalled: boolean }
   | { state: "removing"; done: number; total: number; stalled: boolean }
   /** The daily limit is near. How many videos are left is not known after a restart. */
-  | { state: "paused"; until: number; left: number | null }
+  | {
+      state: "paused";
+      until: number;
+      left: number | null;
+      /** It lets identification go first, and continues when that has finished. */
+      yields: boolean;
+    }
   | { state: "failed"; message: string };
 
 type Room = Pick<ReturnType<typeof usageMeter.room>, "reads" | "writes" | "deletes" | "resetsAt">;
@@ -84,6 +95,8 @@ export interface ScannerParts {
   store: ScanStore;
   locations: () => Record<string, string>;
   room: () => Room;
+  /** Whether videos wait to be identified, which needs a part of the same limit. */
+  othersWait: () => boolean;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
 }
 
@@ -126,6 +139,7 @@ export class Scanner {
   private connection: Connection | null = null;
   private library: ReadonlyMap<string, FileEntry> | null = null;
   private busy = false;
+  private yields = false;
   private stopping = false;
   /** Ends a wait for the server. */
   private stopWaiting = () => {};
@@ -160,9 +174,10 @@ export class Scanner {
   private continueIfDue(): void {
     const at = Number(this.parts.storage.getItem(CONTINUE_KEY));
     if (at === 0) return;
-    if (Date.now() >= at) void this.scan();
+    if (Date.now() >= at || (this.yields && this.writesLeft() >= WORTH_CONTINUING))
+      void this.scan();
     else if (!this.busy && this.status.state === "idle")
-      this.show({ state: "paused", until: at, left: null });
+      this.show({ state: "paused", until: at, left: null, yields: false });
   }
 
   get = (): ScanStatus => this.status;
@@ -199,10 +214,25 @@ export class Scanner {
     if (this.stopping) throw new Stopped();
   }
 
-  private pause(left: number | null): void {
+  /** While videos wait to be identified, the scan uses only a part of the day. */
+  private writesLeft(): number {
+    const { writes } = this.parts.room();
+    if (!this.parts.othersWait()) return writes;
+    const kept = DAILY_LIMITS.writes * (BACKGROUND_SHARE - SCAN_SHARE_WHILE_IDENTIFYING);
+    return Math.max(0, Math.floor(writes - kept));
+  }
+
+  /** Whether the only reason to stop is that identification goes first. */
+  private givesWay(): boolean {
+    const { writes, reads } = this.parts.room();
+    return this.parts.othersWait() && Math.min(writes, reads) >= WORTH_CONTINUING;
+  }
+
+  private pause(left: number | null, yields = false): void {
+    this.yields = yields;
     const until = this.parts.room().resetsAt.getTime() + AFTER_RESET;
     this.parts.storage.setItem(CONTINUE_KEY, String(until));
-    this.show({ state: "paused", until, left });
+    this.show({ state: "paused", until, left, yields });
   }
 
   /** Runs one job at a time. False when it could not start. */
@@ -210,6 +240,7 @@ export class Scanner {
     if (this.busy || !this.connection || !this.library) return false;
     this.busy = true;
     this.stopping = false;
+    this.yields = false;
     this.parts.storage.removeItem(CONTINUE_KEY);
     try {
       await work(this.connection);
@@ -277,9 +308,9 @@ export class Scanner {
     const counts = { ...NOTHING };
     for (let done = 0; done < changes.length;) {
       this.checkStopped();
-      const room = Math.min(this.parts.room().writes, this.parts.room().reads);
+      const room = Math.min(this.writesLeft(), this.parts.room().reads);
       if (room < SMALLEST_ROOM) {
-        this.pause(changes.length - done);
+        this.pause(changes.length - done, this.givesWay());
         return;
       }
       const batch = changes.slice(done, done + Math.min(FILES_PER_BATCH, room - 40));
@@ -303,7 +334,7 @@ export class Scanner {
     }
     const left = await this.followTracks(writer, roots, beside, memory, counts);
     if (left > 0) {
-      this.pause(left);
+      this.pause(left, this.givesWay());
       return;
     }
     const result = { finishedAt: Date.now(), ...counts, problems };
@@ -374,10 +405,10 @@ export class Scanner {
       }
     wanted.sort(([a], [b]) => shardOf(a).localeCompare(shardOf(b)));
 
-    const { folders, locations, room } = this.parts;
+    const { folders, locations } = this.parts;
     for (let done = 0; done < wanted.length; done += TRACKS_PER_BATCH) {
       this.checkStopped();
-      if (Math.min(room().writes, room().reads) < TRACKS_PER_BATCH + SMALLEST_ROOM)
+      if (Math.min(this.writesLeft(), this.parts.room().reads) < TRACKS_PER_BATCH + SMALLEST_ROOM)
         return wanted.length - done;
       const batch = wanted.slice(done, done + TRACKS_PER_BATCH);
       const progress = { state: "tracks", done, total: wanted.length } as const;
@@ -586,6 +617,7 @@ export const scanner = new Scanner({
   store: scanStore,
   locations: () => getLocalSettings().rootLocations,
   room: () => usageMeter.room(),
+  othersWait: () => identificationWaits(),
   storage: localStorage,
 });
 
@@ -594,6 +626,12 @@ export const useScanStatus = (): ScanStatus => useSyncExternalStore(scanner.subs
 /** Calls the listener after every scan that ran to its end. Returns how to stop that. */
 export const onScanFinished = (listener: (result: ScanResult) => void): (() => void) =>
   scanner.onFinished(listener);
+
+let identificationWaits = () => false;
+/** Called by identification, which this file must not depend on. */
+export const setIdentificationWaits = (waits: () => boolean): void => {
+  identificationWaits = waits;
+};
 
 /** Lets the scanner work on the open library. Used once, by App. */
 export function useScanner(

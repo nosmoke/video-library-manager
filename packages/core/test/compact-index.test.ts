@@ -43,6 +43,7 @@ const file = fileSchema.parse({
   episode: 2,
   episodeEnd: 3,
   needsReview: true,
+  reviewReason: "unsure",
   hasThumbnail: true,
 });
 const track = { language: "he", format: "SRT", title: null, forced: false, hearingImpaired: false };
@@ -63,6 +64,7 @@ test("a title survives packing", () => {
     genres: ["Drama"],
     minimumAge: 12,
     posterPath: "/poster.jpg",
+    tmdb: "t1",
     addedAt: now,
   });
 });
@@ -85,6 +87,7 @@ test("a file survives packing", () => {
     hasThumbnail: true,
     label: null,
     edition: null,
+    reviewReason: "unsure",
     audio: null,
     subtitles: null,
   });

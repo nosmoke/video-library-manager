@@ -1,0 +1,407 @@
+/**
+ * Identifies everything that is not identified yet, in the background, and
+ * then makes still images for titles without a poster. The library itself is
+ * the list of work, so stopping at any point loses at most one round.
+ */
+import {
+  TitleFinder,
+  ITEMS_PER_QUESTION,
+  SeriesFolders,
+  answerFromName,
+  groupItems,
+  betterOf,
+  deservesRetry,
+  findInTmdb,
+  isSameTitle,
+  placeItem,
+  type Answer,
+  type FileEntry,
+  type Found,
+  type QuestionItem,
+  type Retry,
+  type Tmdb,
+  type TmdbDetails,
+  type TmdbRef,
+  type Tracks,
+  type UnidentifiedFile,
+} from "@vlm/core";
+import type { LibraryIndex } from "../library-index.ts";
+import { IdentifyError, asIdentifyError } from "./problem.ts";
+import { writesFor, type Identified, type StillImage } from "./save.ts";
+
+/** What the runner needs from the rest of the app; replaced in tests. */
+export interface Backend {
+  /** The TMDB key and the country for age ratings. */
+  settings(): Promise<{ tmdb: Tmdb; country: string }>;
+  rootNames(): Promise<ReadonlyMap<string, string>>;
+  ask(items: QuestionItem[]): Promise<(Answer | null)[]>;
+  /** For answers that TMDB did not confirm. */
+  askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
+  /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
+  tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
+  save(found: Identified[]): Promise<void>;
+  /** Null when there is no picture to be had; fails when the file is out of reach. */
+  still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
+  saveStills(stills: StillImage[]): Promise<void>;
+  /** Files that gave no still on this PC, so that they are not tried at every start. */
+  noStill: { has(fileId: string): boolean; add(fileId: string): void };
+  toRefresh(): Promise<{ id: string; tmdb: TmdbRef }[]>;
+  saveRefreshed(
+    fresh: { id: string; details: TmdbDetails | null; episodes: Identified["episodes"] }[],
+  ): Promise<void>;
+  room(): { reads: number; writes: number; resetsAt: Date };
+}
+
+export interface RunnerState {
+  working: null | "identifying" | "stills" | "refreshing";
+  done: number;
+  total: number;
+  problem: IdentifyError | null;
+  /** When it tries again by itself after a problem, in milliseconds since 1970. */
+  retryAt: number | null;
+}
+
+/** Questions that wait for Claude at the same time. */
+const PARALLEL = 3;
+/** Together, because each save also writes up to 32 index records. */
+const STILLS_AT_ONCE = 60;
+const MINUTE = 60_000;
+/** A scan saves in many steps, so give it a moment. */
+const START_AFTER = 20_000;
+
+export function unidentified(library: LibraryIndex): [string, FileEntry][] {
+  return [...library.files].filter(([, file]) => file.titleId === null && !file.missing);
+}
+
+/** One file for each title that has neither a poster nor a still image. */
+export function wantStill(library: LibraryIndex, skip: Backend["noStill"]): [string, FileEntry][] {
+  const chosen = new Map<string, [string, FileEntry]>();
+  const done = new Set<string>();
+  for (const [id, file] of library.files) {
+    const title = file.titleId === null ? undefined : library.titles.get(file.titleId);
+    if (!title || title.posterPath) continue;
+    if (file.hasThumbnail) done.add(file.titleId!);
+    if (file.missing || skip.has(id)) continue;
+    const best = chosen.get(file.titleId!)?.[1];
+    if (!best || rank(file) < rank(best)) chosen.set(file.titleId!, [id, file]);
+  }
+  return [...chosen].flatMap(([titleId, entry]) => (done.has(titleId) ? [] : [entry]));
+}
+const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
+
+export class Runner {
+  #library: LibraryIndex | null = null;
+  #backend: Backend | null = null;
+  #on = false;
+  #run: Promise<void> | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #lastRefresh = 0;
+  /** Changes with every stop, so that a run can tell that it is over. */
+  #round = 0;
+  /** Finished in this session; the library shows it only a moment later. */
+  readonly #handled = new Set<string>();
+  /** The same for still images, which come after identification. */
+  readonly #tried = new Set<string>();
+  readonly #listeners = new Set<() => void>();
+  #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
+
+  getState = (): RunnerState => this.#state;
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+  #set(change: Partial<RunnerState>): void {
+    this.#state = { ...this.#state, ...change };
+    for (const listener of this.#listeners) listener();
+  }
+
+  /** Null when signed out. */
+  connect(backend: Backend | null): void {
+    this.stop();
+    this.#handled.clear();
+    this.#tried.clear();
+    this.#library = null;
+    this.#backend = backend;
+  }
+
+  update(library: LibraryIndex, on: boolean): void {
+    this.#library = library;
+    if (on !== this.#on) {
+      this.#on = on;
+      if (!on) this.stop();
+    }
+    if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
+  }
+
+  /** Whether videos wait for it, and nothing but the daily limit keeps it from going on. */
+  waits(): boolean {
+    const { problem } = this.#state;
+    if (!this.#on || !this.#library?.ready || !this.#backend) return false;
+    if (problem && problem.reason !== "daily-limit") return false;
+    return unidentified(this.#library).some(([id]) => !this.#handled.has(id));
+  }
+
+  #hasWork(): boolean {
+    const { library, backend } = { library: this.#library, backend: this.#backend };
+    if (!library?.ready || !backend) return false;
+    return (
+      unidentified(library).some(([id]) => !this.#handled.has(id)) ||
+      wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
+      Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
+    );
+  }
+
+  #plan(delay: number): void {
+    if (this.#timer || !this.#hasWork()) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      void this.start();
+    }, delay);
+  }
+
+  stop(): void {
+    this.#round++;
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    this.#set({ working: null, problem: null, retryAt: null });
+  }
+
+  /** Starts at once, for example after the person fixed a problem. */
+  async start(): Promise<void> {
+    this.stop();
+    const round = this.#round;
+    // A stopped run ends by itself soon. Two at once would ask everything twice.
+    await this.#run;
+    if (round !== this.#round || !this.#library?.ready || !this.#backend) return;
+    this.#on = true;
+    this.#run = this.#work(this.#backend, () => round === this.#round)
+      .catch((error: unknown) => {
+        if (round !== this.#round) return;
+        const problem = asIdentifyError(error);
+        const wait = this.#waitAfter(problem);
+        this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
+        if (wait !== null) this.#timer = setTimeout(() => void this.start(), wait);
+      })
+      .finally(() => {
+        this.#run = null;
+        if (round !== this.#round) return;
+        this.#set({ working: null });
+        // More may have been found while this ran.
+        if (!this.#state.problem) this.#plan(START_AFTER);
+      });
+    await this.#run;
+  }
+
+  #waitAfter({ reason }: IdentifyError): number | null {
+    if (reason === "claude-limit") return 30 * MINUTE;
+    if (reason === "offline") return 5 * MINUTE;
+    if (reason === "daily-limit")
+      return Math.max(0, this.#backend!.room().resetsAt.getTime() - Date.now()) + MINUTE;
+    return null;
+  }
+
+  #needRoom(writes: number, reads: number): void {
+    const room = this.#backend!.room();
+    if (room.writes >= writes && room.reads >= reads) return;
+    throw new IdentifyError(
+      "daily-limit",
+      "Enough of today’s free Firebase limit is used, and the rest is kept for normal use.",
+    );
+  }
+
+  async #work(backend: Backend, active: () => boolean): Promise<void> {
+    const settings = await backend.settings();
+    await this.#identify(backend, settings, active);
+    if (active()) await this.#makeStills(backend, active);
+    if (active()) await this.#refresh(backend, settings, active);
+  }
+
+  async #identify(
+    backend: Backend,
+    { tmdb, country }: Awaited<ReturnType<Backend["settings"]>>,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
+    if (waiting.length === 0) return;
+    this.#set({ working: "identifying", done: 0, total: waiting.length });
+
+    const roots = await backend.rootNames();
+    const files = waiting.map(([id, { rootId, path, durationSeconds }]): UnidentifiedFile => ({
+      id,
+      rootId,
+      rootName: roots.get(rootId) ?? "Library",
+      path,
+      durationSeconds,
+    }));
+    const catalog = new TitleFinder();
+    for (const [id, title] of library.titles) catalog.add(id, title);
+    const folders = new SeriesFolders();
+    for (const file of library.files.values()) folders.add(file);
+
+    const save = async (found: Identified[]) => {
+      const count = found.reduce((sum, item) => sum + item.links.length, 0);
+      if (count === 0) return;
+      // Saved in the same write, because each file that needs another one costs a part of the day.
+      const unread = found.flatMap(({ links }) =>
+        links.flatMap(({ fileId }): [string, FileEntry][] => {
+          const file = library.files.get(fileId);
+          return file && file.audio === null && file.subtitles === null ? [[fileId, file]] : [];
+        }),
+      );
+      const tracks = await backend.tracks(unread);
+      await backend.save(
+        found.map((item) => ({
+          ...item,
+          links: item.links.map((one) => ({ ...one, tracks: tracks.get(one.fileId) })),
+        })),
+      );
+      for (const { links } of found) for (const { fileId } of links) this.#handled.add(fileId);
+      this.#set({ done: this.#state.done + count });
+    };
+
+    const known: Identified[] = [];
+    const ask: UnidentifiedFile[] = [];
+    for (const file of files) {
+      const link = folders.linkFor(file);
+      if (!link) ask.push(file);
+      else
+        known.push({
+          titleId: link.titleId!,
+          newTitle: null,
+          episodes: null,
+          links: [{ fileId: file.id, link }],
+        });
+    }
+    for (let i = 0; i < known.length && active(); i += 200) {
+      const part = known.slice(i, i + 200);
+      this.#needRoom(writesFor(part.length, 0), part.length);
+      await save(part);
+    }
+
+    const items = groupItems(ask);
+    const perRound = ITEMS_PER_QUESTION * PARALLEL;
+    for (let i = 0; i < items.length && active(); i += perRound) {
+      const part = items.slice(i, i + perRound);
+      const count = part.reduce((sum, item) => sum + item.files.length, 0);
+      // Before asking, so that no answer is wasted.
+      this.#needRoom(writesFor(count, part.length), count + part.length);
+      const questions = Array.from(
+        { length: Math.ceil(part.length / ITEMS_PER_QUESTION) },
+        (_, n) => part.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
+      );
+      const answers = (await Promise.all(questions.map((q) => askTwice(backend, q)))).flat();
+      const found: Identified[] = [];
+      const looked: Looked[] = [];
+      for (const [n, item] of part.entries())
+        looked.push({
+          item,
+          answer: answers[n]!,
+          found: await findInTmdb(tmdb, item, answers[n]!, country),
+        });
+      if (active()) await lookAgain(backend, tmdb, country, looked);
+      for (const { item, answer, found: match } of looked) {
+        const { seasons, ...result } = await placeItem(item, answer, match, catalog, Date.now());
+        const ref = result.newTitle?.tmdb;
+        const episodes = ref?.type === "tv" ? await tmdb.episodes(ref.id, seasons) : null;
+        found.push({ ...result, episodes });
+      }
+      if (this.#backend === backend) await save(found);
+    }
+  }
+
+  async #makeStills(backend: Backend, active: () => boolean): Promise<void> {
+    const wanted = wantStill(this.#library!, backend.noStill).filter(
+      ([id]) => !this.#tried.has(id),
+    );
+    if (wanted.length === 0) return;
+    this.#set({ working: "stills", done: 0, total: wanted.length });
+    const unreachable = new Set<string>();
+    let ready: StillImage[] = [];
+    const save = async () => {
+      if (ready.length > 0) await backend.saveStills(ready);
+      ready = [];
+    };
+    for (const [n, [fileId, file]] of wanted.entries()) {
+      if (!active()) break;
+      if (!unreachable.has(file.rootId)) {
+        if (ready.length === 0) this.#needRoom(3 * STILLS_AT_ONCE, STILLS_AT_ONCE);
+        try {
+          const still = await backend.still(file);
+          if (still) ready.push({ fileId, ...still });
+          else backend.noStill.add(fileId);
+        } catch {
+          // Most likely the drive is offline. Leave its other files for another time.
+          unreachable.add(file.rootId);
+        }
+      }
+      this.#tried.add(fileId);
+      this.#set({ done: n + 1 });
+      if (ready.length === STILLS_AT_ONCE) await save();
+    }
+    await save();
+  }
+
+  async #refresh(
+    backend: Backend,
+    { tmdb, country }: Awaited<ReturnType<Backend["settings"]>>,
+    active: () => boolean,
+  ): Promise<void> {
+    while (active()) {
+      this.#needRoom(200, 200);
+      const due = await backend.toRefresh();
+      if (due.length === 0) {
+        this.#lastRefresh = Date.now();
+        return;
+      }
+      this.#set({ working: "refreshing", done: 0, total: due.length });
+      const fresh = [];
+      for (const { id, tmdb: ref } of due) {
+        const details = await tmdb.details(ref, country);
+        const episodes =
+          details && ref.type === "tv" ? await tmdb.episodes(ref.id, details.seasons) : null;
+        fresh.push({ id, details, episodes });
+        this.#set({ done: fresh.length });
+      }
+      await backend.saveRefreshed(fresh);
+    }
+  }
+}
+
+interface Looked {
+  item: QuestionItem;
+  answer: Answer;
+  found: Found;
+}
+
+/** Lets Claude read the names again where nothing in TMDB fits, and keeps the better answer. */
+async function lookAgain(
+  backend: Backend,
+  tmdb: Tmdb,
+  country: string,
+  looked: Looked[],
+): Promise<void> {
+  const open = looked.filter(({ answer, found }) => deservesRetry(answer, found));
+  for (let i = 0; i < open.length; i += ITEMS_PER_QUESTION) {
+    const part = open.slice(i, i + ITEMS_PER_QUESTION);
+    const answers = await backend.askAgain(
+      part.map(({ item, answer }) => ({ item, previous: answer })),
+    );
+    for (const [n, first] of part.entries()) {
+      const answer = answers[n];
+      if (!answer || isSameTitle(answer, first.answer)) continue;
+      const found = await findInTmdb(tmdb, first.item, answer, country);
+      Object.assign(first, betterOf(first, { answer, found }));
+    }
+  }
+}
+
+/** Asks again about items without a usable answer, and then falls back to the file name. */
+async function askTwice(backend: Backend, items: QuestionItem[]): Promise<Answer[]> {
+  const answers = await backend.ask(items);
+  const open = items.filter((_, n) => !answers[n]);
+  const second = open.length > 0 ? await backend.ask(open) : [];
+  return items.map(
+    (item, n) => answers[n] ?? second[open.indexOf(item)] ?? answerFromName(item.files[0]!),
+  );
+}

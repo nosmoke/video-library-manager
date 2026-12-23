@@ -1,0 +1,353 @@
+/** Lets a person say what one or more files are. Any page can open it. */
+import {
+  TitleFinder,
+  FILE_ROLES,
+  TITLE_KINDS,
+  createTmdb,
+  isExtra,
+  namedTitle,
+  normalizeName,
+  titleFromTmdb,
+  tmdbKeyOf,
+  tmdbTitleId,
+  videoTypeOf,
+  type Candidate,
+  type FileLink,
+  type FileRole,
+  type SharedSettings,
+  type TitleEntry,
+  type TitleKind,
+  type TmdbType,
+} from "@vlm/core";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { services } from "../firebase.ts";
+import { useLibrary, type LibraryIndex } from "../library-index.ts";
+import { asIdentifyError } from "./problem.ts";
+import { correctFiles, removeIfUnused, type Store, type Target } from "./save.ts";
+import { useSharedSettings } from "../shared-settings.ts";
+
+export const KIND_NAMES: Record<TitleKind, string> = {
+  movie: "Movie",
+  series: "Series",
+  short: "Short film",
+  "music-video": "Music video",
+  "stand-up": "Stand-up",
+  "home-video": "Home video",
+  other: "Other",
+};
+export const ROLE_NAMES: Record<FileRole, string> = {
+  main: "The video itself",
+  trailer: "Trailer",
+  featurette: "Featurette",
+  "behind-the-scenes": "Behind the scenes",
+  "deleted-scene": "Deleted scene",
+  "other-extra": "Other extra",
+};
+const TMDB_TYPE: Partial<Record<TitleKind, TmdbType>> = {
+  movie: "movie",
+  short: "movie",
+  "stand-up": "movie",
+  series: "tv",
+};
+
+type Choice =
+  | { from: "library"; id: string; title: TitleEntry }
+  | { from: "tmdb"; candidate: Candidate }
+  | { from: "typed" };
+
+function inLibrary(library: LibraryIndex, kind: TitleKind, text: string): Choice[] {
+  const wanted = normalizeName(text);
+  if (!wanted) return [];
+  return [...library.titles]
+    .filter(
+      ([, title]) =>
+        title.kind === kind &&
+        [title.name, title.originalName, title.englishName, title.performer].some(
+          (name) => name && normalizeName(name).includes(wanted),
+        ),
+    )
+    .slice(0, 8)
+    .map(([id, title]) => ({ from: "library", id, title }));
+}
+
+async function targetFor(
+  choice: Choice,
+  typed: { kind: TitleKind; name: string; year: number | null; performer: string | null },
+  role: FileRole,
+  fileId: string,
+  library: LibraryIndex,
+  settings: SharedSettings,
+): Promise<Target> {
+  if (choice.from === "library") return { titleId: choice.id, newTitle: null, episodes: null };
+  const catalog = new TitleFinder();
+  for (const [id, title] of library.titles) catalog.add(id, title);
+  const now = Date.now();
+  if (choice.from === "typed") {
+    const userFields = ["name", "year", "performer"];
+    const fields = { ...typed, source: "user" as const, userFields };
+    return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
+  }
+  const { candidate } = choice;
+  const known = catalog.withTmdb(candidate);
+  if (known) return { titleId: known, newTitle: null, episodes: null };
+  const tmdb = createTmdb(settings.tmdbKey!);
+  const details = await tmdb.details(candidate, settings.ratingCountry);
+  if (!details) throw new Error("TMDB no longer has this title. Choose another one.");
+  const newTitle = titleFromTmdb(typed.kind, details, now);
+  newTitle.performer = typed.performer;
+  return {
+    titleId: await tmdbTitleId(candidate),
+    newTitle,
+    episodes: candidate.type === "tv" ? await tmdb.episodes(candidate.id, details.seasons) : null,
+  };
+}
+
+const NONE: Candidate[] = [];
+const numberOrNull = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
+
+export function CorrectDialog({ fileIds, onClose }: { fileIds: string[]; onClose: () => void }) {
+  const library = useLibrary();
+  const uid = services?.auth.currentUser?.uid ?? null;
+  const store = useMemo<Store | null>(
+    () => (services && uid ? { db: services.db, uid } : null),
+    [uid],
+  );
+  const settings = useSharedSettings(store);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useEffect(() => dialog.current?.showModal(), []);
+
+  const first = library.files.get(fileIds[0]!);
+  const current = first?.titleId ? library.titles.get(first.titleId) : undefined;
+  const [kind, setKind] = useState<TitleKind>(current?.kind ?? "movie");
+  const [role, setRole] = useState<FileRole>(first?.role ?? "main");
+  const [name, setName] = useState(current?.name ?? "");
+  const [year, setYear] = useState(current?.year?.toString() ?? "");
+  const [performer, setPerformer] = useState(current?.performer ?? "");
+  const [season, setSeason] = useState(first?.season?.toString() ?? "");
+  const [episode, setEpisode] = useState(first?.episode?.toString() ?? "");
+  const [label, setLabel] = useState(first?.label ?? "");
+  const [edition, setEdition] = useState(first?.edition ?? "");
+  const [results, setResults] = useState<{ search: string; found: Candidate[] } | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const type = TMDB_TYPE[kind];
+  const tmdbKey = settings?.tmdbKey ?? null;
+  const search = [type, name.trim(), year].join("|");
+  const found = results?.search === search ? results.found : NONE;
+  useEffect(() => {
+    if (!type || !tmdbKey || !name.trim()) return;
+    let latest = true;
+    const timer = setTimeout(() => {
+      createTmdb(tmdbKey)
+        .search(type, name.trim(), numberOrNull(year) ?? undefined)
+        .then((all) => latest && setResults({ search, found: all.slice(0, 8) }))
+        .catch((failure: unknown) => latest && setError(asIdentifyError(failure).message));
+    }, 400);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
+  }, [type, tmdbKey, name, year, search]);
+
+  const choices = useMemo(() => {
+    const own = inLibrary(library, kind, name);
+    const ownTmdb = new Set(own.map((choice) => choice.from === "library" && choice.title.tmdb));
+    const others = found
+      .filter((candidate) => !ownTmdb.has(tmdbKeyOf(candidate)))
+      .map((candidate): Choice => ({ from: "tmdb", candidate }));
+    return [...own, ...others, ...(name.trim() ? [{ from: "typed" } as const] : [])];
+  }, [library, kind, name, found]);
+  const selected = choices.find((choice) => keyOf(choice) === chosen);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected || !store || !settings) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const typed = {
+        kind,
+        name: name.trim(),
+        year: numberOrNull(year),
+        performer: performer.trim() || null,
+      };
+      const target = await targetFor(selected, typed, role, fileIds[0]!, library, settings);
+      const single = fileIds.length === 1;
+      await correctFiles(store, fileIds, target, (file): Partial<FileLink> => ({
+        type: videoTypeOf(kind, role),
+        role,
+        ...(kind === "series"
+          ? single
+            ? {
+                season: numberOrNull(season),
+                episode: numberOrNull(episode),
+                episodeEnd: numberOrNull(episode) === file.episode ? file.episodeEnd : null,
+              }
+            : {}
+          : { season: null, episode: null, episodeEnd: null }),
+        ...(single ? { label: label.trim() || null, edition: edition.trim() || null } : {}),
+      }));
+      const moved = new Set(fileIds);
+      const left = new Set(fileIds.map((id) => library.files.get(id)?.titleId));
+      for (const id of left) {
+        if (!id || id === target.titleId) continue;
+        const used = [...library.files].some(([f, file]) => file.titleId === id && !moved.has(f));
+        if (!used) await removeIfUnused(store, id);
+      }
+      onClose();
+    } catch (failure) {
+      setError(asIdentifyError(failure).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={dialog} className="correct" aria-labelledby={heading} onClose={onClose}>
+      <form onSubmit={(event) => void save(event)}>
+        <h2 id={heading}>What is this?</h2>
+        <p className="path">
+          <bdi>{first?.path}</bdi>
+          {fileIds.length > 1 && ` and ${fileIds.length - 1} more`}
+        </p>
+        <div className="fields">
+          <label>
+            Kind
+            <select value={kind} onChange={(e) => setKind(e.target.value as TitleKind)}>
+              {TITLE_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {KIND_NAMES[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            This file is
+            <select value={role} onChange={(e) => setRole(e.target.value as FileRole)}>
+              {FILE_ROLES.map((value) => (
+                <option key={value} value={value}>
+                  {ROLE_NAMES[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="wide">
+            {isExtra(role) ? "Belongs to" : "Title"}
+            <input dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label>
+            Year
+            <input inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} />
+          </label>
+          {(kind === "music-video" || kind === "stand-up") && (
+            <label>
+              {kind === "stand-up" ? "Comedian" : "Artist"}
+              <input dir="auto" value={performer} onChange={(e) => setPerformer(e.target.value)} />
+            </label>
+          )}
+          {fileIds.length === 1 && (
+            <>
+              {kind === "series" && (
+                <>
+                  <label>
+                    Season
+                    <input
+                      inputMode="numeric"
+                      value={season}
+                      onChange={(e) => setSeason(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Episode
+                    <input
+                      inputMode="numeric"
+                      value={episode}
+                      onChange={(e) => setEpisode(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              {isExtra(role) ? (
+                <label>
+                  Name of the extra
+                  <input dir="auto" value={label} onChange={(e) => setLabel(e.target.value)} />
+                </label>
+              ) : (
+                <label>
+                  Edition
+                  <input dir="auto" value={edition} onChange={(e) => setEdition(e.target.value)} />
+                </label>
+              )}
+            </>
+          )}
+        </div>
+        <fieldset className="choices">
+          <legend>Choose the title</legend>
+          {choices.map((choice) => (
+            <label key={keyOf(choice)}>
+              <input
+                type="radio"
+                name="title"
+                checked={keyOf(choice) === chosen}
+                onChange={() => setChosen(keyOf(choice))}
+              />
+              <ChoiceText choice={choice} name={name} />
+            </label>
+          ))}
+        </fieldset>
+        {type && settings && !tmdbKey && (
+          <p className="hint">Add a TMDB key in the Windows app to search for titles here.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="buttons">
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Cancel
+          </button>
+          <button className="primary" disabled={!selected || busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function keyOf(choice: Choice): string {
+  if (choice.from === "library") return choice.id;
+  return choice.from === "tmdb" ? tmdbKeyOf(choice.candidate) : "typed";
+}
+
+function ChoiceText({ choice, name }: { choice: Choice; name: string }) {
+  if (choice.from === "typed")
+    return (
+      <span>
+        Use “<bdi>{name.trim()}</bdi>” as typed
+      </span>
+    );
+  const title = choice.from === "library" ? choice.title : choice.candidate;
+  return (
+    <>
+      {title.posterPath && (
+        <img
+          src={`https://image.tmdb.org/t/p/w92${title.posterPath}`}
+          alt=""
+          width="32"
+          height="48"
+          loading="lazy"
+        />
+      )}
+      <span>
+        <bdi>{title.name}</bdi> {title.year && `(${title.year})`}
+        {title.originalName && title.originalName !== title.name && (
+          <>
+            {" "}
+            · <bdi>{title.originalName}</bdi>
+          </>
+        )}
+        {choice.from === "library" && <small> In your library</small>}
+      </span>
+    </>
+  );
+}

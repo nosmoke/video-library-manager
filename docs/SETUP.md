@@ -28,6 +28,15 @@ if it does not work.
 None of these belong in the repository. The web settings and the desktop client end up inside the
 published apps, which Google expects; the access rules are what protects the data.
 
+## Identify videos
+
+Identification needs two things of your own, which the Identification page of the Windows app asks for:
+
+1. [Claude Code](https://code.claude.com/docs/en/setup), installed on the PC that scans and signed in
+   to once. Without a Claude plan, use an API key from the Claude Console instead.
+2. A free TMDB key. Read [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) first, and then
+   [create the key](https://www.themoviedb.org/settings/api).
+
 ## Develop
 
 You need Node 24.12 or newer. The database tests also need Java 25, and the Windows app needs
@@ -53,3 +62,7 @@ npm run test:e2e        # the website at desktop and phone sizes, and scanning r
 `npm run build:windows` builds the Windows installer, and `cargo test` in `apps/windows/src-tauri`
 tests its native part. The tests of the installed app, with a real MPC, run on GitHub: the Windows
 job in `.github/workflows/ci.yml` shows how. `npm run dev` starts the website with live reload.
+
+`node scripts/accuracy.ts` asks your own Claude Code about 200 difficult file names and compares the
+answers with the targets in the roadmap. It uses your Claude plan, so it does not run on GitHub. Run it
+after changing the instructions for Claude or the model.

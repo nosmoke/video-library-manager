@@ -53,7 +53,7 @@ export function WatchingProvider({
 
   useEffect(() => {
     if (!db || !uid) return;
-    const stop = followSharedSettings(db, uid, setShared);
+    const stop = followSharedSettings({ db, uid }, setShared);
     return () => {
       stop();
       setShared(DEFAULT_SHARED_SETTINGS);

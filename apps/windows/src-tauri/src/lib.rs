@@ -1,9 +1,11 @@
+mod claude;
 mod google;
 mod matroska;
 mod media;
 mod picker;
 mod player;
 mod scan;
+mod still;
 mod tracks;
 mod updates;
 
@@ -69,6 +71,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             google_sign_in,
             computer_name,
+            claude::ask_claude,
+            claude::has_claude_api_key,
+            claude::set_claude_api_key,
+            still::still_image,
             open_link,
             picker::pick_folder,
             picker::pick_program,

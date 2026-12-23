@@ -1,30 +1,46 @@
 import { libraryPath, sharedSettingsSchema, type SharedSettings } from "@vlm/core";
-import { doc, onRecord, setDoc, type Firestore } from "./metered.ts";
+import { useEffect, useState } from "react";
+import { doc, getDoc, onRecord, setDoc, type Firestore } from "./metered.ts";
+
+interface Store {
+  db: Firestore;
+  uid: string;
+}
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = sharedSettingsSchema.parse({});
 
-const settingsOf = (db: Firestore, uid: string) => doc(db, libraryPath(uid, "settings", "shared"));
+const settingsOf = ({ db, uid }: Store) => doc(db, libraryPath(uid, "settings", "shared"));
 
-/** Reports the settings that apply on every device, now and after each change. */
-export function followSharedSettings(
-  db: Firestore,
-  uid: string,
-  changed: (settings: SharedSettings) => void,
-): () => void {
-  return onRecord(settingsOf(db, uid), (record) => {
-    const parsed = sharedSettingsSchema.safeParse(record.data() ?? {});
-    if (parsed.success) changed(parsed.data);
-    else console.warn("The shared settings are damaged and were ignored", parsed.error);
-  });
+function parse(data: unknown): SharedSettings {
+  const parsed = sharedSettingsSchema.safeParse(data ?? {});
+  if (parsed.success) return parsed.data;
+  console.warn("The shared settings are damaged and were ignored", parsed.error);
+  return DEFAULT_SHARED_SETTINGS;
 }
 
+export const readSharedSettings = async (store: Store): Promise<SharedSettings> =>
+  parse((await getDoc(settingsOf(store))).data());
+
+/** Reports the settings that apply on every device, now and after each change. */
+export const followSharedSettings = (
+  store: Store,
+  changed: (settings: SharedSettings) => void,
+): (() => void) => onRecord(settingsOf(store), (record) => changed(parse(record.data())));
+
 /** Changes only what is given. */
-export function changeSharedSettings(
-  db: Firestore,
-  uid: string,
-  change: Partial<SharedSettings>,
-): Promise<void> {
+export function changeSharedSettings(store: Store, change: Partial<SharedSettings>): Promise<void> {
   const checked = sharedSettingsSchema.partial().parse(change);
   const given = Object.fromEntries(Object.keys(change).map((key) => [key, checked[key]]));
-  return setDoc(settingsOf(db, uid), given, { merge: true });
+  return setDoc(settingsOf(store), given, { merge: true });
+}
+
+/** Null while loading. */
+export function useSharedSettings(store: Store | null): SharedSettings | null {
+  const [settings, setSettings] = useState<SharedSettings | null>(null);
+  const { db, uid } = store ?? {};
+  useEffect(() => {
+    if (!db || !uid) return;
+    return followSharedSettings({ db, uid }, setSettings);
+  }, [db, uid]);
+  return settings;
 }

@@ -104,7 +104,10 @@ export function UsagePage() {
         then waits for the reset, and you see the copy saved on this device.
       </p>
       <h2>Today</h2>
-      <p>{reset(daily)}. Scans pause at 80%, so that everything else keeps working.</p>
+      <p>
+        {reset(daily)}. Scans and identification pause at 80%, so that everything else keeps
+        working.
+      </p>
       <div className="limits">
         <Limit
           {...shared}
