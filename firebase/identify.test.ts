@@ -114,6 +114,14 @@ test("a correction is never overwritten, by identification or by its title's ref
   expect(await fileEntry("a")).toMatchObject({ titleId: "mine", needsReview: false });
 });
 
+test("an index entry that lost its identification gets it back", async () => {
+  await addFile("a");
+  await save.saveIdentified(store, found("a"));
+  await setDoc(ref("index", shardOf("a")), { files: {} });
+  await save.saveIdentified(store, found("a"));
+  expect(await fileEntry("a")).toMatchObject({ titleId: "t", needsReview: true });
+});
+
 test("a title edited on another device is not replaced", async () => {
   await addFile("a");
   await setDoc(ref("titles", "t"), { ...title, name: "Edited" });
