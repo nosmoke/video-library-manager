@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+firebase/build/
+apps/windows/src-tauri/gen/
+test-results/
+playwright-report/
+*.log
+.env*
+.firebase/
+.firebaserc
+*service-account*.json
+client_secret*.json
