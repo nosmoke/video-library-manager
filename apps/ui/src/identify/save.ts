@@ -143,7 +143,12 @@ export async function saveIdentified(
       const used = new Set<string>();
       for (const { fileId, link, tracks } of part) {
         const file = files.get(fileId);
-        if (!file || file.titleId !== null || file.identifiedBy === "user") continue;
+        if (!file) continue;
+        if (file.titleId !== null || file.identifiedBy === "user") {
+          // It was asked for because the index did not know. Bring that up to date.
+          index.file(fileId, file);
+          continue;
+        }
         const change = { ...link, ...tracks, updatedAt: now };
         transaction.set(at(store, "files", fileId), change, { merge: true });
         index.file(fileId, { ...file, ...change });
