@@ -61,6 +61,15 @@ test("the native part answers, and Windows-only pages are there", async () => {
   await expect(page.getByRole("link", { name: "This PC" })).toBeVisible();
 });
 
+test("the title bar follows the theme", async () => {
+  const titleBar = () => call("plugin:window|theme", { label: "main" });
+  await page.keyboard.press("t");
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  await expect.poll(titleBar).toBe(theme);
+  await page.keyboard.press("t");
+  await expect.poll(titleBar).toBe(theme === "light" ? "dark" : "light");
+});
+
 test("the app reads real folders with long and non-English names", async () => {
   const folder = mkdtempSync(join(tmpdir(), "vlm-"));
   try {

@@ -16,6 +16,7 @@ import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { go, goBack, href, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
+import { toggleTheme } from "./theme.ts";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
 import { ShortcutHelp } from "./shortcut-list.tsx";
@@ -89,6 +90,13 @@ export function App() {
       },
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
+    {
+      id: "theme",
+      label: "Switch between light and dark",
+      group: "App",
+      keys: ["t"],
+      run: toggleTheme,
+    },
     {
       id: "shortcuts",
       label: "Show all shortcuts",
