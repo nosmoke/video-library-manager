@@ -85,6 +85,7 @@ const tmdbWith = (key: string | null): Sources["tmdb"] =>
         details: () => Promise.resolve(null),
         episodes: () => Promise.resolve([]),
         findSeries: () => Promise.resolve(null),
+        films: () => Promise.resolve([]),
       };
 
 type Online = Extract<Choice, { candidate: Candidate }>;

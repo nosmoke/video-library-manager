@@ -1,10 +1,12 @@
 /** Everything that identification and corrections write to the database. */
 import {
   episodeListSchema,
+  episodeOutline,
   fileSchema,
   isRatedByHand,
   libraryPath,
   packFile,
+  packFilms,
   packTitle,
   refreshTitle,
   shardOf,
@@ -12,6 +14,7 @@ import {
   withoutDetails,
   type EpisodeInfo,
   type FileLink,
+  type FilmList,
   type Rating,
   type Resolution,
   type Title,
@@ -48,11 +51,11 @@ const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath
 class IndexChanges {
   readonly #shards = new Map<
     string,
-    Record<"titles" | "files", Record<string, string | FieldValue>>
+    Record<"titles" | "files" | "films", Record<string, string | FieldValue>>
   >();
 
   #in(id: string) {
-    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {} };
+    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {}, films: {} };
     this.#shards.set(shardOf(id), shard);
     return shard;
   }
@@ -62,13 +65,17 @@ class IndexChanges {
   file(id: string, file: VideoFile): void {
     this.#in(id).files[id] = packFile(file);
   }
+  films(id: number, list: FilmList | null): void {
+    this.#in(String(id)).films[id] = list ? packFilms(list) : deleteField();
+  }
   write(transaction: Transaction, store: Store): void {
-    for (const [shard, { titles, files }] of this.#shards)
+    for (const [shard, { titles, files, films }] of this.#shards)
       transaction.set(
         at(store, "index", shard),
         {
           ...(Object.keys(titles).length > 0 ? { titles } : {}),
           ...(Object.keys(files).length > 0 ? { files } : {}),
+          ...(Object.keys(films).length > 0 ? { films } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -106,8 +113,14 @@ function writeEpisodes(
   transaction.set(at(store, "episodes", titleId), record);
 }
 
+/** The title with its episodes in short, for the pages that list many series. */
+const withOutline = (title: Title, episodes: EpisodeInfo[] | null, now: number): Title =>
+  episodes ? { ...title, outline: episodeOutline(episodes, title.isEnded, now) } : title;
+
 export type Identified = Omit<Resolution, "details" | "links"> & {
   episodes: EpisodeInfo[] | null;
+  /** All movies of its film series, when the library does not have that list yet. */
+  films?: { id: number; list: FilmList } | null;
   links: { fileId: string; link: FileLink; tracks?: Tracks | undefined }[];
 };
 
@@ -160,8 +173,10 @@ export async function saveIdentified(
       for (const snapshot of existing) {
         const item = titles.get(snapshot.id);
         if (!item?.newTitle || snapshot.exists() || !used.has(snapshot.id)) continue;
-        transaction.set(at(store, "titles", snapshot.id), item.newTitle);
-        index.title(snapshot.id, item.newTitle);
+        const title = withOutline(item.newTitle, item.episodes, now);
+        transaction.set(at(store, "titles", snapshot.id), title);
+        index.title(snapshot.id, title);
+        if (item.films) index.films(item.films.id, item.films.list);
         if (item.episodes) writeEpisodes(transaction, store, snapshot.id, item.episodes, now);
       }
       index.write(transaction, store);
@@ -206,8 +221,9 @@ export async function correctFiles(
       }
       // A name typed by a person also replaces that of an existing home video.
       if (newTitle && (!known?.exists() || newTitle.source === "user")) {
-        transaction.set(at(store, "titles", titleId), newTitle);
-        index.title(titleId, newTitle);
+        const title = withOutline(newTitle, episodes, now);
+        transaction.set(at(store, "titles", titleId), title);
+        index.title(titleId, title);
         if (episodes) writeEpisodes(transaction, store, titleId, episodes, now);
       }
       index.write(transaction, store);
@@ -288,6 +304,19 @@ export async function saveStills(
       index.file(fileId, { ...file, ...change });
     }
     index.write(transaction, store);
+  });
+}
+
+/** Saves lists of the movies of film series, and removes those that are null. */
+export async function saveFilms(
+  store: Store,
+  lists: ReadonlyMap<number, FilmList | null>,
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const index = new IndexChanges();
+    for (const [id, list] of lists) index.films(id, list);
+    index.write(transaction, store);
+    return Promise.resolve();
   });
 }
 
@@ -372,7 +401,9 @@ export async function saveRefreshed(
     for (const [i, { id, details, episodes }] of fresh.entries()) {
       const title = titleSchema.safeParse(records[i]!.data()).data;
       if (!title) continue;
-      const next = details ? refreshTitle(title, details, now) : withoutDetails(title, now);
+      const next = details
+        ? withOutline(refreshTitle(title, details, now), episodes, now)
+        : withoutDetails(title, now);
       transaction.set(at(store, "titles", id), next);
       if (packTitle(next) !== packTitle(title)) index.title(id, next);
       if (episodes) writeEpisodes(transaction, store, id, episodes, now);

@@ -12,6 +12,7 @@ import {
   type Title,
   type VideoFile,
 } from "./format.ts";
+import { episodeOutline } from "./releases.ts";
 import { INDEX_SHARDS, packFile, packTitle, shardOf } from "./compact-index.ts";
 
 export interface SampleLibrary {
@@ -168,7 +169,8 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
 
   const episodeFiles = share(0.55);
   for (let made = 0; made < episodeFiles;) {
-    const [titleId, { name, year }] = addTitle("series");
+    const [titleId, series] = addTitle("series");
+    const { name, year } = series;
     const known: EpisodeList["episodes"] = [];
     const seasons = between(1, 8);
     for (let season = 1; season <= seasons; season++) {
@@ -196,6 +198,7 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
     }
     if (random() < 0.3) addExtra(titleId, `TV/${name}`, "trailer");
     if (random() < 0.3) addExtra(titleId, `TV/${name}`, "featurette", { season: 1 });
+    series.outline = episodeOutline(known, false, NEWEST);
     library.episodes.set(titleId, episodeListSchema.parse({ episodes: known, updatedAt: NEWEST }));
   }
 

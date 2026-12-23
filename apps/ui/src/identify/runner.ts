@@ -17,11 +17,13 @@ import {
   placeItem,
   type Answer,
   type FileEntry,
+  type FilmList,
   type Looked,
   type QuestionItem,
   type Retry,
   type Sources,
   type TitleDetails,
+  type TmdbType,
   type TitleRefs,
   type Tracks,
   type UnidentifiedFile,
@@ -50,6 +52,7 @@ export interface Backend {
   saveRefreshed(
     fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
   ): Promise<void>;
+  saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
   room(): { reads: number; writes: number; resetsAt: Date };
 }
 
@@ -66,7 +69,11 @@ export interface RunnerState {
 const PARALLEL = 3;
 /** Together, because each save also writes up to 32 index records. */
 const STILLS_AT_ONCE = 60;
+/** Film series that are saved together. */
+const FILMS_AT_ONCE = 50;
 const MINUTE = 60_000;
+/** New movies are announced long before they are out, but dates often move. */
+const FILMS_AFTER = 7 * 24 * 60 * MINUTE;
 /** A scan saves in many steps, so give it a moment. */
 const START_AFTER = 20_000;
 
@@ -93,6 +100,19 @@ export function wantStill(library: LibraryIndex, skip: Backend["noStill"]): [str
   }
   return [...chosen].flatMap(([titleId, entry]) => (done.has(titleId) ? [] : [entry]));
 }
+
+/** The film series whose list of movies is missing or old, and the lists that nothing needs. */
+export function filmsDue(
+  { titles, films }: Pick<LibraryIndex, "titles" | "films">,
+  now: number,
+): { fetch: number[]; remove: number[] } {
+  const used = new Set([...titles.values()].flatMap(({ filmSeriesId }) => filmSeriesId || []));
+  return {
+    fetch: [...used].filter((id) => now - (films.get(id)?.fetchedAt ?? 0) >= FILMS_AFTER),
+    remove: [...films.keys()].filter((id) => !used.has(id)),
+  };
+}
+
 const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
 
 export class Runner {
@@ -110,6 +130,8 @@ export class Runner {
   readonly #tried = new Set<string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
+  /** When it saved each list of the movies of a film series. */
+  readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
   #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
 
@@ -129,6 +151,7 @@ export class Runner {
     this.#handled.clear();
     this.#tried.clear();
     this.#renewed.clear();
+    this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
   }
@@ -162,6 +185,7 @@ export class Runner {
     return (
       unidentified(library).some(([id]) => !this.#handled.has(id)) ||
       wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
+      this.#wantedFilms(library).length > 0 ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
   }
@@ -227,6 +251,7 @@ export class Runner {
   async #work(backend: Backend, active: () => boolean): Promise<void> {
     const settings = await backend.settings();
     await this.#identify(backend, settings, active);
+    if (active()) await this.#listFilms(backend, settings, active);
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
   }
@@ -271,7 +296,10 @@ export class Runner {
           links: item.links.map((one) => ({ ...one, tracks: tracks.get(one.fileId) })),
         })),
       );
-      for (const { links } of found) for (const { fileId } of links) this.#handled.add(fileId);
+      for (const { links, films } of found) {
+        for (const { fileId } of links) this.#handled.add(fileId);
+        if (films) this.#listed.set(films.id, Date.now());
+      }
       this.#set({ done: this.#state.done + count });
     };
 
@@ -323,9 +351,43 @@ export class Runner {
       for (const { item, answer, found: match } of looked) {
         const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
         const episodes = details && (await episodesFor(sources, details));
-        found.push({ ...result, episodes });
+        const series = details?.filmSeries?.tmdbId;
+        const films =
+          series && !this.#library?.films.has(series) && !this.#listed.has(series)
+            ? { id: series, list: await listOf(sources, series) }
+            : null;
+        found.push({ ...result, episodes, films });
       }
       if (this.#backend === backend) await save(found);
+    }
+  }
+
+  #wantedFilms(library: LibraryIndex): number[] {
+    const now = Date.now();
+    const { fetch, remove } = filmsDue(library, now);
+    return [...fetch, ...remove].filter((id) => now - (this.#listed.get(id) ?? 0) >= FILMS_AFTER);
+  }
+
+  /** Brings the lists of movies up to date, which shows what is missing and what is announced. */
+  async #listFilms(
+    backend: Backend,
+    { sources }: Awaited<ReturnType<Backend["settings"]>>,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const wanted = this.#wantedFilms(library);
+    if (wanted.length === 0) return;
+    const old = new Set(filmsDue(library, Date.now()).remove);
+    this.#set({ working: "refreshing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length && active(); i += FILMS_AT_ONCE) {
+      this.#needRoom(32, 0);
+      const lists = new Map<number, FilmList | null>();
+      for (const id of wanted.slice(i, i + FILMS_AT_ONCE)) {
+        lists.set(id, old.has(id) ? null : await listOf(sources, id));
+        this.#set({ done: i + lists.size });
+      }
+      await backend.saveFilms(lists);
+      for (const id of lists.keys()) this.#listed.set(id, Date.now());
     }
   }
 
@@ -361,14 +423,24 @@ export class Runner {
     await save();
   }
 
-  /** Titles that were saved before this app knew TVmaze and film series. */
+  /** Titles that were saved before this app knew TVmaze, film series and what is missing. */
   #outdated(): ({ id: string } & TitleRefs)[] {
     return [...this.#library!.titles]
-      .flatMap(([id, { tmdb, tvmaze, filmSeries }]) => {
-        if (!tmdb || this.#renewed.has(id)) return [];
-        const type = tmdb.startsWith("t") ? "tv" : "movie";
-        if ((type === "tv" ? tvmaze : filmSeries) !== null) return [];
-        return [{ id, tmdb: { type, id: Number(tmdb.slice(1)) } as const, tvmaze: null }];
+      .flatMap(([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline }]) => {
+        if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
+        const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
+        const isKnown =
+          type === "tv"
+            ? tvmaze !== null && outline !== null
+            : filmSeries === "" || filmSeriesId !== null;
+        if (isKnown) return [];
+        return [
+          {
+            id,
+            tmdb: tmdb ? { type, id: Number(tmdb.slice(1)) } : null,
+            tvmaze: tvmaze ? { id: tvmaze } : null,
+          },
+        ];
       })
       .slice(0, 50);
   }
@@ -402,6 +474,11 @@ export class Runner {
     }
   }
 }
+
+const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
+  fetchedAt: Date.now(),
+  parts: await sources.tmdb.films(id),
+});
 
 /** Asks again about items without a usable answer, and then falls back to the file name. */
 async function askTwice(backend: Backend, items: QuestionItem[]): Promise<Answer[]> {

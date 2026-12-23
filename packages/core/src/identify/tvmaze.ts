@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { EpisodeInfo } from "../format.ts";
 import {
   LookupError,
+  dayFrom,
   list,
   maybeText,
   remembering,
@@ -48,6 +49,7 @@ const showSchema = z.object({
   language: maybeText,
   genres: list(z.string()),
   premiered: maybeText,
+  status: maybeText,
   weight: z.number().nullish(),
   network: place,
   webChannel: place,
@@ -225,7 +227,7 @@ export function createTvmaze({
                 season: episode.season,
                 episode: episode.number,
                 name: episode.name,
-                airDate: /^\d{4}-\d{2}-\d{2}$/.test(episode.airdate ?? "") ? episode.airdate : null,
+                airDate: dayFrom(episode.airdate),
                 overview: plainText(episode.summary),
                 runtimeMinutes: episode.runtime || null,
               },
@@ -248,6 +250,7 @@ export function createTvmaze({
         ratingLabel: null,
         posterPath: null,
         seasons: [...counts.keys()],
+        isEnded: found.status === "Ended",
         names: [show.name, ...akas.map((aka) => aka.name)],
         runtimeMinutes: null,
         episodeCounts: counts,

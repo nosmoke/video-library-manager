@@ -464,6 +464,39 @@ select {
   width: 230px;
 }
 
+/* Missing and upcoming */
+.releases {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.releases li {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 0 1.25rem;
+  align-items: baseline;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--line);
+}
+.releases li > * {
+  overflow-wrap: anywhere;
+}
+.release-date {
+  color: var(--quiet);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+.other-movies ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px;
+  padding: 0;
+  list-style: none;
+}
+.other-movie .poster {
+  opacity: 0.55;
+}
+
 /* A title and its files */
 .title-page > header {
   display: grid;
@@ -1243,6 +1276,23 @@ details {
   }
   .poster-row .shape-wide li {
     width: 180px;
+  }
+  .releases li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .release-name {
+    grid-row: 1;
+  }
+  .releases .quiet-text {
+    grid-column: 1 / -1;
+  }
+  .releases a {
+    display: inline-block;
+    padding: 0.35rem 0;
+  }
+  .other-movies ul {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
   }
   .no-poster {
     padding: 0.5rem;

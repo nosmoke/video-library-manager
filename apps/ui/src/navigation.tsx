@@ -12,6 +12,7 @@ import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
+import { MissingPage } from "./releases.tsx";
 import type { Route } from "./route.ts";
 import { TitlePage } from "./title-page.tsx";
 import { UsagePage } from "./usage-page.tsx";
@@ -86,6 +87,14 @@ const ALL_PAGES: Page[] = [
   ),
   section("home-videos", "p", "M3 7h12v10H3zM15 11l6-3v8l-6-3z"),
   section("other", "e", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
+  {
+    id: "missing",
+    label: "Missing",
+    icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5",
+    group: "library",
+    goKey: "n",
+    render: () => <MissingPage />,
+  },
   {
     id: "favorites",
     label: "Favorites",

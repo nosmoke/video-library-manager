@@ -1,5 +1,5 @@
 /** The page of a film series, and the dialog that corrects which one a movie belongs to. */
-import { normalizeName, type Item } from "@vlm/core";
+import { isOut, normalizeName, type FilmSeries, type Item } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
@@ -9,9 +9,11 @@ import { setFilmSeries } from "./identify/save.ts";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
+import { OtherMovies } from "./releases.tsx";
 import { Poster, filmSeriesPoster, yearsOf } from "./poster.tsx";
 import { href, type Route } from "./route.ts";
 import { plural } from "./text.ts";
+import { localDay } from "./watching.ts";
 
 export function FilmSeriesPage({ route }: { route: Route }) {
   const { ready } = useLibrary();
@@ -24,14 +26,15 @@ export function FilmSeriesPage({ route }: { route: Route }) {
           <section className="empty">
             <h1>No film series here</h1>
             <p>
-              A film series has a page while at least two of its movies are in your library.{" "}
-              <a href={href("movies")}>Go to Movies</a>
+              A film series has a page while your library has two of its movies, or one and others
+              are known. <a href={href("movies")}>Go to Movies</a>
             </p>
           </section>
         )}
       </>
     );
   const years = yearsOf(series);
+  const missing = missingFrom(series).length;
   return (
     <article className="title-page film-series">
       <header>
@@ -39,25 +42,40 @@ export function FilmSeriesPage({ route }: { route: Route }) {
         <div>
           <h1 dir="auto">{series.name}</h1>
           <p className="facts">
-            {["Film series", plural(series.movies.length, "movie"), years]
+            {[
+              "Film series",
+              missing > 0
+                ? `${series.movies.length} of ${plural(series.movies.length + missing, "movie")}`
+                : plural(series.movies.length, "movie"),
+              years,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
         </div>
       </header>
       <Grid items={series.movies} />
+      <OtherMovies series={series} />
     </article>
   );
 }
 
-/** On a movie's page: its place in its film series, if other movies of it are here. */
+const missingFrom = ({ others }: FilmSeries) => {
+  const today = localDay();
+  return others.filter(({ date }) => isOut(date, today));
+};
+
+/** On a movie's page: its place in its film series, if there are other movies in it. */
 export function PartOf({ item }: { item: Item }) {
   const series = useCatalog().filmSeries.get(item.filmSeries?.id ?? "");
   const place = series ? series.movies.findIndex(({ key }) => key === item.key) + 1 : 0;
   if (!series || place === 0) return null;
+  const missing = missingFrom(series);
+  // Of a movie here only the year is certain, so those of the same year count as later.
+  const before = missing.filter(({ date }) => Number(date!.slice(0, 4)) < (item.year ?? 9999));
   return (
     <p>
-      Movie {place} of {series.movies.length} in{" "}
+      Movie {place + before.length} of {series.movies.length + missing.length} in{" "}
       <a href={href("films", series.id)}>
         <bdi>{series.name}</bdi>
       </a>

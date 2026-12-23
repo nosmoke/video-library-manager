@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import type { EpisodeInfo, Title } from "../format.ts";
+import type { FilmPart } from "../releases.ts";
 import { normalizeName } from "./names.ts";
 import type { ExternalIds } from "./tvmaze.ts";
 
@@ -37,6 +38,10 @@ export const list = <T extends z.ZodType>(item: T) =>
 export const yearOf = (date: string | null) =>
   date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null;
 
+/** A whole day, or null for anything less exact. */
+export const dayFrom = (date: string | null): string | null =>
+  date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+
 const candidateSchema = z.object({
   id: z.number().int().positive(),
   title: maybeText,
@@ -54,6 +59,7 @@ const detailsSchema = candidateSchema.extend({
   original_language: maybeText,
   genres: list(z.object({ name: z.string() })),
   runtime: z.number().nullish(),
+  status: maybeText,
   belongs_to_collection: z
     .object({ id: z.number().int().positive(), name: maybeText, poster_path: maybeText })
     .nullish(),
@@ -130,6 +136,8 @@ export type TitleDetails = Pick<
   /** Null or missing when they still have to be fetched from TMDB. */
   episodes?: EpisodeInfo[] | null;
   seasons: number[];
+  /** True for a series that will have no more episodes. */
+  isEnded?: boolean;
   /** Everything below serves only to check a match, and is not saved. */
   names: string[];
   runtimeMinutes: number | null;
@@ -259,6 +267,7 @@ export function createTmdb(
         tvdb: found.external_ids?.tvdb_id ?? null,
       },
       seasons: found.seasons.map((season) => season.season_number),
+      isEnded: found.status === "Ended" || found.status === "Canceled",
       names: [
         name,
         found.original_title ?? found.original_name,
@@ -305,13 +314,28 @@ export function createTmdb(
             season: episode.season_number,
             episode: episode.episode_number,
             name: episode.name,
-            airDate: /^\d{4}-\d{2}-\d{2}$/.test(episode.air_date ?? "") ? episode.air_date : null,
+            airDate: dayFrom(episode.air_date),
             overview: episode.overview,
             runtimeMinutes: episode.runtime || null,
           });
       }
     }
     return all;
+  }
+
+  /** Every movie of a film series, also those that are only announced. */
+  async function films(id: number): Promise<FilmPart[]> {
+    const body = z
+      .object({ parts: list(z.unknown()) })
+      .parse((await request(`collection/${id}`)) ?? {});
+    return body.parts.flatMap((raw): FilmPart[] => {
+      const found = candidateSchema.safeParse(raw).data;
+      const name = found?.title ?? found?.name;
+      if (!found || !name) return [];
+      return [
+        { id: found.id, name, date: dayFrom(found.release_date), posterPath: found.poster_path },
+      ];
+    });
   }
 
   const once = remembering();
@@ -321,6 +345,7 @@ export function createTmdb(
     details: (ref: TmdbRef, country: string) =>
       once(`details ${tmdbKeyOf(ref)} ${country}`, () => details(ref, country)),
     findSeries: (ids: ExternalIds) => once(`find ${ids.tvdb} ${ids.imdb}`, () => findSeries(ids)),
+    films: (id: number) => once(`films ${id}`, () => films(id)),
     episodes,
   };
 }

@@ -26,6 +26,7 @@ import {
   readAnswers,
   refreshTitle,
   resolveItem,
+  titleFrom,
   withoutDetails,
   type Answer,
   type Candidate,
@@ -211,6 +212,7 @@ const tmdbWith = (...all: TmdbDetails[]): Sources["tmdb"] => ({
   findSeries: ({ tvdb }) =>
     Promise.resolve(all.find((d) => tvdb && d.external.tvdb === tvdb)?.ref ?? null),
   episodes: () => Promise.resolve([]),
+  films: () => Promise.resolve([]),
 });
 const answer = (fields: Partial<Answer>): Answer => ({
   kind: "movie",
@@ -514,6 +516,37 @@ describe("TMDB", () => {
       runtimeMinutes: 136, names: ["The Matrix", "The Matrix", "Matrix", "מטריקס"],
     }); // prettier-ignore
     expect(await tmdb.details(ref, "IL")).toMatchObject({ ratingLabel: "R", minimumAge: 17 });
+  });
+
+  test("a film series lists its movies, also those without a date", async () => {
+    const { tmdb, asked } = answering([
+      200,
+      { parts: [
+        { id: 1, title: "Lantern", release_date: "1976-05-01", poster_path: "/1.jpg" },
+        { id: 2, name: "Lantern II", release_date: "" }, // TMDB's description says "name"
+        { id: "damaged" },
+      ] },
+    ], [404, {}]); // prettier-ignore
+    expect(await tmdb.films(7)).toEqual([
+      { id: 1, name: "Lantern", date: "1976-05-01", posterPath: "/1.jpg" },
+      { id: 2, name: "Lantern II", date: null, posterPath: null },
+    ]);
+    expect(asked[0]).toContain("/3/collection/7?");
+    expect(await tmdb.films(8)).toEqual([]);
+  });
+
+  test("a running series is looked up again sooner than one that ended", async () => {
+    const lost = { id: 1, name: "Lost", seasons: [] };
+    const { tmdb } = answering(
+      [200, { ...lost, status: "Returning Series" }],
+      [200, { ...lost, status: "Ended" }],
+    );
+    const days = async (id: number) => {
+      const found = (await tmdb.details({ type: "tv", id }, "US"))!;
+      return titleFrom("series", found, 0).tmdb!.refreshAt / 86_400_000;
+    };
+    expect(await days(1)).toBe(3);
+    expect(await days(2)).toBe(30);
   });
 
   test("it waits when told to, and reports a refused key", async () => {

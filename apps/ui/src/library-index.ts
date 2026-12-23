@@ -2,8 +2,8 @@
  * Reads the compact index, and keeps it up to date while the app is open.
  * docs/DATA_FORMAT.md explains why it is read this way.
  */
-import { indexShardSchema, libraryPath, unpackFile, unpackTitle } from "@vlm/core";
-import type { FileEntry, IgnoredMarks, TitleEntry } from "@vlm/core";
+import { indexShardSchema, libraryPath, unpackFile, unpackFilms, unpackTitle } from "@vlm/core";
+import type { FileEntry, FilmList, IgnoredMarks, TitleEntry } from "@vlm/core";
 import {
   Timestamp,
   collection,
@@ -26,6 +26,8 @@ export interface LibraryIndex {
   titles: ReadonlyMap<string, TitleEntry>;
   /** Every file, also the missing and the ignored ones. */
   files: ReadonlyMap<string, FileEntry>;
+  /** All movies of the film series in TMDB, by the number of the series. */
+  films: ReadonlyMap<number, FilmList>;
   /** The IDs of the files that are ignored, themselves or with their folder. See ignored.ts. */
   ignored: ReadonlySet<string>;
   ignoredMarks: IgnoredMarks;
@@ -37,6 +39,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   problem: null,
   titles: new Map(),
   files: new Map(),
+  films: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [] },
 };
@@ -44,6 +47,7 @@ export const EMPTY_INDEX: LibraryIndex = {
 interface Shard {
   titles: [string, TitleEntry][];
   files: [string, FileEntry][];
+  films: [number, FilmList][];
 }
 
 function unpackAll<T>(packed: Record<string, string>, unpack: (text: string) => T): [string, T][] {
@@ -61,8 +65,12 @@ function unpackAll<T>(packed: Record<string, string>, unpack: (text: string) => 
 function unpackShard(data: DocumentData): Shard {
   const shard = indexShardSchema.safeParse(data).data;
   return shard
-    ? { titles: unpackAll(shard.titles, unpackTitle), files: unpackAll(shard.files, unpackFile) }
-    : { titles: [], files: [] };
+    ? {
+        titles: unpackAll(shard.titles, unpackTitle),
+        files: unpackAll(shard.files, unpackFile),
+        films: unpackAll(shard.films, unpackFilms).map(([id, list]) => [Number(id), list]),
+      }
+    : { titles: [], files: [], films: [] };
 }
 
 /** The newest change the server has sent this device, and how many records there were. */
@@ -105,6 +113,7 @@ export function openLibraryIndex(
   const merged = () => ({
     titles: new Map([...shards.values()].flatMap((shard) => shard.titles)),
     files: new Map([...shards.values()].flatMap((shard) => shard.files)),
+    films: new Map([...shards.values()].flatMap((shard) => shard.films)),
   });
 
   async function start() {

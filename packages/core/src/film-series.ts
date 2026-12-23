@@ -1,8 +1,10 @@
 /** Movies that belong together, such as "Rocky", as one poster and one page. */
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
 import { sortItems, type SortId } from "./browse.ts";
+import { normalizeName } from "./identify/names.ts";
+import { byDate, type FilmList, type FilmPart, type OtherMovie } from "./releases.ts";
 
-/** One film series with the movies of it that are in the library, always at least two. */
+/** One film series: the movies of it that are in the library, at least one, and the others. */
 export interface FilmSeries {
   /** For lists of posters. Never the same as the key of an item. */
   key: string;
@@ -12,6 +14,8 @@ export interface FilmSeries {
   posterPath: string | null;
   /** In the order they came out. */
   movies: Item[];
+  /** What TMDB lists and the library does not have, in the same order, with the unreleased last. */
+  others: OtherMovie[];
 }
 
 /** What a list of posters shows. */
@@ -21,11 +25,15 @@ export const itemsOf = (shown: Shown): Item[] => (isFilmSeries(shown) ? shown.mo
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-const byRelease = (a: Item, b: Item) =>
-  (a.year ?? 9999) - (b.year ?? 9999) || collator.compare(a.name, b.name);
-
-/** The film series of a catalog, by ID. One with a single movie here is not worth a page. */
-export function findFilmSeries(items: readonly Item[]): ReadonlyMap<string, FilmSeries> {
+/** The film series of a catalog, by ID. One with nothing but a single movie is not worth a page. */
+export function findFilmSeries(
+  items: readonly Item[],
+  films: ReadonlyMap<number, FilmList> = new Map(),
+  /** The movies that are on disk, as TMDB calls them. */
+  held: ReadonlySet<string> = new Set(),
+): ReadonlyMap<string, FilmSeries> {
+  const pages = new Map<string, Item>();
+  for (const item of items) if (item.tmdb) pages.set(item.tmdb, item);
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     if (item.kind !== "movie" || !item.owned || !item.filmSeries) continue;
@@ -35,8 +43,33 @@ export function findFilmSeries(items: readonly Item[]): ReadonlyMap<string, Film
   }
   const found = new Map<string, FilmSeries>();
   for (const [id, group] of groups) {
-    if (group.length < 2) continue;
-    const movies = group.toSorted(byRelease);
+    const numbers = new Set(group.flatMap(({ filmSeries }) => filmSeries!.tmdbId ?? []));
+    const parts = new Map<string, FilmPart>(
+      [...numbers].flatMap((number) =>
+        (films.get(number)?.parts ?? []).map((part) => [`m${part.id}`, part] as const),
+      ),
+    );
+    // One that TMDB was not asked about is known by its name and year.
+    const isHere = (name: string, date: string | null) =>
+      group.some(
+        (movie) =>
+          !movie.tmdb &&
+          normalizeName(movie.name) === normalizeName(name) &&
+          (movie.year === null || date === null || date.startsWith(String(movie.year))),
+      );
+    const others = [...parts]
+      .filter(([key, { name, date }]) => !held.has(key) && !isHere(name, date))
+      .map(([key, part]) => ({ ...part, item: pages.get(key) ?? null }))
+      .toSorted((a, b) => byDate(a.date, b.date) || collator.compare(a.name, b.name));
+    if (group.length + others.length < 2) continue;
+    const released = (movie: Item) =>
+      (movie.tmdb && parts.get(movie.tmdb)?.date) || (movie.year === null ? null : `${movie.year}`);
+    const movies = group.toSorted(
+      (a, b) =>
+        (a.year ?? 9999) - (b.year ?? 9999) ||
+        byDate(released(a), released(b)) ||
+        collator.compare(a.name, b.name),
+    );
     const posters = movies.map((movie) => movie.filmSeries!.posterPath);
     found.set(id, {
       key: `films_${id}`,
@@ -44,6 +77,7 @@ export function findFilmSeries(items: readonly Item[]): ReadonlyMap<string, Film
       name: movies[0]!.filmSeries!.name,
       posterPath: posters.find((poster) => poster !== null) ?? null,
       movies,
+      others,
     });
   }
   return found;

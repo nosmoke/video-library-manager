@@ -280,6 +280,10 @@ export const titleSchema = z.looseObject({
     })
     .nullable()
     .default(null),
+  /** All its regular episodes in short; see episodeOutline. Null when nobody has looked yet. */
+  outline: z.array(z.string()).nullable().default(null),
+  /** For a series: no more episodes will come. */
+  isEnded: z.boolean().default(false),
   /** Fields the user typed; identification and the sources must leave them alone. */
   userFields: z.array(z.string()).default([]),
   /** `tmdb` means looked up, also in TVmaze. */

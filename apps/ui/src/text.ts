@@ -48,3 +48,13 @@ const days = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "
 
 /** A calendar day such as "2024-03-01", the same in every time zone. */
 export const formatDay = (day: string): string => days.format(new Date(`${day}T00:00:00Z`));
+
+const shortDays = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+/** "1 Mar", for a day that is near. */
+export const formatShortDay = (day: string): string =>
+  shortDays.format(new Date(`${day}T00:00:00Z`));

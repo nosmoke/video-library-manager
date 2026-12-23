@@ -9,6 +9,7 @@ import {
   shardOf,
   titleSchema,
   unpackFile,
+  unpackFilms,
   unpackTitle,
   type FileLink,
   type TitleDetails,
@@ -244,4 +245,40 @@ test("another country for the ratings makes every older title due once", async (
   await setDoc(ref("titles", "t"), { ...title, tmdb: { ...tmdb, fetchedAt: 100 } });
   expect(await save.titlesToRefresh(store, 10, 60, 100)).toEqual([]);
   expect(await save.titlesToRefresh(store, 10, 200, 100)).toEqual([]);
+});
+
+test("the episodes in short and the movies of a film series are saved with a title", async () => {
+  await addFile("a");
+  const episode = (n: number, airDate: string | null) => ({
+    season: 1, episode: n, name: null, airDate, overview: null, runtimeMinutes: null,
+  }); // prettier-ignore
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const parts = [{ id: 603, name: "The Matrix", date: "1999-03-31", posterPath: null }];
+  const [one] = found("a");
+  await save.saveIdentified(
+    store,
+    [
+      {
+        ...one!,
+        newTitle: titleSchema.parse({ ...title, kind: "series" }),
+        episodes: [episode(1, "2020-01-01"), episode(2, "2027-01-01")],
+        films: { id: 2344, list: { fetchedAt: 5000, parts } },
+      },
+    ],
+    now,
+  );
+  expect((await read("titles", "t"))!.outline).toEqual(["1x1", "1x2 2027-01-01"]);
+  expect(unpackTitle(await titleEntry("t")).outline).toEqual(["1x1", "1x2 2027-01-01"]);
+  const films = async () => (await read("index", shardOf("2344")))!.films;
+  expect(unpackFilms((await films())["2344"])).toEqual({ fetchedAt: 5000, parts });
+
+  const details = { ...title, ref: null, tvmaze: { id: 1, posterPath: null }, isEnded: true };
+  await save.saveRefreshed(
+    store,
+    [{ id: "t", details: details as unknown as TitleDetails, episodes: [episode(1, null)] }],
+    now,
+  );
+  expect(unpackTitle(await titleEntry("t")).outline).toEqual(["1x1"]);
+  await save.saveFilms(store, new Map([[2344, null]]));
+  expect(await films()).toEqual({});
 });

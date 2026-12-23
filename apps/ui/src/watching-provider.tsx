@@ -104,7 +104,7 @@ export function WatchingProvider({
 
   const library = useWholeLibrary();
   const whole = useMemo(
-    () => buildCatalog(library.titles, library.files, library.ignored),
+    () => buildCatalog(library.titles, library.files, library.ignored, library.films),
     [library],
   );
   const limits = current?.limits ?? null;
@@ -115,7 +115,9 @@ export function WatchingProvider({
   }, [library, limits, profileId, uid]);
   const catalog = useMemo(
     () =>
-      visible === library ? whole : buildCatalog(visible.titles, visible.files, visible.ignored),
+      visible === library
+        ? whole
+        : buildCatalog(visible.titles, visible.files, visible.ignored, visible.films),
     [visible, library, whole],
   );
 
