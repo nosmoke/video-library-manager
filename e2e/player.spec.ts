@@ -96,7 +96,6 @@ function video(...path: string[]): string {
 }
 
 const NAMES = {
-  "a plain name": ["plain.avi"],
   "spaces, signs and other languages": [
     "סרטים & 映画",
     "It's 100% %PATH% ^ (2020) [a;b], {file} é.avi",
@@ -104,6 +103,7 @@ const NAMES = {
   "a path of more than 260 characters": [..."abcd"]
     .map((letter) => letter.repeat(70))
     .concat("v.avi"),
+  "a plain name": ["plain.avi"],
 };
 for (const [description, path] of Object.entries(NAMES)) {
   test(`MPC plays and reports its position: ${description}`, async () => {
@@ -117,6 +117,7 @@ for (const [description, path] of Object.entries(NAMES)) {
     const id = await call<number>("play_video", { folder, file: video(...path), player: mpc });
     const ended = call<Report>("playback_report", { id });
     await new Promise((resolve) => setTimeout(resolve, 14_000));
+    console.log(execFileSync("tasklist", ["/V", "/FI", "IMAGENAME eq mpc-hc64.exe"]).toString());
     closeMpc();
     const report = await ended;
     console.log(description, report);
