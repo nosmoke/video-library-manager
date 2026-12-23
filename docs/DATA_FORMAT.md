@@ -70,7 +70,7 @@ allowed account can read these counts, so the rules refuse any field that is not
   the film. `size` is that of all its files, and `modifiedAt` that of the newest. `fingerprint` is made
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
-  which versions before 0.7.1 listed one by one.
+  which versions before 0.7.2 listed one by one.
 - Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
