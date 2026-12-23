@@ -95,6 +95,16 @@ function fakeBackend(change: Partial<Backend> = {}) {
   return { backend, saved, asked };
 }
 
+const realTimeout = setTimeout;
+/** Lets the clock run until something is true. IDs are calculated outside the faked time. */
+async function until(isDone: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !isDone(); i++) {
+    await vi.advanceTimersByTimeAsync(500);
+    await new Promise((done) => realTimeout(done, 5));
+  }
+  expect(isDone()).toBe(true);
+}
+
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
@@ -544,9 +554,9 @@ test("a trial identifies only its files, and leaves identification turned off", 
   };
   runner.connect(backend);
   runner.update(library(files, titles), false);
-  const run = runner.startTrial(new Set(["b"]));
-  await vi.advanceTimersByTimeAsync(5000);
-  await run;
+  let isOver = false;
+  void runner.startTrial(new Set(["b"])).then(() => (isOver = true));
+  await until(() => isOver);
   expect(asked).toEqual([["B.mkv"]]);
   expect(saved).toEqual(["b"]);
   expect(stills).toEqual(["b"]);
@@ -574,6 +584,8 @@ test("a trial goes on by itself when Claude can be asked again", async () => {
   await runner.startTrial(new Set(["a"]));
   expect(runner.getState()).toMatchObject({ working: null, trial: true });
   busy = false;
-  await vi.advanceTimersByTimeAsync(32 * 60_000);
+  await vi.advanceTimersByTimeAsync(29 * 60_000);
+  expect(saved).toEqual([]);
+  await until(() => saved.length > 0 && !runner.getState().trial);
   expect(saved).toEqual(["a"]);
 });

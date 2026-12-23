@@ -59,7 +59,7 @@ export function TrialPanel({ store, hasKey }: { store: Store | null; hasKey: boo
               , <a href={href("review")}>{review} to review</a>
             </>
           )}
-          .
+          .{done > 0 && " The results are at the bottom of this page."}
         </p>
       )}
       {choosing && <p role="status">Claude is choosing the videos. This takes a few minutes.</p>}
