@@ -1,0 +1,231 @@
+import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import { libraryPath, targetKey, type ProfileItems, type ViewableFile } from "@vlm/core";
+import {
+  collection,
+  doc,
+  getDocs,
+  memoryLocalCache,
+  memoryLruGarbageCollector,
+  setDoc,
+  type Firestore,
+} from "firebase/firestore";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { renderRules } from "../scripts/render-rules.ts";
+
+const storage = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => void storage.set(key, value),
+});
+vi.stubGlobal("__PLATFORM__", "web");
+vi.stubGlobal("__APP_VERSION__", "0.0.0");
+const profiles = await import("../apps/ui/src/profiles.ts");
+
+const UID = "owner-id";
+let env: RulesTestEnvironment;
+/** Each stands for one device, with a cache of its own. */
+let device: () => Firestore;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    // Tests of other files clear their own database.
+    projectId: "demo-vlm-profiles",
+    firestore: {
+      rules: renderRules(readFileSync("firebase/firestore.rules", "utf8"), "owner@example.com"),
+    },
+  });
+  device = () =>
+    env
+      .authenticatedContext(UID, {
+        email: "owner@example.com",
+        email_verified: true,
+        firebase: { sign_in_provider: "google.com" },
+      })
+      .firestore({
+        localCache: memoryLocalCache({ garbageCollector: memoryLruGarbageCollector() }),
+      } as never) as unknown as Firestore;
+});
+beforeEach(async () => {
+  storage.clear();
+  await env.clearFirestore();
+});
+afterAll(() => env.cleanup());
+
+const file = (more: Partial<ViewableFile> = {}): ViewableFile => ({
+  id: "f",
+  titleId: "t",
+  type: "movie",
+  role: "main",
+  season: null,
+  episode: null,
+  episodeEnd: null,
+  ...more,
+});
+const profile = (db: Firestore, profileId = "p") => ({ db, uid: UID, profileId });
+const failed = (error: unknown) => {
+  throw error;
+};
+
+/** Follows the marks, and counts the records that came from the server. */
+function follow(db: Firestore, profileId = "p") {
+  let items: ProfileItems | null = null;
+  const stop = profiles.followItems(profile(db, profileId), (all) => (items = all), failed);
+  return {
+    stop,
+    get: () => items,
+    has: (check: (items: ProfileItems) => boolean) =>
+      vi.waitFor(() => expect(items !== null && check(items)).toBe(true), 5000),
+  };
+}
+const readsSoFar = () => {
+  const { days } = JSON.parse(storage.get("vlm.usage") ?? '{"days":{}}') as {
+    days: Record<string, { reads: number }>;
+  };
+  return Object.values(days).reduce((sum, day) => sum + day.reads, 0);
+};
+
+test("two devices starting at once make one first profile", async () => {
+  const [a, b] = [device(), device()];
+  await Promise.all([
+    profiles.createFirstProfile({ db: a, uid: UID }, "Ann"),
+    profiles.createFirstProfile({ db: b, uid: UID }, "Ann"),
+  ]);
+  const saved = await getDocs(collection(a, libraryPath(UID, "profiles")));
+  expect(saved.docs.map((record) => record.get("name") as unknown)).toEqual(["Ann"]);
+});
+
+test("profiles stay separate", async () => {
+  const db = device();
+  await profiles.setMark(profile(db, "ann"), "title_t", "favoriteAt", true);
+  await profiles.setFileWatched(profile(db, "ann"), new Map(), file(), true);
+  await profiles.setMark(profile(db, "ben"), "title_t", "wishlistAt", true);
+
+  const [ann, ben] = [follow(db, "ann"), follow(db, "ben")];
+  await ann.has((items) => items.get("title_t")?.favoriteAt !== undefined);
+  await ben.has((items) => items.get("title_t")?.wishlistAt !== undefined);
+  expect(ann.get()!.get("title_t")!.wishlistAt).toBeNull();
+  expect(ben.get()!.get("title_t")).toMatchObject({ favoriteAt: null, watched: {} });
+  expect((await profiles.readHistory(profile(db, "ben"))).entries).toEqual([]);
+
+  await profiles.deleteProfile(profile(db, "ann"));
+  const left = async (name: string) =>
+    (await getDocs(collection(db, libraryPath(UID, "profiles", "ann", name)))).size;
+  expect(await left("items")).toBe(0);
+  expect(await left("history")).toBe(0);
+  await ben.has((items) => items.size === 1);
+  ann.stop();
+  ben.stop();
+});
+
+test("two devices can mark different episodes of one series", async () => {
+  const [a, b] = [device(), device()];
+  const episode = (number: number) =>
+    file({ id: `f${number}`, type: "episode", season: 1, episode: number });
+  await Promise.all([
+    profiles.setFileWatched(profile(a), new Map(), episode(1), true),
+    profiles.setFileWatched(profile(b), new Map(), episode(2), true),
+  ]);
+  const seen = follow(a);
+  await seen.has((items) => Object.keys(items.get("title_t")?.watched ?? {}).length === 2);
+  await profiles.setFileWatched(profile(b), new Map(), episode(1), false);
+  await seen.has((items) => items.get("title_t")?.watched.s1e1 === undefined);
+  expect(seen.get()!.get("title_t")!.watched).toHaveProperty("s1e2");
+  seen.stop();
+});
+
+test("starting again reads only what has changed", async () => {
+  const [here, elsewhere] = [device(), device()];
+  for (let number = 0; number < 20; number++)
+    await profiles.setMark(profile(elsewhere), `title_${number}`, "favoriteAt", true);
+  const first = follow(here);
+  await first.has((items) => items.size === 20);
+  await vi.waitFor(() => expect(storage.has(`vlm.items.${UID}.p`)).toBe(true));
+  first.stop();
+
+  await profiles.setMark(profile(elsewhere), "title_7", "favoriteAt", false);
+  const before = readsSoFar();
+  const second = follow(here);
+  await second.has((items) => items.get("title_7")?.favoriteAt === null);
+  expect(second.get()!.size).toBe(20);
+  expect(readsSoFar() - before).toBe(1);
+  second.stop();
+
+  // A device that lost its saved records reads all of them again.
+  const third = follow(device());
+  await third.has((items) => items.size === 20);
+  third.stop();
+});
+
+test("a damaged record does not hide the others", async () => {
+  const db = device();
+  await profiles.setMark(profile(db), "title_a", "favoriteAt", true);
+  await setDoc(doc(db, libraryPath(UID, "profiles", "p", "items", "title_b")), { watched: 5 });
+  const seen = follow(db);
+  await seen.has((items) => items.size === 1);
+  seen.stop();
+});
+
+test("a viewing is in the history from its start, and marks the video when long enough", async () => {
+  const db = device();
+  const report = {
+    openSeconds: 100,
+    handedOver: false,
+    playedSeconds: 90.4,
+    furthestSeconds: 95,
+    durationSeconds: 100,
+  };
+  const seen = follow(db);
+  const viewing = profiles.startViewing(profile(db), file(), "pc");
+  await viewing.saved;
+  const [started] = (await profiles.readHistory(profile(db))).entries;
+  expect(started).toMatchObject({ fileId: "f", titleId: "t", watchKey: "main", completed: false });
+
+  await profiles.endViewing(profile(db), viewing.id, file(), report, false);
+  expect(seen.get()!.size).toBe(0);
+  await profiles.endViewing(profile(db), viewing.id, file(), report, true);
+  await seen.has((items) => items.get("title_t")?.watched.main !== undefined);
+  const { entries } = await profiles.readHistory(profile(db));
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ completed: true, watchedSeconds: 90, deviceId: "pc" });
+  seen.stop();
+});
+
+test("marking by hand adds one entry, and unmarking removes only that one", async () => {
+  const db = device();
+  await profiles.startViewing(profile(db), file(), "pc").saved;
+  const early = targetKey({ type: "file", id: "f" });
+  await profiles.setFileWatched(profile(db), new Map(), file({ titleId: null }), true);
+  const seen = follow(db);
+  await seen.has((items) => items.has(early));
+  // The file has been identified since, so its first mark is under the file.
+  await profiles.setFileWatched(profile(db), seen.get()!, file(), true);
+  await profiles.setFileWatched(profile(db), seen.get()!, file(), true);
+  expect((await profiles.readHistory(profile(db))).entries).toHaveLength(3);
+  await seen.has((items) => items.get("title_t")?.watched.main !== undefined);
+
+  await profiles.setFileWatched(profile(db), seen.get()!, file(), false);
+  await seen.has((items) => [...items.values()].every((item) => item.watched.main === undefined));
+  const { entries } = await profiles.readHistory(profile(db));
+  expect(entries.filter((entry) => !entry.completed)).toHaveLength(1);
+  seen.stop();
+});
+
+test("the history is read in pages, newest first", async () => {
+  const db = device();
+  for (let number = 1; number <= 5; number++)
+    await setDoc(doc(db, libraryPath(UID, "profiles", "p", "history", `h${number}`)), {
+      fileId: null,
+      titleId: "t",
+      watchKey: "main",
+      startedAt: number,
+      completed: true,
+    });
+  const first = await profiles.readHistory(profile(db), null, 3);
+  expect(first.entries.map((entry) => entry.startedAt)).toEqual([5, 4, 3]);
+  const second = await profiles.readHistory(profile(db), first.next, 3);
+  expect(second.entries.map((entry) => entry.startedAt)).toEqual([2, 1]);
+  expect(second.next).toBeNull();
+  await profiles.deleteHistoryEntry(profile(db), "h5");
+  expect((await profiles.readHistory(profile(db), null, 1)).entries[0]!.startedAt).toBe(4);
+});
