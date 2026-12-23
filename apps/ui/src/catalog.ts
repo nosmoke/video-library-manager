@@ -1,12 +1,9 @@
 /** The library as items to browse, and single records for the pages that need more. */
 import { buildCatalog, libraryPath, type Catalog } from "@vlm/core";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { services } from "./firebase.ts";
-import { useLibrary, type LibraryIndex } from "./library-index.ts";
+import { useLibrary } from "./library-index.ts";
 import { doc, getDoc, getDocFromCache, onRecord, type Bytes } from "./metered.ts";
-
-export const useBuiltCatalog = ({ titles, files }: LibraryIndex): Catalog =>
-  useMemo(() => buildCatalog(titles, files), [titles, files]);
 
 export const CatalogContext = createContext<Catalog>(buildCatalog(new Map(), new Map()));
 

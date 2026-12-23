@@ -53,6 +53,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
 - `tmdb.refreshAt` says when TMDB's content is fetched again. The runner queries it once a day.
+- `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
+  `ratingCountryChangedAt` makes every title that was fetched earlier due once.
+- A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that
+  there is no rating.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager.
 - Only one file of a title without a poster gets a still image.
@@ -98,6 +102,17 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - A device reads only what is newer than the last change it received from the server, so every write
   sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
+
+## Limits of a profile
+
+- `limits` in a profile says what it may see, and null means everything. `packages/core/src/limits.ts`
+  has the rules: "always hide" wins over "always show", which wins over the filter and the age limit.
+- The limits are applied once, to the index in memory, so no screen receives a hidden title. Managing
+  the library, as on This PC and Usage, works with all of it.
+- They keep things tidy and lock nothing: anyone can switch profiles, and all profiles are read with
+  the same account.
+- Single titles are added to and removed from the lists with `arrayUnion` and `arrayRemove`, so that two
+  devices do not undo each other's changes.
 
 ## Marks and history
 

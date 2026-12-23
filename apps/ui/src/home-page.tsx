@@ -4,7 +4,7 @@ import { SECTION_INFO } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { plural } from "./text.ts";
 import type { GridShape } from "./grid.tsx";
-import { useLibrary } from "./library-index.ts";
+import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
 import { Card } from "./poster.tsx";
@@ -29,6 +29,7 @@ const ROW_LENGTH = 24;
 
 export function HomePage() {
   const { ready, files } = useLibrary();
+  const whole = useWholeLibrary();
   const catalog = useCatalog();
   const rows = useMemo(() => {
     const newest = sortItems(
@@ -47,7 +48,13 @@ export function HomePage() {
       <h1>Home</h1>
       <LibraryStatus />
       <ContinueWatching />
-      {ready && files.size === 0 && (
+      {ready && files.size === 0 && whole.files.size > 0 && (
+        <section className="empty">
+          <h2>Nothing to see in this profile</h2>
+          <p>Its limits hide the whole library. Change them where you switch profiles.</p>
+        </section>
+      )}
+      {ready && whole.files.size === 0 && (
         <section className="empty">
           <h2>Your library is empty</h2>
           {can("scan") ? (
