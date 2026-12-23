@@ -5,7 +5,21 @@
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": "off",
     "no-underscore-dangle": "off",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          { "name": "firebase/firestore", "message": "Use metered.ts, which counts usage." }
+        ]
+      }
+    ],
     "unicorn/consistent-function-scoping": "off"
   },
+  "overrides": [
+    {
+      "files": ["apps/ui/src/metered.ts", "apps/ui/src/firebase.ts", "firebase/*.test.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    }
+  ],
   "ignorePatterns": ["**/dist", "**/target", "**/gen"]
 }

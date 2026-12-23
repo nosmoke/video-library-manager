@@ -1,7 +1,9 @@
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { useCallback, useEffect, useState } from "react";
+import { deviceId } from "./device.ts";
 import { services, signIn } from "./firebase.ts";
-import { connect, deviceId, registerDevice, type Connection } from "./library.ts";
+import { connect, registerDevice, type Connection } from "./library.ts";
+import { startUsageMeter } from "./usage-meter.ts";
 import { appVersion, native, platform } from "./platform.ts";
 
 export type Session =
@@ -55,6 +57,7 @@ export function useSession() {
       if (mine !== latest) return; // the account changed while connecting
       setSession({ ...connection, user });
       if (connection.state === "ready") {
+        startUsageMeter(db, user.uid);
         // Only informative, so a failure must not disturb the person.
         thisDevice()
           .then((device) => registerDevice(db, user.uid, device))

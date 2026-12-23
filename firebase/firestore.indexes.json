@@ -1,6 +1,13 @@
 {
   "indexes": [],
   "fieldOverrides": [
+    { "collectionGroup": "files", "fieldPath": "path", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "size", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "modifiedAt", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "fingerprint", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "durationSeconds", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "width", "indexes": [] },
+    { "collectionGroup": "files", "fieldPath": "height", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "titles", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "files", "indexes": [] },
     { "collectionGroup": "thumbnails", "fieldPath": "image", "indexes": [] },

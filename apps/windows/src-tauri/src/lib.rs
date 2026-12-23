@@ -1,4 +1,5 @@
 mod google;
+mod picker;
 
 use tauri_plugin_opener::OpenerExt;
 
@@ -26,9 +27,15 @@ fn computer_name() -> String {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(google::Attempts::default())
-        .invoke_handler(tauri::generate_handler![google_sign_in, computer_name])
+        .invoke_handler(tauri::generate_handler![
+            google_sign_in,
+            computer_name,
+            picker::pick_folder,
+            picker::pick_program
+        ])
         .run(tauri::generate_context!())
         .expect("the app could not start");
 }

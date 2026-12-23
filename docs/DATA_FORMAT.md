@@ -76,5 +76,13 @@ that would make an older app misread or damage data does: raise `database` in `v
 know an older format then ask for an update instead of opening the library.
 
 Index entries are positional: append fields, and never reorder them or the lists they refer to.
-Image, map and other large fields are excluded from indexing in
-[`firestore.indexes.json`](../firebase/firestore.indexes.json).
+Image, map and other large fields, and those of `files/` that only the scanner uses, are excluded from
+indexing in [`firestore.indexes.json`](../firebase/firestore.indexes.json). They cannot be used in a
+query. The emulator does not enforce this, so a test would not notice.
+
+## Counting what we use
+
+All database calls go through [`metered.ts`](../apps/ui/src/metered.ts), which counts them; a lint
+rule refuses `firebase/firestore` elsewhere. Each device keeps its own totals and writes them to
+`usage/` every few minutes. Background work asks `usageMeter.room()` first and stops at 80% of a daily
+limit.
