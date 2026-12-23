@@ -53,7 +53,7 @@ const titleEntry = async (id: string) => (await read("index", shardOf(id)))?.tit
 
 const link: FileLink = {
   titleId: "t", type: "movie", role: "main", edition: null, season: null, episode: null, episodeEnd: null,
-  label: null, identifiedBy: "claude", confidence: 0.9, needsReview: true,
+  label: null, identifiedBy: "claude", confidence: 0.9, needsReview: true, reviewReason: "unsure",
 }; // prettier-ignore
 const title = titleSchema.parse({
   kind: "movie",
@@ -99,7 +99,7 @@ test("a correction is never overwritten, by identification or by its title's ref
   );
   await save.saveIdentified(store, found("a"));
   expect(await read("files", "a")).toMatchObject({
-    titleId: "mine", role: "trailer", identifiedBy: "user", needsReview: false,
+    titleId: "mine", role: "trailer", identifiedBy: "user", needsReview: false, reviewReason: null,
   }); // prettier-ignore
   expect(await fileEntry("a")).toMatchObject({ titleId: "mine", needsReview: false });
 });
@@ -157,7 +157,7 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
   const details: TmdbDetails = {
     ref: { type: "movie", id: 603 },
     name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
-    overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [],
+    overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
   await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
   expect(await save.titlesToRefresh(store, 10, 7)).toEqual([]);

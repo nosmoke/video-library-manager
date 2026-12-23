@@ -7,7 +7,7 @@ import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { collection, getDocs } from "../metered.ts";
 import { can, native } from "../platform.ts";
 import { usageMeter } from "../usage-meter.ts";
-import { askClaude } from "./ask-claude.ts";
+import { askClaude, askClaudeAgain } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import { saveIdentified, saveRefreshed, saveStills, titlesToRefresh, type Store } from "./save.ts";
@@ -50,6 +50,7 @@ function backendFor(store: Store): Backend {
       );
     },
     ask: askClaude,
+    askAgain: askClaudeAgain,
     save: (found) => saveIdentified(store, found),
     async still(file) {
       const location = getLocalSettings().rootLocations[file.rootId];

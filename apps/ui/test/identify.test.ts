@@ -66,6 +66,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
       asked.push(items.map((item) => item.files[0]!.path));
       return Promise.resolve(items.map((item) => movie(item.files[0]!.path)));
     },
+    askAgain: (retries) => Promise.resolve(retries.map(() => null)),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
       return Promise.resolve();
@@ -131,6 +132,54 @@ test("a missing answer is asked for once more, and then the file name is used", 
     answerFromName({ id: "", rootId: "", rootName: "", path: "Bad.mkv" }).title,
     "Good",
   ]);
+});
+
+test("Claude reads a name again when TMDB has nothing that fits", async () => {
+  const askAgain = vi.fn<Backend["askAgain"]>((retries) =>
+    Promise.resolve(retries.map(() => movie("Alien"))),
+  );
+  const alien = { type: "movie" as const, id: 348 };
+  const { backend } = fakeBackend({
+    askAgain,
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        tmdb: {
+          search: (_: string, name: string) =>
+            Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
+          details: () =>
+            Promise.resolve({
+              ref: alien, name: "Alien", names: ["Alien"], genres: [], seasons: [],
+              originalName: null, englishName: null, language: null, year: 1979, overview: null,
+              minimumAge: null, ratingLabel: null, posterPath: null,
+              runtimeMinutes: 117, episodeCounts: new Map(),
+            }),
+        } as unknown as Tmdb,
+      }), // prettier-ignore
+  });
+  const links: Record<string, unknown> = {};
+  backend.save = (found) => {
+    for (const { newTitle, links: all } of found)
+      for (const { fileId, link } of all)
+        links[fileId] = [newTitle?.name ?? "known", link.reviewReason];
+    return Promise.resolve();
+  };
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library({
+      fits: file("aln.mkv", { durationSeconds: 117 * 60 }),
+      guess: file("bln.mkv"),
+    }),
+    false,
+  );
+  await runner.start();
+  expect(askAgain).toHaveBeenCalledTimes(1);
+  expect(askAgain.mock.calls[0]![0].map(({ previous }) => previous.title)).toEqual([
+    "aln.mkv",
+    "bln.mkv",
+  ]);
+  expect(links).toEqual({ fits: ["Alien", null], guess: ["known", "second-guess"] });
 });
 
 test("it stops before the daily limit without asking Claude, and goes on after the reset", async () => {

@@ -9,10 +9,16 @@ import {
   SeriesFolders,
   answerFromName,
   groupItems,
-  resolveItem,
+  betterOf,
+  deservesRetry,
+  findInTmdb,
+  isSameTitle,
+  placeItem,
   type Answer,
   type FileEntry,
+  type Found,
   type Item,
+  type Retry,
   type Tmdb,
   type TmdbDetails,
   type TmdbRef,
@@ -28,6 +34,8 @@ export interface Backend {
   settings(): Promise<{ tmdb: Tmdb; country: string }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   ask(items: Item[]): Promise<(Answer | null)[]>;
+  /** For answers that TMDB did not confirm. */
+  askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
   save(found: Identified[]): Promise<void>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
   still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
@@ -207,11 +215,12 @@ export class Runner {
     this.#set({ working: "identifying", done: 0, total: waiting.length });
 
     const roots = await backend.rootNames();
-    const files = waiting.map(([id, { rootId, path }]): UnidentifiedFile => ({
+    const files = waiting.map(([id, { rootId, path, durationSeconds }]): UnidentifiedFile => ({
       id,
       rootId,
       rootName: roots.get(rootId) ?? "Library",
       path,
+      durationSeconds,
     }));
     const catalog = new Catalog();
     for (const [id, title] of library.titles) catalog.add(id, title);
@@ -258,15 +267,16 @@ export class Runner {
       );
       const answers = (await Promise.all(questions.map((q) => askTwice(backend, q)))).flat();
       const found: Identified[] = [];
-      for (const [n, item] of part.entries()) {
-        const { seasons, ...result } = await resolveItem(
+      const looked: Looked[] = [];
+      for (const [n, item] of part.entries())
+        looked.push({
           item,
-          answers[n]!,
-          catalog,
-          tmdb,
-          country,
-          Date.now(),
-        );
+          answer: answers[n]!,
+          found: await findInTmdb(tmdb, item, answers[n]!, country),
+        });
+      if (active()) await lookAgain(backend, tmdb, country, looked);
+      for (const { item, answer, found: match } of looked) {
+        const { seasons, ...result } = await placeItem(item, answer, match, catalog, Date.now());
         const ref = result.newTitle?.tmdb;
         const episodes = ref?.type === "tv" ? await tmdb.episodes(ref.id, seasons) : null;
         found.push({ ...result, episodes });
@@ -329,6 +339,34 @@ export class Runner {
         this.#set({ done: fresh.length });
       }
       await backend.saveRefreshed(fresh);
+    }
+  }
+}
+
+interface Looked {
+  item: Item;
+  answer: Answer;
+  found: Found;
+}
+
+/** Lets Claude read the names again where nothing in TMDB fits, and keeps the better answer. */
+async function lookAgain(
+  backend: Backend,
+  tmdb: Tmdb,
+  country: string,
+  looked: Looked[],
+): Promise<void> {
+  const open = looked.filter(({ answer, found }) => deservesRetry(answer, found));
+  for (let i = 0; i < open.length; i += ITEMS_PER_QUESTION) {
+    const part = open.slice(i, i + ITEMS_PER_QUESTION);
+    const answers = await backend.askAgain(
+      part.map(({ item, answer }) => ({ item, previous: answer })),
+    );
+    for (const [n, first] of part.entries()) {
+      const answer = answers[n];
+      if (!answer || isSameTitle(answer, first.answer)) continue;
+      const found = await findInTmdb(tmdb, first.item, answer, country);
+      Object.assign(first, betterOf(first, { answer, found }));
     }
   }
 }

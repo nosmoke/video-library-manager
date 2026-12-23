@@ -102,6 +102,19 @@ export const rootSchema = z.looseObject({
 });
 export type LibraryRoot = z.infer<typeof rootSchema>;
 
+/** Why a person should look at a file. The index stores the position, so only append. */
+export const REVIEW_REASONS = [
+  "unsure",
+  "not-found",
+  "several",
+  "year",
+  "length",
+  "episodes",
+  "second-guess",
+  "no-number",
+] as const;
+export type ReviewReason = (typeof REVIEW_REASONS)[number];
+
 /** files/{fileId}: one video file on disk. */
 export const fileSchema = z.looseObject({
   rootId: id,
@@ -140,6 +153,8 @@ export const fileSchema = z.looseObject({
   /** 0 to 1. Only meaningful when identifiedBy is not `user`. */
   confidence: z.number().min(0).max(1).nullable().default(null),
   needsReview: z.boolean().default(false),
+  /** Unknown reasons come from a newer app, and are shown without a text. */
+  reviewReason: z.enum(REVIEW_REASONS).nullable().default(null).catch(null),
   /** True when a thumbnails/{fileId} record exists. */
   hasThumbnail: z.boolean().default(false),
 });

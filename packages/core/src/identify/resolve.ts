@@ -3,6 +3,7 @@ import type { TitleEntry } from "../compact-index.ts";
 import {
   titleSchema,
   type FileRole,
+  type ReviewReason,
   type Title,
   type TitleKind,
   type VideoFile,
@@ -10,16 +11,9 @@ import {
 } from "../format.ts";
 import { hashedId } from "../ids.ts";
 import { seriesGroup, type Answer, type Item, type UnidentifiedFile } from "./claude.ts";
+import { findInTmdb, mustMatch, type Found } from "./check.ts";
 import { nameFromPath, normalizeName, parseEpisode } from "./names.ts";
-import {
-  chooseMatch,
-  tmdbKeyOf,
-  type Match,
-  type Tmdb,
-  type TmdbDetails,
-  type TmdbRef,
-  type TmdbType,
-} from "./tmdb.ts";
+import { tmdbKeyOf, type Tmdb, type TmdbDetails, type TmdbRef, type TmdbType } from "./tmdb.ts";
 
 /** Below this, a person should look at it. */
 export const REVIEW_BELOW = 0.7;
@@ -41,6 +35,7 @@ export type FileLink = Pick<
   | "identifiedBy"
   | "confidence"
   | "needsReview"
+  | "reviewReason"
 >;
 
 /** What the catalog needs to know about a title; an index entry has all of it. */
@@ -94,41 +89,6 @@ export function videoTypeOf(kind: TitleKind, role: FileRole): VideoType {
 export const tmdbTitleId = (ref: TmdbRef): Promise<string> => hashedId("tmdb", tmdbKeyOf(ref));
 const namedTitleId = (title: Named, name: string) => hashedId("name", nameKey(title, name));
 export const ownTitleId = (fileId: string): Promise<string> => hashedId("file", fileId);
-
-const TYPES: Partial<Record<TitleKind, TmdbType>> = {
-  movie: "movie",
-  series: "tv",
-  short: "movie",
-  "stand-up": "movie",
-};
-
-/** Looks up an answer in TMDB. The year is only a hint, because Claude can be wrong about it. */
-export async function findInTmdb(
-  tmdb: Pick<Tmdb, "search">,
-  answer: Answer,
-): Promise<Match | null> {
-  const type = TYPES[answer.kind];
-  if (!type) return null;
-  const names = [answer.title, ...(answer.originalTitle ? [answer.originalTitle] : [])];
-  if (answer.kind === "stand-up" && answer.performer)
-    names.unshift(`${answer.performer}: ${answer.title}`);
-  const year = answer.year ?? null;
-  // From a trailer's name it is hard to tell a movie from a series.
-  const types: TmdbType[] =
-    answer.role === "main" ? [type] : [type, type === "tv" ? "movie" : "tv"];
-
-  let fallback: Match | null = null;
-  for (const wanted of types) {
-    for (const name of names) {
-      for (const searchYear of year === null ? [undefined] : [year, undefined]) {
-        const match = chooseMatch(await tmdb.search(wanted, name, searchYear), names, year);
-        if (match?.certain) return match;
-        fallback ??= match;
-      }
-    }
-  }
-  return fallback;
-}
 
 export interface Resolution {
   titleId: string;
@@ -205,6 +165,7 @@ export async function namedTitle(
   };
 }
 
+/** Looks up one answer and places its files. */
 export async function resolveItem(
   item: Item,
   answer: Answer,
@@ -213,31 +174,38 @@ export async function resolveItem(
   country: string,
   now: number,
 ): Promise<Resolution> {
+  return placeItem(item, answer, await findInTmdb(tmdb, item, answer, country), catalog, now);
+}
+
+/** Links the files of an item to their title, new or already in the library. */
+export async function placeItem(
+  item: Item,
+  answer: Answer,
+  found: Found,
+  catalog: Catalog,
+  now: number,
+): Promise<Resolution> {
   const first = item.files[0]!;
   const performer =
     answer.kind === "stand-up" || answer.kind === "music-video" ? (answer.performer ?? null) : null;
-  const mustMatch = answer.kind === "movie" || answer.kind === "series";
-  let match = await findInTmdb(tmdb, answer);
+  const required = mustMatch(answer);
   // Many specials and shorts are not in TMDB, and a wrong poster is worse than none.
-  if (!mustMatch && !match?.certain) match = null;
+  const details = required || !found.doubt ? found.details : null;
 
   let titleId: string | undefined;
   let newTitle: Title | null = null;
   let seasons: number[] = [];
   // An extra can turn out to belong to a series instead of a movie.
   const kind: TitleKind =
-    match && mustMatch ? (match.candidate.type === "tv" ? "series" : "movie") : answer.kind;
+    details && required ? (details.ref.type === "tv" ? "series" : "movie") : answer.kind;
 
-  if (match) {
-    titleId = catalog.withTmdb(match.candidate);
+  if (details) {
+    titleId = catalog.withTmdb(details.ref);
     if (!titleId) {
-      const details = await tmdb.details(match.candidate, country);
-      if (details) {
-        titleId = await tmdbTitleId(match.candidate);
-        newTitle = titleFromTmdb(kind, details, now);
-        newTitle.performer = performer;
-        seasons = details.seasons;
-      } else match = null;
+      titleId = await tmdbTitleId(details.ref);
+      newTitle = titleFromTmdb(kind, details, now);
+      newTitle.performer = performer;
+      seasons = details.seasons;
     }
   }
   if (!titleId) {
@@ -256,7 +224,8 @@ export async function resolveItem(
   if (newTitle)
     catalog.add(titleId, { ...newTitle, tmdb: newTitle.tmdb && tmdbKeyOf(newTitle.tmdb) });
 
-  const doubtful = answer.confidence < REVIEW_BELOW || (mustMatch && !match?.certain);
+  const reason: ReviewReason | null =
+    (required ? found.doubt : null) ?? (answer.confidence < REVIEW_BELOW ? "unsure" : null);
   const id = titleId;
   return {
     titleId: id,
@@ -264,7 +233,7 @@ export async function resolveItem(
     seasons,
     links: item.files.map((file) => ({
       fileId: file.id,
-      link: linkFor(file, id, { ...answer, kind }, item.isSeries, doubtful),
+      link: linkFor(file, id, { ...answer, kind }, item.isSeries, reason),
     })),
   };
 }
@@ -274,7 +243,7 @@ function linkFor(
   titleId: string,
   answer: Answer,
   isGroup: boolean,
-  doubtful: boolean,
+  reason: ReviewReason | null,
 ): FileLink {
   const isSeries = answer.kind === "series";
   // The numbers in the name are certain, so they win over Claude's.
@@ -282,6 +251,8 @@ function linkFor(
     ? ((answer.role === "main" ? parseEpisode(file.path) : null) ?? answer)
     : null;
   const isEpisode = isSeries && answer.role === "main";
+  const reviewReason =
+    reason ?? (isEpisode && numbers?.episode === undefined ? ("no-number" as const) : null);
   return {
     titleId,
     type: videoTypeOf(answer.kind, answer.role),
@@ -296,7 +267,8 @@ function linkFor(
     episodeEnd: numbers?.episodeEnd ?? null,
     identifiedBy: answer.confidence === 0 ? "file-name" : "claude",
     confidence: answer.confidence,
-    needsReview: doubtful || (isEpisode && numbers?.episode === undefined),
+    needsReview: reviewReason !== null,
+    reviewReason,
   };
 }
 
@@ -305,9 +277,14 @@ function linkFor(
  * That needs no question, and follows a correction the person made earlier.
  */
 export class SeriesFolders {
-  readonly #titles = new Map<string, { titleId: string | null; needsReview: boolean }>();
+  readonly #titles = new Map<
+    string,
+    { titleId: string | null; needsReview: boolean; reviewReason: ReviewReason | null }
+  >();
 
-  add(file: Pick<VideoFile, "rootId" | "path" | "titleId" | "type" | "needsReview">): void {
+  add(
+    file: Pick<VideoFile, "rootId" | "path" | "titleId" | "type" | "needsReview" | "reviewReason">,
+  ): void {
     if (!file.titleId) return;
     const group = seriesGroup(file);
     if (group === null) return;
@@ -317,6 +294,7 @@ export class SeriesFolders {
     this.#titles.set(group, {
       titleId: same ? file.titleId : null,
       needsReview: file.needsReview || (known?.needsReview ?? false),
+      reviewReason: file.reviewReason ?? known?.reviewReason ?? null,
     });
   }
 
@@ -336,6 +314,7 @@ export class SeriesFolders {
       identifiedBy: "file-name",
       confidence: 1,
       needsReview: known.needsReview,
+      reviewReason: known.reviewReason,
     };
   }
 }

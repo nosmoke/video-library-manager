@@ -1,10 +1,13 @@
 import {
   ANSWER_JSON_SCHEMA,
   INSTRUCTIONS,
+  RETRY_INSTRUCTIONS,
   questionFor,
+  retryQuestionFor,
   readAnswers,
   type Answer,
   type Item,
+  type Retry,
 } from "@vlm/core";
 import { getLocalSettings } from "../local-settings.ts";
 import { native } from "../platform.ts";
@@ -36,14 +39,28 @@ export function readClaudeOutput(output: string): unknown {
   throw new IdentifyError("failed", message);
 }
 
-export async function askClaude(items: Item[]): Promise<(Answer | null)[]> {
+export const askClaude = (items: Item[]) => ask(INSTRUCTIONS, questionFor(items), items);
+
+/** Asks for another reading of names whose first answer could not be confirmed. */
+export const askClaudeAgain = (retries: Retry[]) =>
+  ask(
+    RETRY_INSTRUCTIONS,
+    retryQuestionFor(retries),
+    retries.map(({ item }) => item),
+  );
+
+async function ask(
+  instructions: string,
+  question: string,
+  items: Item[],
+): Promise<(Answer | null)[]> {
   let output: string;
   try {
     output = await native.askClaude({
       model: getLocalSettings().identification.model,
-      instructions: INSTRUCTIONS,
+      instructions,
       schema: JSON.stringify(ANSWER_JSON_SCHEMA),
-      question: questionFor(items),
+      question,
     });
   } catch (error) {
     const message = String(error);

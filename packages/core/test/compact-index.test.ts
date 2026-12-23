@@ -43,6 +43,7 @@ const file = fileSchema.parse({
   episode: 2,
   episodeEnd: 3,
   needsReview: true,
+  reviewReason: "unsure",
   hasThumbnail: true,
 });
 
@@ -81,6 +82,7 @@ test("a file survives packing", () => {
     hasThumbnail: true,
     label: null,
     edition: null,
+    reviewReason: "unsure",
   });
   const extra = { ...file, label: "Making of", edition: "4K" };
   expect(unpackFile(packFile(extra))).toMatchObject({ label: "Making of", edition: "4K" });

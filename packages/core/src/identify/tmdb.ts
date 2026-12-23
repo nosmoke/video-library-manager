@@ -52,7 +52,27 @@ const candidateSchema = z.object({
 const detailsSchema = candidateSchema.extend({
   original_language: maybeText,
   genres: list(z.object({ name: z.string() })),
-  seasons: list(z.object({ season_number: z.number().int().nonnegative() })),
+  runtime: z.number().nullish(),
+  seasons: list(
+    z.object({
+      season_number: z.number().int().nonnegative(),
+      episode_count: z.number().int().nonnegative().nullish(),
+    }),
+  ),
+  // Movies have them under `titles`, series under `results`.
+  alternative_titles: z
+    .object({
+      titles: list(z.object({ title: maybeText })),
+      results: list(z.object({ title: maybeText })),
+    })
+    .nullish(),
+  translations: z
+    .object({
+      translations: list(
+        z.object({ data: z.object({ title: maybeText, name: maybeText }).nullish() }),
+      ),
+    })
+    .nullish(),
   release_dates: z
     .object({
       results: list(
@@ -92,7 +112,16 @@ export type TmdbDetails = Pick<
   | "overview"
   | "minimumAge"
   | "ratingLabel"
-> & { ref: TmdbRef; posterPath: string | null; seasons: number[] };
+> & {
+  ref: TmdbRef;
+  posterPath: string | null;
+  seasons: number[];
+  /** Everything below serves only to check a match, and is not saved. */
+  names: string[];
+  runtimeMinutes: number | null;
+  /** Number of episodes by season; a season without a known number is left out. */
+  episodeCounts: ReadonlyMap<number, number>;
+};
 
 export class TmdbError extends Error {
   readonly reason: "key" | "offline" | "failed";
@@ -166,7 +195,9 @@ export function createTmdb(
 
   async function details(ref: TmdbRef, country: string): Promise<TmdbDetails | null> {
     const ratings = ref.type === "tv" ? "content_ratings" : "release_dates";
-    const raw = await request(`${ref.type}/${ref.id}`, { append_to_response: ratings });
+    const raw = await request(`${ref.type}/${ref.id}`, {
+      append_to_response: `${ratings},alternative_titles,translations`,
+    });
     if (raw === null) return null;
     const found = detailsSchema.parse(raw);
     const name = found.title ?? found.name;
@@ -190,6 +221,19 @@ export function createTmdb(
       ...ratingFor(labels, country),
       posterPath: found.poster_path,
       seasons: found.seasons.map((season) => season.season_number),
+      names: [
+        name,
+        found.original_title ?? found.original_name,
+        ...(found.alternative_titles?.titles ?? []).map(({ title }) => title),
+        ...(found.alternative_titles?.results ?? []).map(({ title }) => title),
+        ...(found.translations?.translations ?? []).map(({ data }) => data?.title ?? data?.name),
+      ].filter((other): other is string => Boolean(other)),
+      runtimeMinutes: found.runtime || null,
+      episodeCounts: new Map(
+        found.seasons.flatMap(({ season_number, episode_count }) =>
+          episode_count ? [[season_number, episode_count] as const] : [],
+        ),
+      ),
     };
   }
 
@@ -245,38 +289,47 @@ function ratingFor(labels: Map<string, string>, country: string) {
 }
 
 export interface Match {
-  candidate: Candidate;
-  /** False when a person should confirm it. */
-  certain: boolean;
+  /** The best one first. Several only if they cannot be told apart by name and year. */
+  candidates: Candidate[];
+  /**
+   * What is wrong with it, or null if nothing is. `other-name` means that only
+   * the year fits, so the name must still be found among the other titles.
+   */
+  doubt: null | "several" | "year" | "other-name";
 }
 
-/** Chooses the search result that is the wanted title, or null if none is close. */
+/** Most candidates that are looked at closely, each with a request. */
+const MOST = 4;
+
+/** Chooses the search results that can be the wanted title, the best choice first. */
 export function chooseMatch(
   candidates: Candidate[],
   names: string[],
   year: number | null,
-): Match | null {
+): Match[] {
   const wanted = new Set(names.map(normalizeName).filter(Boolean));
   const distance = (c: Candidate) =>
     year === null || c.year === null ? Infinity : Math.abs(c.year - year);
   const exact = candidates
     .filter((c) => wanted.has(normalizeName(c.name)) || wanted.has(normalizeName(c.originalName)))
     .toSorted((a, b) => b.votes - a.votes);
+  const oneOf = (equal: Candidate[]): Match =>
+    equal.length === 1 || dominates(equal[0]!, equal[1]!)
+      ? { candidates: [equal[0]!], doubt: null }
+      : { candidates: equal.slice(0, MOST), doubt: "several" };
 
-  if (year !== null) {
-    // Release years differ by one between countries and festivals.
-    for (const allowed of [0, 1]) {
-      const [best, next] = exact.filter((c) => distance(c) === allowed);
-      if (best) return { candidate: best, certain: !next || dominates(best, next) };
-    }
-    // TMDB also searches translated names, which its results do not show.
-    const sameYear = candidates.filter((c) => distance(c) === 0);
-    if (sameYear.length === 1) return { candidate: sameYear[0]!, certain: false };
-    if (exact[0]) return { candidate: exact[0], certain: false };
-    return null;
+  if (year === null) return exact.length > 0 ? [oneOf(exact)] : [];
+  // Release years differ by one between countries and festivals.
+  for (const allowed of [0, 1]) {
+    const equal = exact.filter((c) => distance(c) === allowed);
+    if (equal.length > 0) return [oneOf(equal)];
   }
-  const [best, next] = exact;
-  return best ? { candidate: best, certain: !next || dominates(best, next) } : null;
+  // TMDB also searches translated names, which its results do not show.
+  const near = candidates.filter((c) => distance(c) <= 1);
+  return [
+    ...(near.length > 0 ? [{ candidates: near.slice(0, MOST), doubt: "other-name" as const }] : []),
+    ...(exact[0] ? [{ candidates: [exact[0]], doubt: "year" as const }] : []),
+  ];
 }
 
 const dominates = (best: Candidate, next: Candidate) =>

@@ -1,4 +1,4 @@
-import type { FileEntry } from "@vlm/core";
+import type { FileEntry, ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
@@ -8,6 +8,17 @@ import { reviewItems, type ReviewItem } from "./review-items.ts";
 import { correctFiles } from "./save.ts";
 
 const PAGE = 50;
+
+const REASONS: Record<ReviewReason, string> = {
+  unsure: "Claude is not sure what this is.",
+  "not-found": "This title was not found in TMDB.",
+  several: "Several titles have this name.",
+  year: "The title in TMDB is from another year.",
+  length: "The video is much shorter or longer than this title.",
+  episodes: "This series does not have these episodes.",
+  "second-guess": "The first idea did not fit, so this is a second guess.",
+  "no-number": "The episode number is not known.",
+};
 
 export function ReviewPage() {
   const library = useLibrary();
@@ -32,12 +43,12 @@ export function ReviewPage() {
       {items.length === 0 ? (
         <section className="empty">
           <h2>Nothing to review</h2>
-          <p>Videos that Claude is not sure about appear here.</p>
+          <p>Videos that could not be identified for certain appear here.</p>
         </section>
       ) : (
         <p>
-          Claude is not sure about these. Confirm what is right, and change what is not. Your
-          decisions are never overwritten.
+          These need a look from you. Confirm what is right, and change what is not. Your decisions
+          are never overwritten.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -92,6 +103,7 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
           <bdi>{title?.name ?? "Unknown"}</bdi>
         </h2>
         <p>{about?.filter(Boolean).join(" · ")}</p>
+        {file.reviewReason && <p className="reason">{REASONS[file.reviewReason]}</p>}
         <p className="path">
           <bdi>{file.path}</bdi>
         </p>

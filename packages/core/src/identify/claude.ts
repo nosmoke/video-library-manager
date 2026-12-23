@@ -9,6 +9,8 @@ export interface UnidentifiedFile {
   /** Name of the library folder, which may say "Trailers" or "Home videos". */
   rootName: string;
   path: string;
+  /** For comparing with TMDB. Claude gets only the names. */
+  durationSeconds?: number | null;
 }
 
 /** One line in the question: a single file, or all episodes of one series in one place. */
@@ -132,6 +134,28 @@ Return exactly one item for every entry, with the same "n":
 - confidence: 0 to 1, how likely it is that kind, role, title and numbers are all right. Use less than 0.7 when a person should check, for example when several titles have this name and nothing tells which one it is.
 
 Use the folders and the neighbouring entries as hints: a file called "trailer" belongs to the movie of its folder. Do not invent a title. If a name says nothing, use kind "other", the file name as title and a low confidence.`;
+
+/** Items whose first answer could not be confirmed, with that answer. */
+export interface Retry {
+  item: Item;
+  previous: Answer;
+}
+
+/** Says only that an answer was not confirmed. Nothing from TMDB may be added here. */
+export const RETRY_INSTRUCTIONS = `${INSTRUCTIONS}
+
+This is a second look. "previous" is your earlier answer, which could not be confirmed. Read the path again and look for another explanation: another title it may be known by, the original title, a misspelled or abbreviated name, a different year, or a series instead of a movie. If the earlier answer still seems best, repeat it. Do not choose a title only because it exists.`;
+
+export function retryQuestionFor(retries: Retry[]): string {
+  return JSON.stringify(
+    retries.map(({ item, previous: { kind, role, title, originalTitle, year } }, n) => ({
+      n,
+      path: pathOf(item.files[0]!),
+      ...(item.isSeries ? { episodes: item.files.length } : {}),
+      previous: { kind, role, title, originalTitle, year },
+    })),
+  );
+}
 
 export function questionFor(items: Item[]): string {
   return JSON.stringify(

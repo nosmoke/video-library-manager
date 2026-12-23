@@ -186,6 +186,7 @@ export async function correctFiles(
           identifiedBy: "user" as const,
           confidence: 1,
           needsReview: false,
+          reviewReason: null,
           updatedAt: now,
         };
         transaction.set(at(store, "files", id), link, { merge: true });

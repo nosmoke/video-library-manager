@@ -49,6 +49,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   make one title.
 - Each file is read in the transaction that saves its result, and is left alone if it has a title by
   then. A correction therefore always wins.
+- `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
+  older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
+  go at the end.
 - `tmdb.refreshAt` says when TMDB's content is fetched again. The runner queries it once a day.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager.

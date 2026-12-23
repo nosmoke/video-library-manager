@@ -52,7 +52,7 @@ const title = (kind: string, name: string, year: number) =>
 const files = {
   office1: file("TV/The Office/The.Office.S01E01.mkv", "office", { type: "episode", season: 1, episode: 1 }),
   office2: file("TV/The Office/The.Office.S01E02.mkv", "office", { type: "episode", season: 1, episode: 2 }),
-  crash: file("Movies/Crash.avi", "crash", { type: "movie" }),
+  crash: file("Movies/Crash.avi", "crash", { type: "movie", reviewReason: "several" }),
 }; // prettier-ignore
 const titles = {
   office: title("series", "The Office", 2005),
@@ -110,6 +110,7 @@ test.beforeEach(async ({ page }) => {
 test("a guess is confirmed for all episodes, and another one is corrected", async ({ page }) => {
   const uid = await openReview(page);
   const items = page.getByRole("main").getByRole("listitem");
+  await expect(page.getByText("Several titles have this name.")).toBeVisible();
   await expect(items).toHaveCount(2);
 
   await items.filter({ hasText: "The Office" }).getByRole("button", { name: "Correct" }).click();

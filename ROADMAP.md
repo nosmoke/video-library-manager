@@ -29,6 +29,9 @@ position, and streaming to the website.
 - Each Google account has its own library. Nothing is shared between accounts.
 - Claude gets only file and folder names. The app runs the Claude Code that the person installed and
   signed in to, unmodified, or uses their own API key. It never offers a Claude login of its own.
+- The app itself checks what TMDB finds: other titles, the year, the running time, and the seasons and
+  episodes. If nothing fits, Claude reads the file name once more, told only that its first answer
+  was not confirmed. That second answer needs a fitting length or episodes, or else a review.
 - TMDB content is never sent to Claude, and is refreshed well within six months. Its notice is on the
   About page. Each account uses its own TMDB key.
 - Clearly numbered episodes are asked about once per series, and new episodes of a known series are

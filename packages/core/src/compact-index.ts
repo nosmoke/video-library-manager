@@ -17,6 +17,8 @@ import {
   type FileRole,
   type Title,
   type TitleKind,
+  REVIEW_REASONS,
+  type ReviewReason,
   type VideoFile,
   type VideoType,
 } from "./format.ts";
@@ -75,6 +77,7 @@ export interface FileEntry {
   /** Here so that a title page can name its files without reading each one. */
   label: string | null;
   edition: string | null;
+  reviewReason: ReviewReason | null;
 }
 
 type Value = string | number | null | string[];
@@ -159,6 +162,7 @@ export function packFileEntry(entry: FileEntry): string {
     flags || null,
     entry.label,
     entry.edition,
+    entry.reviewReason && REVIEW_REASONS.indexOf(entry.reviewReason),
   ]);
 }
 
@@ -186,5 +190,6 @@ export function unpackFile(packed: string): FileEntry {
     hasThumbnail: (flags & HAS_THUMBNAIL) !== 0,
     label: text(at(12)),
     edition: text(at(13)),
+    reviewReason: REVIEW_REASONS[number(at(14)) ?? -1] ?? null,
   };
 }
