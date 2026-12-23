@@ -41,6 +41,19 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `titleId` is null until a file is identified. A home video gets a title of its own.
 - A value set by the user (`identifiedBy: "user"`, or a name in `userFields`) is never overwritten.
 
+## Identification
+
+- A file with no `titleId` that is not missing is waiting to be identified. That is the whole list of
+  work, so identification can stop and go on at any time.
+- IDs of titles follow from their content (`resolve.ts`), so two PCs that identify the same video
+  make one title.
+- Each file is read in the transaction that saves its result, and is left alone if it has a title by
+  then. A correction therefore always wins.
+- `tmdb.refreshAt` says when TMDB's content is fetched again. The runner queries it once a day.
+- `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
+  Claude API key, if any, stays in Windows Credential Manager.
+- Only one file of a title without a poster gets a still image.
+
 ## Folders and paths
 
 - `path` is relative to the library folder, with forward slashes and otherwise exactly as on disk.

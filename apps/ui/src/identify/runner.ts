@@ -88,6 +88,8 @@ export class Runner {
   #round = 0;
   /** Finished in this session; the library shows it only a moment later. */
   readonly #handled = new Set<string>();
+  /** The same for still images, which come after identification. */
+  readonly #tried = new Set<string>();
   readonly #listeners = new Set<() => void>();
   #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
 
@@ -105,6 +107,7 @@ export class Runner {
   connect(backend: Backend | null): void {
     this.stop();
     this.#handled.clear();
+    this.#tried.clear();
     this.#library = null;
     this.#backend = backend;
   }
@@ -123,7 +126,7 @@ export class Runner {
     if (!library?.ready || !backend) return false;
     return (
       unidentified(library).some(([id]) => !this.#handled.has(id)) ||
-      wantStill(library, backend.noStill).some(([id]) => !this.#handled.has(id)) ||
+      wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
   }
@@ -274,7 +277,7 @@ export class Runner {
 
   async #makeStills(backend: Backend, active: () => boolean): Promise<void> {
     const wanted = wantStill(this.#library!, backend.noStill).filter(
-      ([id]) => !this.#handled.has(id),
+      ([id]) => !this.#tried.has(id),
     );
     if (wanted.length === 0) return;
     this.#set({ working: "stills", done: 0, total: wanted.length });
@@ -297,7 +300,7 @@ export class Runner {
           unreachable.add(file.rootId);
         }
       }
-      this.#handled.add(fileId);
+      this.#tried.add(fileId);
       this.#set({ done: n + 1 });
       if (ready.length === STILLS_AT_ONCE) await save();
     }

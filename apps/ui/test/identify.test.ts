@@ -223,6 +223,24 @@ test("one still is made for each title without a poster, and a damaged file stop
   expect(none.add.mock.calls).toEqual([["damaged"]]);
 });
 
+test("a video that was just identified gets its still without a restart", async () => {
+  const stills: string[] = [];
+  const { backend } = fakeBackend({
+    saveStills: (all) => {
+      stills.push(...all.map((still) => still.fileId));
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("A.mkv") }), true);
+  await runner.start();
+  expect(stills).toEqual([]); // the library does not show the new title yet
+  runner.update(library({ a: file("A.mkv", { titleId: "t" }) }, { t: title("A") }), true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(stills).toEqual(["a"]);
+});
+
 test("Claude Code's output is read, and its problems are told apart", () => {
   expect(
     readClaudeOutput('Warning: old\n{"is_error":false,"structured_output":{"items":[]}}'),

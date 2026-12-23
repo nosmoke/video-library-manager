@@ -58,7 +58,7 @@ export function IdentificationPage() {
     if (on) void identifier.start();
     else identifier.stop();
   };
-  const active = identification.on && (working !== null || retryAt !== null);
+  const active = identification.on && (!problem || retryAt !== null);
 
   return (
     <>

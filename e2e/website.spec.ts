@@ -157,9 +157,12 @@ test("the website shows no Windows-only features", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
     "Home",
+    "Review",
     "Settings",
     "About",
   ]);
+  await page.goto("/#/identification");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await page.goto("/#/this-pc");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByText("This PC")).toHaveCount(0);
