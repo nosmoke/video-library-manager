@@ -35,7 +35,7 @@ async function mix(items: readonly Pictured[], uid: string | null): Promise<Page
   const images = await Promise.all(
     items.map(
       async ({ posterPath, stillFrom }) =>
-        (await readable(posterAddress(posterPath, "small"))) ??
+        (await readable(posterAddress(posterPath, "colors"))) ??
         (stillFrom && uid ? readable(await loadStill(uid, stillFrom)) : null),
     ),
   );
