@@ -1,7 +1,7 @@
 import { CLAUDE_MODELS, createTmdb, type LocalSettings } from "@vlm/core";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
-import { useLibrary } from "../library-index.ts";
+import { useLibrary, useWholeLibrary } from "../library-index.ts";
 import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { native, openLink } from "../platform.ts";
 import { href } from "../route.ts";
@@ -48,7 +48,9 @@ export function IdentificationPage() {
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
   const settings = useSharedSettings(store);
 
-  const waiting = useMemo(() => unidentified(library).length, [library]);
+  // It works for every profile, so everything counts. Only Review leaves out what is hidden here.
+  const whole = useWholeLibrary();
+  const waiting = useMemo(() => unidentified(whole).length, [whole]);
   const toReview = useMemo(
     () => [...library.files.values()].filter((file) => file.needsReview && !file.missing).length,
     [library],

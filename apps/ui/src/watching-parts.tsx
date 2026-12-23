@@ -13,6 +13,7 @@ import { useMemo } from "react";
 import { useCatalog } from "./catalog.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
+import { WhoSeesThis } from "./limits.tsx";
 import { can } from "./platform.ts";
 import { Card } from "./poster.tsx";
 import { Icon } from "./shell.tsx";
@@ -22,6 +23,7 @@ import {
   continueWatching,
   episodeLabel,
   isWatched,
+  itemName,
   nextOf,
   useWatching,
   type LibraryFile,
@@ -93,6 +95,7 @@ export function ItemActions({
           {label}
         </button>
       ))}
+      <WhoSeesThis target={target} name={itemName(library, target)} />
       {next && <NextNote next={next} />}
     </div>
   );

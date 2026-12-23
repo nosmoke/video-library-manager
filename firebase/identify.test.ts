@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
   libraryPath,
+  ratedByHand,
+  ratedByTmdb,
   shardOf,
   titleSchema,
   unpackFile,
@@ -170,15 +172,17 @@ test("a still image is saved with its flag", async () => {
 test("only old TMDB content is refreshed, and removed when TMDB no longer has it", async () => {
   await addFile("a");
   await save.saveIdentified(store, found("a"));
-  expect(await save.titlesToRefresh(store, 10, 4)).toEqual([]);
-  expect(await save.titlesToRefresh(store, 10, 6)).toMatchObject([{ id: "t", tmdb: { id: 603 } }]);
+  expect(await save.titlesToRefresh(store, 10, 0, 4)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 0, 6)).toMatchObject([
+    { id: "t", tmdb: { id: 603 } },
+  ]);
   const details: TitleDetails = {
     ref: { type: "movie", id: 603 },
     name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
     overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
   await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
-  expect(await save.titlesToRefresh(store, 10, 7)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 0, 7)).toEqual([]);
   expect(unpackTitle(await titleEntry("t"))).toMatchObject({ posterPath: "/new.jpg", year: 1999 });
   await save.saveRefreshed(store, [{ id: "t", details: null, episodes: null }], 8);
   expect(await read("titles", "t")).toMatchObject({
@@ -200,9 +204,44 @@ test("a show that only TVmaze has is refreshed too, and keeps its files and corr
   await save.saveRefreshed(store, [{ id: "t", details: show, episodes: [] }], 6);
   expect(await read("files", "a")).toEqual(before);
   expect(unpackTitle(await titleEntry("t"))).toMatchObject({ tvmaze: 526, posterPath: "1/2.jpg" });
-  expect(await save.titlesToRefresh(store, 10, 7)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 0, 7)).toEqual([]);
   const later = 6 + 31 * 24 * 3600 * 1000;
-  expect(await save.titlesToRefresh(store, 10, later)).toMatchObject([
+  expect(await save.titlesToRefresh(store, 10, 0, later)).toMatchObject([
     { id: "t", tmdb: null, tvmaze: { id: 526 } },
   ]);
+});
+
+test("ratings by hand are saved with the index, survive a refresh and can be undone", async () => {
+  const pg = { ...title, minimumAge: 13, ratingLabel: "PG-13", fromNewerApp: "kept" };
+  await setDoc(ref("titles", "t"), pg);
+  await setDoc(ref("titles", "u"), { ...pg, tmdb: null, minimumAge: null, ratingLabel: null });
+
+  const before = await save.saveRatings(store, ["t", "u", "gone"], (each) => ratedByHand(each, 7));
+  expect([...before.keys()]).toEqual(["t", "u"]);
+  expect(await read("titles", "t")).toMatchObject({ minimumAge: 7, fromNewerApp: "kept" });
+  expect(await read("titles", "gone")).toBeUndefined();
+  for (const id of ["t", "u"])
+    expect(unpackTitle(await titleEntry(id))).toMatchObject({ minimumAge: 7 });
+
+  // Back to TMDB: the title is fetched again, and nothing else of it is lost.
+  await setDoc(ref("titles", "t"), { tmdb: { refreshAt: 5000 } }, { merge: true });
+  expect(await save.titlesToRefresh(store, 10, 0, 100)).toEqual([]);
+  await save.saveRatings(store, ["t"], ratedByTmdb);
+  expect((await read("titles", "t"))!.tmdb).toEqual({ ...title.tmdb, refreshAt: 0 });
+  expect(await save.titlesToRefresh(store, 10, 0, 100)).toMatchObject([{ id: "t" }]);
+
+  await save.saveRatings(store, ["t", "u"], (each, id) => before.get(id) ?? each);
+  expect(await read("titles", "t")).toMatchObject({ minimumAge: 13, ratingLabel: "PG-13" });
+  expect(unpackTitle(await titleEntry("u"))).toMatchObject({ minimumAge: null });
+});
+
+test("another country for the ratings makes every older title due once", async () => {
+  const tmdb = { ...title.tmdb!, fetchedAt: 50, refreshAt: 5000 };
+  await setDoc(ref("titles", "t"), { ...title, tmdb });
+  expect(await save.titlesToRefresh(store, 10, 0, 100)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 60, 100)).toMatchObject([{ id: "t" }]);
+  // Fetched since, or chosen on a device whose clock is ahead.
+  await setDoc(ref("titles", "t"), { ...title, tmdb: { ...tmdb, fetchedAt: 100 } });
+  expect(await save.titlesToRefresh(store, 10, 60, 100)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 200, 100)).toEqual([]);
 });

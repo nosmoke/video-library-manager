@@ -67,7 +67,10 @@ function backendFor(store: Store): Backend {
     },
     saveStills: (stills) => saveStills(store, stills),
     noStill: noStillList(),
-    toRefresh: () => titlesToRefresh(store, 50),
+    async toRefresh() {
+      const { ratingCountryChangedAt } = await readSharedSettings(store);
+      return titlesToRefresh(store, 50, ratingCountryChangedAt);
+    },
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     room: () => usageMeter.room(),
   };
