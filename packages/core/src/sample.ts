@@ -40,6 +40,14 @@ const GENRES = ["Drama", "Comedy", "Action", "Thriller", "Sci-Fi", "Documentary"
 const LANGUAGES = ["en", "en", "en", "en", "he", "fr", "ja"];
 const FIRST = "Dana Noa Omer Lior Maya Alex Robin Sam Jamie Kim".split(" ");
 const LAST = "Shaked Barlow Quint Averson Tal Merrow Finch Oren Vale Stone".split(" ");
+/** 400, so that there are as many different people as in a real library. */
+const SURNAMES = "Ash Bel Cor Dun El Far Gil Hol Im Jor Kel Lin Mar Nor Os Pel Rav Sol Tor Ul"
+  .split(" ")
+  .flatMap((start) =>
+    "an berg cott den er field gate ham ing kin ley mont ner ov port rey son ton vik wood"
+      .split(" ")
+      .map((end) => start + end),
+  );
 const RATINGS: [number, string][] = [
   [0, "G"],
   [8, "PG"],
@@ -82,6 +90,13 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
   const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
   const between = (from: number, to: number) => from + Math.floor(random() * (to - from + 1));
   const two = (number: number) => String(number).padStart(2, "0");
+  /** Its own numbers, so that the rest of the library stays as it was. */
+  const other = randomNumbers(5);
+  const people = (most: number) =>
+    Array.from(
+      { length: 1 + Math.floor(other() * most) },
+      () => `${FIRST[Math.floor(other() * 10)]} ${SURNAMES[Math.floor(other() * 400)]}`,
+    );
   const share = (part: number) => Math.max(1, Math.round(videos * part));
 
   const library: SampleLibrary = { titles: new Map(), files: new Map(), episodes: new Map() };
@@ -104,6 +119,10 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
       overview: "A made-up story for trying out the app, about people who do not exist.",
       minimumAge: rated ? age : null,
       ratingLabel: rated ? ratingLabel : null,
+      people:
+        kind === "movie" || kind === "series"
+          ? { directors: kind === "movie" ? people(2) : [], writers: people(3), actors: people(15) }
+          : null,
       source: "claude",
       createdAt: at,
       updatedAt: at,

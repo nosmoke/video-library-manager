@@ -518,6 +518,36 @@ describe("TMDB", () => {
     expect(await tmdb.details(ref, "IL")).toMatchObject({ ratingLabel: "R", minimumAge: 17 });
   });
 
+  const crew = (job: string, name: string) => ({ job, name });
+  test("people are saved by what they did, the leading actors first", async () => {
+    const credits = {
+      cast: [{ name: "Second", order: 1 }, { name: "First", order: 0 }, { name: "" }],
+      crew: [
+        crew("Director", "One"), crew("Director", "Two"), crew("Screenplay", "One"),
+        crew("Story", "Three"), crew("Writer", "One"), crew("Novel", "Author"), crew("Producer", "Four"),
+      ],
+    }; // prettier-ignore
+    const { tmdb, asked } = answering(
+      [200, { id: 1, title: "Kite", credits }],
+      [200, { id: 2, name: "Show", credits, created_by: [{ name: "Maker" }] }],
+      [200, { id: 3, title: "Long", credits: { cast: Array.from({ length: 80 }, (_, i) => ({ name: `Actor ${i}`, order: i })) } }],
+    ); // prettier-ignore
+    const people = async (type: "movie" | "tv", id: number) =>
+      (await tmdb.details({ type, id }, "US"))!.people!;
+    expect(await people("movie", 1)).toEqual({
+      directors: ["One", "Two"],
+      writers: ["One", "Three"],
+      actors: ["First", "Second"],
+    });
+    expect(asked[0]).toContain("credits");
+    expect(await people("tv", 2)).toEqual({
+      directors: [],
+      writers: ["Maker"],
+      actors: ["First", "Second"],
+    });
+    expect((await people("movie", 3)).actors).toHaveLength(15);
+  });
+
   test("a film series lists its movies, also those without a date", async () => {
     const { tmdb, asked } = answering([
       200,
@@ -574,12 +604,14 @@ describe("TMDB", () => {
   test("a refresh keeps what the person typed, and a removed title loses TMDB's content", async () => {
     const { newTitle } = await resolve("m.mkv", answer({}), new TitleFinder());
     const edited = { ...newTitle!, name: "My name", userFields: ["name"] };
+    expect(edited.people).toEqual({ directors: [], writers: [], actors: [] });
     const fresh = refreshTitle(edited, { ...details(603, "The Matrix"), overview: "New" }, now + 5);
     expect(fresh).toMatchObject({ name: "My name", overview: "New", tmdb: { fetchedAt: now + 5 } });
     expect(fresh.tmdb!.refreshAt - now).toBeLessThan(180 * 24 * 3600 * 1000);
     expect(withoutDetails(edited, now)).toMatchObject({
       name: "My name",
       overview: null,
+      people: null,
       tmdb: null,
     });
   });
@@ -627,12 +659,16 @@ describe("series", () => {
     ...details(4607, "Lost", "tv"),
     originalName: "אבודים",
     genres: ["TMDB genre"],
+    people: { directors: [], writers: ["TMDB writer"], actors: ["TMDB actor"] },
   };
 
   test("TVmaze has the show, and TMDB only adds what it lacks", async () => {
     const sources = {
       tmdb: tmdbWith(tmdbLost),
-      tvmaze: tvmazeWith(show(123, "Lost", 4607)),
+      tvmaze: tvmazeWith({
+        ...show(123, "Lost", 4607),
+        people: { directors: [], writers: [], actors: ["Evangeline Lilly"] },
+      }),
       tmdbForClaude: true,
     };
     const found = await findTitle(sources, item("S01E01"), lost, "US");
@@ -641,6 +677,7 @@ describe("series", () => {
       confirmed: true,
       details: {
         tvmaze: { id: 123 }, ref: { id: 4607 }, genres: ["Drama"], originalName: "אבודים", ratingLabel: "PG-13",
+        people: { writers: ["TMDB writer"], actors: ["Evangeline Lilly"] },
       },
       choices: [{ key: "v123" }],
     }); // prettier-ignore
@@ -649,7 +686,7 @@ describe("series", () => {
       { item: item("S01E01"), previous: lost, choices: found.choices },
     ]);
     expect(question).toContain('"key":"v123"');
-    for (const secret of ["אבודים", "TMDB genre", "PG-13", "4607"])
+    for (const secret of ["אבודים", "TMDB genre", "TMDB writer", "PG-13", "4607"])
       expect(question).not.toContain(secret);
 
     const { newTitle, titleId } = await resolveItem(
@@ -795,6 +832,8 @@ describe("TVmaze", () => {
       [200, { ...raw, _embedded: {
         akas: [{ name: "The Shtisels", country: null }, { name: "Shtisl", country: { name: "Israel" } }, { name: "שטיסל", country: { name: "Israel" } }],
         episodes: [episode, { ...episode, number: null }],
+        cast: [{ person: { name: "Michael Aloni" } }, { person: { name: "Michael Aloni" } }],
+        crew: [{ type: "Creator", person: { name: "Ori Elon" } }, { type: "Producer", person: { name: "Dikla Barkai" } }],
       } }],
     ); // prettier-ignore
     expect(await tvmaze.search("Shtisel")).toEqual([
@@ -808,6 +847,7 @@ describe("TVmaze", () => {
         name: "Shtisel", originalName: "שטיסל", englishName: "The Shtisels", language: "he", year: 2013, external: { tvdb: 271067 },
         episodes: [{ season: 2, episode: 3, airDate: null, runtimeMinutes: 45 }],
         episodeCounts: new Map([[2, 3]]),
+        people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },
       }); // prettier-ignore
     expect(asked).toHaveLength(2);
   });

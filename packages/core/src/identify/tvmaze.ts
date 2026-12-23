@@ -9,6 +9,7 @@ import {
   dayFrom,
   list,
   maybeText,
+  namesOfPeople,
   remembering,
   yearOf,
   type Candidate,
@@ -41,6 +42,7 @@ export type TvmazeDetails = TitleDetails & {
   external: ExternalIds;
 };
 
+const person = z.object({ name: maybeText });
 const place = z.object({ country: z.object({ name: maybeText }).nullish() }).nullish();
 const showSchema = z.object({
   id: z.number().int().positive(),
@@ -60,6 +62,8 @@ const showSchema = z.object({
 type RawShow = z.infer<typeof showSchema>;
 const detailsSchema = showSchema.extend({
   _embedded: z.object({
+    cast: list(z.object({ person })),
+    crew: list(z.object({ type: maybeText, person })),
     akas: list(z.object({ name: z.string(), country: z.object({ name: z.string() }).nullish() })),
     episodes: list(
       z.object({
@@ -214,11 +218,13 @@ export function createTvmaze({
   /** Everything about a show, with its episodes. */
   const details = (id: number): Promise<TvmazeDetails | null> =>
     once(`show ${id}`, async () => {
-      const raw = await request(`shows/${id}?embed[]=akas&embed[]=episodes`);
+      const raw = await request(
+        `shows/${id}?embed[]=akas&embed[]=episodes&embed[]=cast&embed[]=crew`,
+      );
       if (raw === null) return null;
       const found = detailsSchema.parse(raw);
       const show = showFrom(found);
-      const { akas } = found._embedded;
+      const { akas, cast, crew } = found._embedded;
       const language = languageCode(show.language);
       const episodes = found._embedded.episodes.flatMap((episode): EpisodeInfo[] =>
         typeof episode.number === "number"
@@ -249,6 +255,20 @@ export function createTvmaze({
         minimumAge: null,
         ratingLabel: null,
         posterPath: null,
+        people: {
+          directors: [],
+          // "Developer" is who made it from something else, such as a foreign series.
+          writers: namesOfPeople(
+            crew
+              .filter(({ type }) => type === "Creator" || type === "Developer")
+              .map((each) => each.person),
+            "writers",
+          ),
+          actors: namesOfPeople(
+            cast.map((each) => each.person),
+            "actors",
+          ),
+        },
         seasons: [...counts.keys()],
         isEnded: found.status === "Ended",
         names: [show.name, ...akas.map((aka) => aka.name)],

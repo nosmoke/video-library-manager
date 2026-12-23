@@ -183,6 +183,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
                   ))}
               </div>
             )}
+            <People item={item} />
             {record?.overview && <p dir="auto">{record.overview}</p>}
             {ignoredCount > 0 && (
               <p className="remark">
@@ -205,6 +206,36 @@ function Details({ item, route }: { item: Item; route: Route }) {
         )}
       </article>
     </CorrectionArea>
+  );
+}
+
+/** Who made it. Each name searches for everything with that person. */
+function People({ item }: { item: Item }) {
+  const { directors, writers, actors } = item;
+  const roles = [
+    [directors.length > 1 ? "Directors" : "Director", directors],
+    [item.kind === "series" ? "Created by" : writers.length > 1 ? "Writers" : "Writer", writers],
+    ["Cast", actors],
+  ] as const;
+  if (roles.every(([, names]) => names.length === 0)) return null;
+  return (
+    <dl className="people">
+      {roles.map(
+        ([role, names]) =>
+          names.length > 0 && (
+            <Fragment key={role}>
+              <dt>{role}</dt>
+              <dd data-arrows>
+                {names.map((name) => (
+                  <a key={name} href={href("search", null, new URLSearchParams({ q: name }))}>
+                    <bdi>{name}</bdi>
+                  </a>
+                ))}
+              </dd>
+            </Fragment>
+          ),
+      )}
+    </dl>
   );
 }
 

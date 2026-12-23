@@ -2,7 +2,7 @@
  * Looks up answers and checks the results against what the names and the scan
  * say. Claude then checks what this plain code could not settle; see choices.ts.
  */
-import type { EpisodeInfo, ReviewReason, TitleKind } from "../format.ts";
+import type { EpisodeInfo, People, ReviewReason, TitleKind } from "../format.ts";
 import { choiceFromShow, choiceFromTmdb, choiceKeysOf, type Choice } from "./choices.ts";
 import type { Answer, QuestionItem } from "./claude.ts";
 import { normalizeName, parseEpisode } from "./names.ts";
@@ -181,9 +181,21 @@ const fillGaps = (show: TvmazeDetails, tmdb: TmdbDetails | null): TitleDetails =
     overview: show.overview ?? tmdb.overview,
     minimumAge: tmdb.minimumAge,
     ratingLabel: tmdb.ratingLabel,
+    people: joinPeople(show.people, tmdb.people),
     names: [...show.names, ...tmdb.names],
   }),
 });
+
+/** Whoever TVmaze does not name comes from TMDB. */
+function joinPeople(show: People | undefined, tmdb: People | undefined): People {
+  const either = (role: "directors" | "writers" | "actors") =>
+    show?.[role].length ? show[role] : (tmdb?.[role] ?? []);
+  return {
+    directors: either("directors"),
+    writers: either("writers"),
+    actors: either("actors"),
+  };
+}
 
 const FITS: Fit[] = ["bad", "unknown", "good"];
 

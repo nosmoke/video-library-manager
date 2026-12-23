@@ -39,6 +39,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   filmSeriesPoster: null,
   filmSeriesId: null,
   outline: null,
+  people: null,
   addedAt: 1,
   ...change,
 });
@@ -120,6 +121,32 @@ test("search finds every name, the performer, the year and files", () => {
 
 test("the best match comes first, and owned titles before others", () => {
   expect(find("harbor")).toEqual(["The Harbor", "Harbor Lights", "Harbor Wanted"]);
+});
+
+test("people are found by their full or partial name, and by what they did", () => {
+  const people = (directors: string[], writers: string[], actors: string[]) => ({
+    people: { directors, writers, actors },
+  });
+  const made = buildCatalog(
+    new Map([
+      ["a", title({ name: "Kite", ...people(["Dana Finch"], ["Dana Finch"], ["Chris Vale"]) })],
+      ["b", title({ name: "Meadow", ...people([], [], ["José Tal", "Dana Finch"]) })],
+      ["c", title({ name: "Finch", ...people(["Kim Evans"], [], ["Chris Stone"]) })],
+      ["d", title({ name: "Nobody looked" })],
+    ]),
+    new Map(),
+  );
+  const search = (query: string) => names(searchCatalog(made, query));
+  expect(search("dana finch")).toEqual(["Kite", "Meadow"]);
+  expect(search("finch")).toEqual(["Finch", "Kite", "Meadow"]); // the title first
+  expect(search("jose")).toEqual(["Meadow"]);
+  expect(search("kite vale")).toEqual(["Kite"]); // a title and a person
+  expect(search("chris evans")).toEqual([]); // two people
+  const pick = (id: string, value: string) =>
+    names(filterItems(made.items, FACETS, new Map([[id, new Set([value])]])));
+  expect(pick("director", "Dana Finch")).toEqual(["Kite"]);
+  expect(pick("writer", "Dana Finch")).toEqual(["Kite"]);
+  expect(pick("actor", "Dana Finch")).toEqual(["Meadow"]);
 });
 
 test("filters: any value within one, all of them together", () => {

@@ -95,6 +95,30 @@ test("filters find audio languages and videos without subtitles", async ({ page 
   await expect(page.locator(".tracks").first()).toHaveText("Audio: Hebrew 5.1 · No subtitles");
 });
 
+test("the people of a movie lead to all their titles, and filter them", async ({ page }) => {
+  const person = withExtras.actors[0]!;
+  const involved = catalog.items.filter((item) =>
+    [item.directors, item.writers, item.actors].some((names) => names.includes(person)),
+  );
+  await open(page, `title/${withExtras.target.id}`);
+  await page.locator(".people").getByRole("link", { name: person, exact: true }).last().click();
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(cards(page).filter({ hasText: withExtras.name }).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${involved.length} results?$`))).toBeVisible();
+
+  const acted = movies.filter((item) => item.actors.includes(person));
+  await page.goto("/#/movies");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  const actors = filters.getByRole("group", { name: "Actor" });
+  await expect(actors.getByRole("checkbox")).toHaveCount(8);
+  await actors.getByRole("searchbox").fill(person.toLowerCase());
+  await actors.getByRole("checkbox", { name: person }).check();
+  await filters.getByRole("button", { name: /^Show/ }).click();
+  await expect(page.getByText(new RegExp(`^${acted.length} movies?$`))).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Remove the filter Actor/ })).toBeVisible();
+});
+
 test("search follows typing, in either language", async ({ page }) => {
   await open(page, "home");
   const box = page.getByRole("searchbox");

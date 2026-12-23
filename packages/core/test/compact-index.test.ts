@@ -24,6 +24,7 @@ const title = titleSchema.parse({
   tmdb: { type: "tv", id: 1, posterPath: "/poster.jpg", fetchedAt: now },
   tvmaze: { id: 526, posterPath: "481/12.jpg" },
   filmSeries: { name: null },
+  people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },
   source: "tmdb",
   createdAt: now,
   updatedAt: now,
@@ -72,6 +73,7 @@ test("a title survives packing", () => {
     filmSeriesPoster: null,
     filmSeriesId: null,
     outline: null,
+    people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },
     addedAt: now,
   });
 });
@@ -100,6 +102,14 @@ test("a file survives packing", () => {
   });
   const extra = { ...file, label: "Making of", edition: "4K" };
   expect(unpackFile(packFile(extra))).toMatchObject({ label: "Making of", edition: "4K" });
+});
+
+test("people nobody looked for differ from a title without any", () => {
+  const people = (value: typeof title.people) =>
+    unpackTitle(packTitle({ ...title, people: value })).people;
+  const none = { directors: [], writers: [], actors: [] };
+  expect(people(null)).toBeNull();
+  expect(people(none)).toEqual(none);
 });
 
 test("an entry from before label and edition still opens", () => {
@@ -147,8 +157,10 @@ test("20,000 videos fit in 32 records, well below 1 MiB each", () => {
     const path = `TV Shows/סדרה עם שם ארוך ${i % 300}/Season 01/Some.Long.Release.Name.S01E${i}.1080p.WEB-DL.x264-GROUP.mkv`;
     add(`file-id-${i}-abcdefgh`, packFile({ ...file, path, ...tracks }));
   }
-  for (let i = 0; i < 9_000; i++) add(`title-id-${i}-abcdefgh`, packTitle(title));
+  const some = (count: number) => Array.from({ length: count }, (_, i) => `Firstname Lastname${i}`);
+  const people = { directors: some(2), writers: some(3), actors: some(15) };
+  for (let i = 0; i < 9_000; i++) add(`title-id-${i}-abcdefgh`, packTitle({ ...title, people }));
 
   expect(sizes.size).toBe(INDEX_SHARDS);
-  expect(Math.max(...sizes.values())).toBeLessThan(300_000);
+  expect(Math.max(...sizes.values())).toBeLessThan(350_000);
 });

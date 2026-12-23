@@ -3,7 +3,7 @@
  * refreshed within six months; see "Settled choices" in ROADMAP.md.
  */
 import { z } from "zod";
-import type { EpisodeInfo, Title } from "../format.ts";
+import type { EpisodeInfo, People, Title } from "../format.ts";
 import type { FilmPart } from "../releases.ts";
 import { normalizeName } from "./names.ts";
 import type { ExternalIds } from "./tvmaze.ts";
@@ -42,6 +42,19 @@ export const yearOf = (date: string | null) =>
 export const dayFrom = (date: string | null): string | null =>
   date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
 
+const person = z.object({ name: maybeText });
+
+const MOST_PEOPLE = { directors: 5, writers: 5, actors: 15 };
+
+/** Everyone once, and only as many as the index has room for. */
+export const namesOfPeople = (
+  people: { name: string | null }[],
+  most: keyof typeof MOST_PEOPLE,
+): string[] => [...new Set(people.flatMap(({ name }) => name ?? []))].slice(0, MOST_PEOPLE[most]);
+
+/** Whoever wrote the movie itself, and not the novel or the characters it is based on. */
+const WRITING = new Set(["Writer", "Co-Writer", "Screenplay", "Story", "Teleplay"]);
+
 const candidateSchema = z.object({
   id: z.number().int().positive(),
   title: maybeText,
@@ -63,6 +76,14 @@ const detailsSchema = candidateSchema.extend({
   belongs_to_collection: z
     .object({ id: z.number().int().positive(), name: maybeText, poster_path: maybeText })
     .nullish(),
+  /** Of a series, the cast is that of its newest season. */
+  credits: z
+    .object({
+      cast: list(person.extend({ order: z.number().nullish() })),
+      crew: list(person.extend({ job: maybeText })),
+    })
+    .nullish(),
+  created_by: list(person),
   seasons: list(
     z.object({
       season_number: z.number().int().nonnegative(),
@@ -133,6 +154,7 @@ export type TitleDetails = Pick<
   tvmaze?: { id: number; posterPath: string | null } | null;
   /** The film series of a movie; null or missing when TMDB has none. */
   filmSeries?: Title["filmSeries"];
+  people?: People;
   /** Null or missing when they still have to be fetched from TMDB. */
   episodes?: EpisodeInfo[] | null;
   seasons: number[];
@@ -237,7 +259,7 @@ export function createTmdb(
     const ref = { type, id };
     const ratings = ref.type === "tv" ? "content_ratings,external_ids" : "release_dates";
     const raw = await request(`${ref.type}/${ref.id}`, {
-      append_to_response: `${ratings},alternative_titles,translations`,
+      append_to_response: `${ratings},credits,alternative_titles,translations`,
     });
     if (raw === null) return null;
     const found = detailsSchema.parse(raw);
@@ -262,6 +284,7 @@ export function createTmdb(
       ...ratingFor(labels, country),
       posterPath: found.poster_path,
       filmSeries: filmSeriesFrom(found.belongs_to_collection),
+      people: peopleFrom(found, type),
       external: {
         imdb: found.external_ids?.imdb_id ?? null,
         tvdb: found.external_ids?.tvdb_id ?? null,
@@ -347,6 +370,30 @@ export function createTmdb(
     findSeries: (ids: ExternalIds) => once(`find ${ids.tvdb} ${ids.imdb}`, () => findSeries(ids)),
     films: (id: number) => once(`films ${id}`, () => films(id)),
     episodes,
+  };
+}
+
+function peopleFrom(
+  { credits, created_by }: z.infer<typeof detailsSchema>,
+  type: TmdbType,
+): People {
+  const { cast = [], crew = [] } = credits ?? {};
+  const isMovie = type === "movie";
+  return {
+    directors: isMovie
+      ? namesOfPeople(
+          crew.filter(({ job }) => job === "Director"),
+          "directors",
+        )
+      : [],
+    writers: namesOfPeople(
+      isMovie ? crew.filter(({ job }) => job !== null && WRITING.has(job)) : created_by,
+      "writers",
+    ),
+    actors: namesOfPeople(
+      cast.toSorted((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || 0),
+      "actors",
+    ),
   };
 }
 

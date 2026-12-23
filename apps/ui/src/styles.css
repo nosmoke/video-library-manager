@@ -520,6 +520,22 @@ select {
   color: var(--quiet);
   font-size: 0.92rem;
 }
+.people {
+  align-items: start;
+  gap: 0 1.5rem;
+  margin: 1rem 0;
+}
+.people :is(dt, a) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 40px;
+  min-height: 36px;
+}
+.people dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
 .seasons {
   margin-top: 2rem;
 }
@@ -894,6 +910,9 @@ dialog::backdrop {
   margin-bottom: 0.5rem;
   padding: 0;
   font-weight: 600;
+}
+.drawer input[type="search"] {
+  width: 100%;
 }
 .option {
   display: flex;
@@ -1297,6 +1316,9 @@ details {
   .no-poster {
     padding: 0.5rem;
     font-size: 0.85rem;
+  }
+  .people {
+    grid-template-columns: minmax(0, 1fr);
   }
   .title-page > header {
     grid-template-columns: 112px minmax(0, 1fr);

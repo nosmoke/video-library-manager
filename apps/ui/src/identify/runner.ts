@@ -423,17 +423,17 @@ export class Runner {
     await save();
   }
 
-  /** Titles that were saved before this app knew TVmaze, film series and what is missing. */
+  /** Titles that were saved before this app knew TVmaze, film series, what is missing and people. */
   #outdated(): ({ id: string } & TitleRefs)[] {
     return [...this.#library!.titles]
-      .flatMap(([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline }]) => {
+      .flatMap(([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline, people }]) => {
         if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
         const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
         const isKnown =
           type === "tv"
             ? tvmaze !== null && outline !== null
             : filmSeries === "" || filmSeriesId !== null;
-        if (isKnown) return [];
+        if (isKnown && people) return [];
         return [
           {
             id,

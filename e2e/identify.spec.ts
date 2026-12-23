@@ -62,7 +62,7 @@ const EPISODES = [1, 2, 3, 4].map((number) => ({
   name: `Part ${number}`,
   airdate: number < 4 ? "2004-09-22" : "2999-01-01",
 }));
-const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg", belongs_to_collection: { id: 2344, name: "The Matrix Collection" } }; // prettier-ignore
+const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg", credits: { cast: [{ name: "Keanu Reeves", order: 0 }], crew: [{ job: "Director", name: "Lana Wachowski" }] }, belongs_to_collection: { id: 2344, name: "The Matrix Collection" } }; // prettier-ignore
 
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
@@ -231,6 +231,8 @@ test("scanned videos are identified, and a correction survives moving and rescan
   expect(questions).toHaveLength(2);
 
   const titles = JSON.stringify(await list(`libraries/${uid}/titles`));
+  for (const name of ["Keanu Reeves", "Lana Wachowski"]) expect(titles).toContain(name);
+  expect(JSON.stringify(questions)).not.toContain("Keanu Reeves");
   expect(titles).toContain('"minimumAge":{"integerValue":"14"}');
   expect(titles).toContain('"name":{"stringValue":"The Matrix"},"tmdbId":{"integerValue":"2344"}');
 });
