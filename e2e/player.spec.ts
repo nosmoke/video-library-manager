@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SECONDS, closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
@@ -72,23 +79,22 @@ function disc(name: "dvd" | "blu-ray", ...path: string[]): string {
   return place;
 }
 
-async function playDisc(file: string, player: object, forMs: number): Promise<Report> {
+async function playDisc(file: string, player: object, close?: () => Promise<void>) {
   const id = await call<number>("play_video", { folder, file, player });
   const ended = call<Report>("playback_report", { id });
-  if (forMs > 0) {
-    await wait(forMs);
-    closeMpc();
-  }
+  await close?.();
   const report = await ended;
   await call("playback_saved", { id });
   return report;
 }
 
+const closeAfter = (ms: number) => () => wait(ms).then(closeMpc);
+
 const DISC_FOLDER = ["Discs", "It's 100% #1, é סרט"];
 
 test("MPC plays a DVD folder, and the movie on it is measured", async () => {
   const place = disc("dvd", ...DISC_FOLDER, "DVD");
-  const report = await playDisc(join(place, "VIDEO_TS"), mpc, 22_000);
+  const report = await playDisc(join(place, "VIDEO_TS"), mpc, closeAfter(22_000));
   // Further than the trailer is long.
   expect(report.furthestSeconds).toBeGreaterThan(6);
   expect(report.furthestSeconds).toBeLessThan(25);
@@ -98,29 +104,49 @@ test("MPC plays a DVD folder, and the movie on it is measured", async () => {
 
 test("MPC plays the movie of a Blu-ray folder", async () => {
   const place = disc("blu-ray", ...DISC_FOLDER, "Blu-ray");
-  const report = await playDisc(join(place, "BDMV"), mpc, 14_000);
+  const report = await playDisc(join(place, "BDMV"), mpc, closeAfter(14_000));
   expect(report.durationSeconds).toBeCloseTo(SECONDS, -1);
   expect(report.furthestSeconds).toBeGreaterThan(3);
 });
 
-for (const [name, start] of [
-  ["dvd", "VIDEO_TS"],
-  ["blu-ray", "BDMV"],
-] as const) {
-  test(`VLC plays a disc folder to its end: ${name}`, async () => {
-    const program = await call<string | null>("find_player", { preset: "vlc" });
-    expect(program).toBeTruthy();
-    const player = {
-      preset: "vlc",
-      path: "",
-      arguments: ["--no-qt-privacy-ask", "--play-and-exit"],
-    };
-    const place = disc(name, ...DISC_FOLDER, `${name} in VLC`);
-    const report = await playDisc(join(place, start), player, 0);
+test.describe("VLC", () => {
+  /** Asks VLC to close, as a person would, or else ends it. */
+  const closeVlc = (...how: string[]) => {
+    try {
+      execFileSync("taskkill", [...how, "/IM", "vlc.exe"], { stdio: "ignore" });
+    } catch {
+      // None was open.
+    }
+  };
+  const vlc = (...more: string[]) => ({
+    preset: "vlc",
+    path: "",
+    arguments: ["--no-qt-privacy-ask", ...more],
+  });
+  test.afterEach(() => closeVlc("/F"));
+
+  test("plays a DVD folder to its end", async () => {
+    const place = disc("dvd", ...DISC_FOLDER, "DVD in VLC");
+    const report = await playDisc(join(place, "VIDEO_TS"), vlc("--play-and-exit"));
     // It would close at once, or never, if it could not open the disc.
     expect(report.openSeconds).toBeGreaterThan(SECONDS - 2);
   });
-}
+
+  test("plays a Blu-ray folder", async () => {
+    const place = disc("blu-ray", ...DISC_FOLDER, "Blu-ray in VLC");
+    const log = join(folder, "vlc.log");
+    const player = vlc("--file-logging", "--log-verbose=2", `--logfile=${log}`);
+    // A Blu-ray goes on until it is closed, so VLC's own log tells what it played.
+    const report = await playDisc(join(place, "BDMV"), player, async () => {
+      // It says this when the movie follows the trailer.
+      await expect
+        .poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""), { timeout: 40_000 })
+        .toContain("Reusing ES");
+      closeVlc();
+    });
+    expect(report.openSeconds).toBeGreaterThan(4);
+  });
+});
 
 test("a problem is explained by its cause", async () => {
   const problem = (args: object) =>
