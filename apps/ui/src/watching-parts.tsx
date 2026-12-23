@@ -5,6 +5,7 @@ import {
   watchedAt,
   type EpisodeInfo,
   type Facet,
+  type FilmSeries,
   type Gap,
   type Item,
   type ItemTarget,
@@ -52,6 +53,19 @@ export function ItemMarks({ target }: { target: ItemTarget }) {
           <Icon path={icon} />
         </span>
       ))}
+    </span>
+  );
+}
+
+/** Shown when every movie of a film series is watched. */
+export function FilmSeriesMark({ series }: { series: FilmSeries }) {
+  const { library, watching } = useCommands();
+  if (!series.movies.every(({ target }) => isWatched(library, watching.items, target))) return null;
+  return (
+    <span className="marks">
+      <span role="img" aria-label="Watched" title="Watched">
+        <Icon path={ICONS.watched} />
+      </span>
     </span>
   );
 }

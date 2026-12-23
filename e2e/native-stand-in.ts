@@ -17,7 +17,7 @@ interface Pc {
   /** Where find_folders looks: in these folders and one level below. */
   drives?: string[];
   readOnly?: boolean;
-  /** Before 0.7.4, the files of a DVD were listed one by one. */
+  /** Before 0.7.6, the files of a DVD were listed one by one. */
   listsDiscs?: () => boolean;
 }
 

@@ -5,12 +5,14 @@ import {
   SORTS,
   facetOptions,
   filterItems,
+  gather,
   searchCatalog,
   sortItems,
   type Catalog,
   type Facet,
   type Item,
   type SectionId,
+  type Shown,
   type Selection,
   type SortId,
 } from "@vlm/core";
@@ -50,8 +52,10 @@ const startsWithOwned = (page: string) => isSection(page) && page !== "trailers"
 export interface Browsing {
   /** Before the filters. */
   pool: Item[];
-  /** What to show, in order. */
+  /** What the filters leave, in order. */
   items: Item[];
+  /** The same in order, with the movies of a film series together. */
+  shown: Shown[];
   selection: Selection;
   /** Null for search results in order of relevance. */
   sort: SortId | null;
@@ -87,6 +91,12 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
   return {
     pool,
     items: sort === null ? base : sortItems(base, sort, descending),
+    shown:
+      sort === null
+        ? base
+        : page === "movies"
+          ? gather(catalog, base, sort, descending)
+          : sortItems(base, sort, descending),
     selection,
     sort,
     descending,
