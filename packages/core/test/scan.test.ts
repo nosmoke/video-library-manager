@@ -42,8 +42,9 @@ function plan({ known = [], disk = [], other, unreadable = [] }: Case): Promise<
       if (text !== null) found.set(placeKey(rootId, path), facts(text));
       return { path, size: text?.length ?? 0, modifiedAt: 5 };
     });
-  const roots = [{ rootId: "r", files: list("r", disk), unreadable }];
-  if (other) roots.push({ rootId: "other", files: list("other", other), unreadable: [] });
+  const roots = [{ rootId: "r", files: list("r", disk), subtitles: [], unreadable }];
+  if (other)
+    roots.push({ rootId: "other", files: list("other", other), subtitles: [], unreadable: [] });
   return planScan({
     roots,
     known: new Map(known.map(([id, at]) => [id, typeof at === "string" ? entry(at) : at])),
