@@ -36,7 +36,7 @@ position, and streaming to the website.
 - Closing the app during a video only hides it until the player closes, so the viewing is saved.
 - Profiles have no PIN.
 - Each Google account has its own library. Nothing is shared between accounts.
-- Claude gets only file and folder names. The app runs the Claude Code that the person installed and
+- Claude gets file and folder names, and the few details below about the titles that were found. The app runs the Claude Code that the person installed and
   signed in to, unmodified, or uses their own API key. It never offers a Claude login of its own.
 - Movies come from TMDB and series from TVmaze. TMDB adds the age rating and other gaps of a series, and
   is used alone for one that TVmaze lacks or numbers differently from the files.
@@ -48,7 +48,11 @@ position, and streaming to the website.
 - An extra is never looked up by its own name, only the movie or series it belongs to.
 - Scanning and identification share the free daily limit: while videos wait to be identified, a scan
   uses at most 40% of the day's writes, and both stop at 80%.
-- TMDB content is never sent to Claude, and is refreshed well within six months. Its notice is on the
+- Of TMDB's results, Claude sees only the title, the original title and the year, to choose the right
+  one when the year and the running time do not settle it. Descriptions, reviews and images are never
+  sent, and nothing is used to train a model. `choices.ts` is the only place that does this, and a
+  switch on the Identification page turns it off.
+- TMDB content is refreshed well within six months. Its notice is on the
   About page. Each account uses its own TMDB key.
 - TVmaze needs no key. Its data is licensed under CC BY-SA 4.0, with a credit on the About page, and
   may be shown to Claude.

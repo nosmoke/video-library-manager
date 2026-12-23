@@ -243,7 +243,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
   }); // prettier-ignore
   const shows = [show(1, 2004), show(2, 2012)];
   const askAgain = vi.fn<Backend["askAgain"]>((retries) =>
-    Promise.resolve(retries.map(({ previous }) => ({ ...previous, show: 2 }))),
+    Promise.resolve(retries.map(({ previous }) => ({ ...previous, choice: "v2" }))),
   );
   const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
   const tmdbShow = { ...show(0, 2004), ref: { type: "tv", id: 7 }, tvmaze: undefined };
@@ -289,7 +289,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
     false,
   );
   await runner.start();
-  expect(askAgain.mock.calls[0]![0][0]!.shows).toHaveLength(2);
+  expect(askAgain.mock.calls[0]![0][0]!.choices).toHaveLength(2);
   expect(found).toEqual([[2012, null]]);
   expect(saveRefreshed).toHaveBeenCalledTimes(1);
   expect(saveRefreshed.mock.calls[0]![0]).toMatchObject([

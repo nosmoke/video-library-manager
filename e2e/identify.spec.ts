@@ -11,7 +11,7 @@ type Entry = {
   n: number;
   path: string;
   episodes?: number;
-  shows?: { id: number; about: string }[];
+  choices?: { key: string; about: string }[];
 };
 let questions: Entry[][];
 
@@ -21,7 +21,7 @@ const PIXEL =
 function claude({ question }: { question: string }) {
   const entries = JSON.parse(question) as Entry[];
   questions.push(entries);
-  const items = entries.map(({ n, path, episodes, shows }) => {
+  const items = entries.map(({ n, path, episodes, choices }) => {
     if (episodes)
       return {
         n,
@@ -30,7 +30,7 @@ function claude({ question }: { question: string }) {
         title: "Lost",
         year: 2004,
         confidence: 1,
-        ...(shows && { show: shows[0]!.id }),
+        ...(choices && { choice: choices[0]!.key }),
       };
     if (path.includes("Home/"))
       return {
@@ -146,9 +146,17 @@ test("scanned videos are identified, and a correction survives moving and rescan
   await page.getByRole("button", { name: "Save" }).first().click();
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+  const share = page.getByLabel("Let Claude choose between TMDB’s results");
+  await expect(share).toBeChecked();
+  await share.click();
+  await expect(share).not.toBeChecked();
+  const settings = `libraries/${await ownerId()}/settings`;
+  await expect
+    .poll(async () => (await list(settings)).some(({ fields }) => fields.tmdbForClaude))
+    .toBe(true);
   // The second question is about the show that TVmaze found.
   expect(questions).toHaveLength(2);
-  expect(questions[1]).toMatchObject([{ shows: [{ id: 123, about: "From TVmaze" }] }]);
+  expect(questions[1]).toMatchObject([{ choices: [{ key: "v123", about: "From TVmaze" }] }]);
   expect(JSON.stringify(questions)).not.toContain("Only in TMDB");
   expect(questions[0]!.map((entry) => entry.episodes)).toEqual([
     undefined,

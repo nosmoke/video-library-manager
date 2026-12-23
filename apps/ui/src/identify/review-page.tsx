@@ -19,7 +19,7 @@ const REASONS: Record<ReviewReason, string> = {
   episodes: "This series does not have these episodes.",
   "second-guess": "The first idea did not fit, so this is a second guess.",
   "no-number": "The episode number is not known.",
-  disagreed: "Claude doubts that this is the right show.",
+  disagreed: "Claude doubts that this is the right title.",
 };
 
 export function ReviewPage() {

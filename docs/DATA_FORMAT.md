@@ -66,7 +66,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that
   there is no rating.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
-  Claude API key, if any, stays in Windows Credential Manager.
+  Claude API key, if any, stays in Windows Credential Manager. `tmdbForClaude` says whether Claude may
+  see the titles and years that TMDB found.
 - Only one file of a title without a poster gets a still image.
 
 ## Ignored videos

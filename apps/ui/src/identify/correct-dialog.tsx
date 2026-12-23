@@ -133,7 +133,11 @@ async function targetFor(
     return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
   }
   const { candidate } = choice;
-  const sources = { tmdb: tmdbWith(settings.tmdbKey), tvmaze: createTvmaze() };
+  const sources = {
+    tmdb: tmdbWith(settings.tmdbKey),
+    tvmaze: createTvmaze(),
+    tmdbForClaude: false,
+  };
   const isShow = choice.from === "tvmaze";
   const refs = isShow
     ? { tmdb: null, tvmaze: { id: candidate.id } }
