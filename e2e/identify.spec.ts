@@ -1,0 +1,169 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdtemp, rename, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
+import { putVideos, standInForNative } from "./native-stand-in.ts";
+
+/** Scans, identifies and corrects, with stand-ins for Claude Code and TMDB. */
+let folder: string;
+let questions: { n: number; path: string; episodes?: number }[][];
+
+const PIXEL =
+  "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
+
+function claude({ question }: { question: string }) {
+  const entries = JSON.parse(question) as (typeof questions)[number];
+  questions.push(entries);
+  const items = entries.map(({ n, path, episodes }) => {
+    if (episodes)
+      return { n, kind: "series", role: "main", title: "Lost", year: 2004, confidence: 1 };
+    if (path.includes("Home/"))
+      return {
+        n,
+        kind: "home-video",
+        role: "main",
+        title: "clip",
+        label: "A trip",
+        confidence: 0.9,
+      };
+    const role = path.includes("railer") ? "trailer" : "main";
+    return { n, kind: "movie", role, title: "The Matrix", year: 1999, confidence: 0.9 };
+  });
+  return JSON.stringify({ is_error: false, structured_output: { items } });
+}
+
+const LOST = {
+  id: 4607, name: "Lost", original_name: "Lost", first_air_date: "2004-09-22", poster_path: "/lost.jpg",
+  seasons: [{ season_number: 1 }],
+  "season/1": { episodes: [{ season_number: 1, episode_number: 1, name: "Pilot" }] },
+}; // prettier-ignore
+const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-31", poster_path: "/matrix.jpg" }; // prettier-ignore
+
+test.beforeEach(async ({ page }) => {
+  await clearDatabase();
+  questions = [];
+  folder = await mkdtemp(join(tmpdir(), "vlm-"));
+  await standInForNative(page, () => folder, {
+    has_claude_api_key: () => false,
+    ask_claude: claude,
+    still_image: ({ path }: { path: string }) =>
+      path.includes("damaged") ? null : { width: 1, height: 1, image: PIXEL },
+  });
+  await page.route("https://image.tmdb.org/**", (route) => route.abort());
+  await page.route("https://api.themoviedb.org/3/**", (route) => {
+    const url = new URL(route.request().url());
+    const title = url.pathname.includes("/tv") ? LOST : MATRIX;
+    const name = "name" in title ? title.name : title.title;
+    const results = url.searchParams.get("query") === name ? [title] : [];
+    return route.fulfill({
+      json: url.pathname.includes("/search/") ? { results } : title,
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
+  });
+});
+test.afterEach(() => rm(folder, { recursive: true, force: true }));
+
+async function scan(page: Page, result: string) {
+  await page.getByRole("link", { name: "This PC" }).first().click();
+  await page.getByRole("button", { name: "Scan now" }).click();
+  await expect(page.getByRole("main").getByText(`Scan finished: ${result}`)).toBeVisible({
+    timeout: 20_000,
+  });
+}
+
+async function readFiles() {
+  const files = await list(`libraries/${await ownerId()}/files`);
+  return Object.fromEntries(
+    files.map(({ fields }) => {
+      const value = (name: string) => Object.values(fields[name] ?? { none: null })[0] as unknown;
+      return [
+        String(value("path")),
+        {
+          titleId: value("titleId"),
+          role: value("role"),
+          by: value("identifiedBy"),
+          still: value("hasThumbnail"),
+        },
+      ];
+    }),
+  );
+}
+
+test("scanned videos are identified, and a correction survives moving and rescanning", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await putVideos(folder, [
+    "Movies/The.Matrix.1999.mkv",
+    "Movies/The Matrix trailer.mp4",
+    "TV/Lost.S01E01.mkv",
+    "TV/Lost.S01E02.mkv",
+    "Home/clip.mkv",
+    "Home/damaged.mkv",
+  ]);
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "This PC" }).first().click();
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "6 new.");
+
+  await page.getByRole("link", { name: "Identification" }).click();
+  await expect(page.getByText("6 videos are not identified yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
+  await page.getByLabel("TMDB key").fill("0".repeat(32));
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]!.map((entry) => entry.episodes)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    2,
+  ]);
+
+  const files = await readFiles();
+  const matrix = files["Movies/The.Matrix.1999.mkv"]!;
+  expect(files["Movies/The Matrix trailer.mp4"]).toMatchObject({
+    titleId: matrix.titleId,
+    role: "trailer",
+  });
+  expect(files["TV/Lost.S01E01.mkv"]!.titleId).toBe(files["TV/Lost.S01E02.mkv"]!.titleId);
+  expect(files["Home/clip.mkv"]!.titleId).not.toBe(files["Home/damaged.mkv"]!.titleId);
+  await expect
+    .poll(async () => (await readFiles())["Home/clip.mkv"]!.still, { timeout: 30_000 })
+    .toBe(true);
+  const uid = await ownerId();
+  expect(await list(`libraries/${uid}/thumbnails`)).toHaveLength(1);
+
+  // The person says that the trailer is something else.
+  const trailer = files["Movies/The Matrix trailer.mp4"]!;
+  expect(trailer.by).toBe("claude");
+  const record = (await list(`libraries/${uid}/files`)).find(({ fields }) =>
+    JSON.stringify(fields.path).includes("trailer"),
+  )!;
+  await fetch(
+    `http://127.0.0.1:8080/v1/${record.name}?updateMask.fieldPaths=identifiedBy&updateMask.fieldPaths=role`,
+    {
+      method: "PATCH",
+      headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fields: { identifiedBy: { stringValue: "user" }, role: { stringValue: "featurette" } },
+      }),
+    },
+  );
+  await rename(join(folder, "Movies/The Matrix trailer.mp4"), join(folder, "Movies/Renamed.mp4"));
+  await putVideos(folder, ["TV/Lost.S01E03.mkv"]);
+  await scan(page, "1 new, 1 moved.");
+  await expect
+    .poll(async () => (await readFiles())["TV/Lost.S01E03.mkv"]!.titleId, { timeout: 30_000 })
+    .toBe(files["TV/Lost.S01E01.mkv"]!.titleId);
+  expect((await readFiles())["Movies/Renamed.mp4"]).toMatchObject({
+    titleId: matrix.titleId,
+    role: "featurette",
+    by: "user",
+  });
+  // The new episode of a known series needed no question.
+  expect(questions).toHaveLength(1);
+});

@@ -195,7 +195,7 @@ dd {
 }
 
 /* Forms */
-:is(input:not([type="radio"], [type="checkbox"]), select) {
+:is(.field, .fields) :is(input, select) {
   width: 100%;
   min-height: 44px;
   padding: 0 0.75rem;
@@ -204,10 +204,6 @@ dd {
   background: var(--ground);
   border: 1px solid var(--line);
   border-radius: 8px;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .field {
   display: flex;
@@ -252,11 +248,6 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
-progress {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
 .review {
   padding: 0;
   list-style: none;
@@ -342,6 +333,213 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
+}
+
+/* Choosing and scanning library folders. */
+.folders {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 50rem;
+  padding: 0;
+  list-style: none;
+}
+.folders li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.folders li > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.folders h3 {
+  margin: 0;
+  color: var(--text);
+}
+.folders p {
+  margin: 0.15rem 0 0;
+  color: var(--quiet);
+}
+.scan {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+.scan > div {
+  flex: 1;
+  max-width: 40rem;
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.danger {
+  border-color: #e5645c;
+}
+.question {
+  width: min(30rem, calc(100% - 2rem));
+  padding: 1.5rem;
+  border-radius: 12px;
+}
+.question h2 {
+  margin-top: 0;
+}
+.question form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+details {
+  margin-top: 1rem;
+}
+
+/* The list of files. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+.filters input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--accent);
+}
+input[type="search"],
+select {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.filters input[type="search"] {
+  flex: 1 1 14rem;
+  max-width: 30rem;
+  min-width: 0;
+}
+.files {
+  width: 100%;
+  margin-bottom: 1rem;
+  border-collapse: collapse;
+}
+.files th {
+  color: var(--quiet);
+  font-weight: normal;
+  text-align: start;
+}
+.files :is(th, td) {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.files td {
+  overflow-wrap: anywhere;
+}
+.files :is(th, td):not(:first-child) {
+  width: 5rem;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.files .folder {
+  display: block;
+  color: var(--quiet);
+  font-size: 0.85rem;
+}
+.files .missing bdi {
+  color: var(--quiet);
+}
+.tag {
+  margin-inline-start: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--quiet);
+  border-radius: 99px;
+}
+
+/* How much of Firebase's free limits is used. */
+.limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 1rem;
+  max-width: 64rem;
+  margin-top: 1rem;
+}
+.limit {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.limit h3 {
+  margin: 0;
+}
+.limit strong {
+  font-size: 1.3rem;
+}
+.limit :is(.bar, p) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.bar {
+  height: 8px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 4px;
+}
+.bar > div {
+  height: 100%;
+  background: #6f9bf3;
+  border-radius: 0 4px 4px 0;
+}
+.bar.high > div {
+  background: #f2b84b;
+}
+.bar.critical > div {
+  background: #ef6a61;
+}
+.warning {
+  font-weight: 600;
+}
+.warning.high {
+  color: #f2b84b;
+}
+.warning.critical {
+  color: #ff8a82;
+}
+.notice {
+  max-width: none;
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+  border: 1px solid #ef6a61;
+  border-radius: 8px;
 }
 
 /* Everything before the library is open. */

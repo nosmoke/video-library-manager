@@ -139,27 +139,31 @@ const MISSING = 1;
 const NEEDS_REVIEW = 2;
 const HAS_THUMBNAIL = 4;
 
-export function packFile(file: VideoFile): string {
+export function packFileEntry(entry: FileEntry): string {
   const flags =
-    (file.status === "missing" ? MISSING : 0) |
-    (file.needsReview ? NEEDS_REVIEW : 0) |
-    (file.hasThumbnail ? HAS_THUMBNAIL : 0);
+    (entry.missing ? MISSING : 0) |
+    (entry.needsReview ? NEEDS_REVIEW : 0) |
+    (entry.hasThumbnail ? HAS_THUMBNAIL : 0);
   return pack([
-    file.rootId,
-    file.path,
-    Math.floor(file.addedAt / 1000),
-    file.titleId,
-    file.type === null ? null : VIDEO_TYPES.indexOf(file.type),
-    FILE_ROLES.indexOf(file.role) || null,
-    file.season,
-    file.episode,
-    file.episodeEnd,
-    file.durationSeconds === null ? null : Math.round(file.durationSeconds),
-    file.height,
+    entry.rootId,
+    entry.path,
+    Math.floor(entry.addedAt / 1000),
+    entry.titleId,
+    entry.type === null ? null : VIDEO_TYPES.indexOf(entry.type),
+    FILE_ROLES.indexOf(entry.role) || null,
+    entry.season,
+    entry.episode,
+    entry.episodeEnd,
+    entry.durationSeconds === null ? null : Math.round(entry.durationSeconds),
+    entry.height,
     flags || null,
-    file.label,
-    file.edition,
+    entry.label,
+    entry.edition,
   ]);
+}
+
+export function packFile(file: VideoFile): string {
+  return packFileEntry({ ...file, missing: file.status === "missing" });
 }
 
 export function unpackFile(packed: string): FileEntry {

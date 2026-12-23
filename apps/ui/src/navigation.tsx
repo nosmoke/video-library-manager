@@ -3,9 +3,11 @@ import type { Capability } from "@vlm/core";
 import type { ReactNode } from "react";
 import { IdentificationPage } from "./identify/identification-page.tsx";
 import { ReviewPage } from "./identify/review-page.tsx";
+import { FilesPage } from "./files-page.tsx";
 import { AboutPage, HomePage, SettingsPage, ThisPcPage } from "./pages.tsx";
 import { can } from "./platform.ts";
 import type { Route } from "./route.ts";
+import { UsagePage } from "./usage-page.tsx";
 
 export interface Account {
   email: string | null;
@@ -46,6 +48,15 @@ const ALL_PAGES: Page[] = [
     render: () => <HomePage />,
   },
   {
+    id: "files",
+    label: "Files",
+    icon: "M3 6h7l2 2h9v11H3zM3 11h18",
+    group: "library",
+    goKey: "f",
+    inPhoneBar: true,
+    render: ({ route }) => <FilesPage route={route} />,
+  },
+  {
     id: "review",
     label: "Review",
     icon: "M5 4h14v16H5zM9 9l1.5 1.5L14 7M9 15h6",
@@ -68,6 +79,14 @@ const ALL_PAGES: Page[] = [
     group: "app",
     needs: "local-settings",
     render: () => <ThisPcPage />,
+  },
+  {
+    id: "usage",
+    label: "Usage",
+    icon: "M4 20V10M10 20V4M16 20v-7M21 20H2",
+    group: "app",
+    goKey: "u",
+    render: () => <UsagePage />,
   },
   {
     id: "settings",

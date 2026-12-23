@@ -63,6 +63,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   cannot write there reads it, and works without it if it does not exist.
 - A file's ID is calculated once, by `newFileId`. A moved file is found by its size and fingerprint
   and keeps its ID. Never calculate the ID again.
+- A scan opens only files whose size or time changed since this PC last saw them, which it remembers
+  itself. Losing that memory costs time but almost no reads: an ID proves the content it was made from.
+- A scan never writes the identification fields, not even empty ones.
 - A file that a scan does not find becomes `missing`. If the whole folder is unreachable, nothing
   changes.
 

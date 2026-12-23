@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary } from "../library-index.ts";
 import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
-import { native } from "../platform.ts";
+import { native, openLink } from "../platform.ts";
 import { href } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
 import { asIdentifyError, type Reason } from "./problem.ts";
@@ -134,13 +134,17 @@ export function IdentificationPage() {
       <h2>The Movie Database (TMDB)</h2>
       <p>
         Posters, descriptions and episode lists come from TMDB. It needs a free key of your own.
-        Read its terms at{" "}
-        <span className="selectable">https://www.themoviedb.org/api-terms-of-use</span>, and then
-        create the key at{" "}
-        <span className="selectable">https://www.themoviedb.org/settings/api</span>. Either the API
-        key or the read access token works. It is saved in your library, so your other devices can
-        use it too.
+        Read its terms first, and then create the key. Either the API key or the read access token
+        works. It is saved in your library, so your other devices can use it too.
       </p>
+      <div className="buttons">
+        <button onClick={() => void openLink("https://www.themoviedb.org/api-terms-of-use")}>
+          Read the terms
+        </button>
+        <button onClick={() => void openLink("https://www.themoviedb.org/settings/api")}>
+          Create a key
+        </button>
+      </div>
       <SecretField
         label="TMDB key"
         saved={Boolean(settings?.tmdbKey)}
