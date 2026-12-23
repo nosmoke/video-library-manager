@@ -452,6 +452,27 @@ pub async fn read_tracks(folder: PathBuf, paths: Vec<String>) -> Result<TrackRep
     in_background(move || Ok(report_tracks(&folder, &paths))).await
 }
 
+fn size_of(path: &Path) -> Option<u64> {
+    match disc::find(path).ok()? {
+        Some(disc) => Some(disc.size()),
+        None => fs::metadata(path)
+            .ok()
+            .filter(Metadata::is_file)
+            .map(|file| file.len()),
+    }
+}
+
+/// The size of each video, and nothing for one that is not there. Tells quickly
+/// whether a folder holds known videos, without listing all of it.
+#[tauri::command]
+pub async fn video_sizes(folder: PathBuf, paths: Vec<String>) -> Result<Vec<Option<u64>>, String> {
+    in_background(move || {
+        fs::read_dir(&folder)?;
+        Ok(for_each_file(&folder, &paths, size_of))
+    })
+    .await
+}
+
 /// The text of the marker file, or nothing if there is none.
 #[tauri::command]
 pub async fn read_marker(folder: PathBuf) -> Result<Option<String>, String> {
@@ -696,6 +717,17 @@ mod tests {
             ["Loose/holiday.vob", "Loose/video_ts.ifo", "Up/VIDEO_TS"]
         );
         assert_eq!(report.subtitles, ["Up/Up.he.srt"]);
+    }
+
+    #[test]
+    fn known_videos_are_measured_without_listing_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        put(root.path(), "a.mkv", b"video");
+        put(root.path(), "Up/VIDEO_TS/VTS_01_1.VOB", b"one");
+        put(root.path(), "Up/VIDEO_TS/VTS_01_2.VOB", b"three");
+        let paths = ["a.mkv", "gone.mkv", "Up/VIDEO_TS", "Up"].map(String::from);
+        let sizes = for_each_file(root.path(), &paths, size_of);
+        assert_eq!(sizes, [Some(5), None, Some(8), None]);
     }
 
     #[test]

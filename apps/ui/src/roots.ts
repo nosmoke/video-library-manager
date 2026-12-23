@@ -52,6 +52,20 @@ const comparable = (location: string) =>
 export const folderName = (location: string): string =>
   location.split(/[\\/]/).findLast((part) => part !== "") ?? location;
 
+/** Fails when a folder is, holds or lies in one that this PC has already. */
+export function checkOverlap(location: string, here: Record<string, string>, roots: Roots): void {
+  const chosen = comparable(location);
+  const nameOf = (rootId: string) => roots.get(rootId)?.name ?? folderName(here[rootId]!);
+  for (const [rootId, other] of Object.entries(here)) {
+    if (comparable(other) === chosen) throw new Error("This folder is in your library already.");
+    // Its videos would be in the library twice.
+    if (chosen.startsWith(comparable(other)))
+      throw new Error(`This folder is inside “${nameOf(rootId)}”, which is in your library.`);
+    if (comparable(other).startsWith(chosen))
+      throw new Error(`This folder contains “${nameOf(rootId)}”, which is in your library.`);
+  }
+}
+
 export interface FolderChoice {
   rootId: string;
   /** False when the folder is known already, from this PC earlier or from another one. */
@@ -71,16 +85,7 @@ export async function identifyFolder(
   /** Tells which library folder an unmarked one is, by what is in it. */
   recognize: (location: string) => Promise<string | null> = async () => null,
 ): Promise<FolderChoice> {
-  const chosen = comparable(location);
-  const nameOf = (rootId: string) => roots.get(rootId)?.name ?? folderName(here[rootId] ?? rootId);
-  for (const [rootId, other] of Object.entries(here)) {
-    if (comparable(other) === chosen) throw new Error("This folder is in your library already.");
-    // Its videos would be in the library twice.
-    if (chosen.startsWith(comparable(other)))
-      throw new Error(`This folder is inside “${nameOf(rootId)}”, which is in your library.`);
-    if (comparable(other).startsWith(chosen))
-      throw new Error(`This folder contains “${nameOf(rootId)}”, which is in your library.`);
-  }
+  checkOverlap(location, here, roots);
   const marked = rootInMarker(await folders.readMarker(location));
   if (marked === null) {
     const rootId = await recognize(location);
@@ -95,7 +100,7 @@ export async function identifyFolder(
     ));
   if (isElsewhere)
     throw new Error(
-      `This is the same library folder as “${nameOf(marked)}”, which this PC has at ` +
+      `This is the same library folder as “${roots.get(marked)?.name ?? folderName(here[marked]!)}”, which this PC has at ` +
         `${here[marked]}. If it is a copy, delete the hidden file .video-library-manager.json in it.`,
     );
   return { rootId: marked, isNew: !roots.has(marked) };

@@ -108,7 +108,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
 - A PC without a place for a library folder searches its drives, and the shares of servers it already
-  uses. A marker is proof. Without one, names and sizes are compared and the person confirms.
+  uses. A marker is proof. Without one, names and sizes are compared and the person confirms. The
+  person can also type where one or all of them are, which is checked in the same way.
 - `removing` on a root tells other PCs not to scan it while its files are being removed.
 - A file's ID is calculated once, by `newFileId`. A moved file is found by its size and fingerprint
   and keeps its ID. Never calculate the ID again.
