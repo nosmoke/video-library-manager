@@ -3,6 +3,7 @@
  * say about it, and one for every file that has not been identified yet.
  */
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
+import { namedPath } from "./discs.ts";
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
 import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
@@ -67,9 +68,11 @@ const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base
 /** "The Harbor" is found under H. */
 export const withoutArticle = (name: string): string => name.replace(/^(the|an?)\s+(?=\S)/i, "");
 
-/** The file name without its folder and extension. */
+/** The file name without its folder and extension, or the name of the folder that a disc is in. */
 export function fileTitle(path: string): string {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const named = namedPath(path) || path;
+  const name = named.slice(named.lastIndexOf("/") + 1);
+  if (named !== path) return name;
   return name.replace(/(?<=.)\.[^.\s]{1,5}$/, "");
 }
 

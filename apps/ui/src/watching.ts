@@ -4,6 +4,8 @@
  * components use it through useWatching.
  */
 import {
+  fileTitle,
+  isDisc,
   episodesOf,
   isExtra,
   marksOf,
@@ -83,7 +85,8 @@ export function itemName(library: LibraryIndex, target: ItemTarget): string {
   if (target.type === "title")
     return library.titles.get(target.id)?.name ?? "No longer in the library";
   const path = library.files.get(target.id)?.path;
-  return path ? path.slice(path.lastIndexOf("/") + 1) : "No longer in the library";
+  if (!path) return "No longer in the library";
+  return isDisc(path) ? fileTitle(path) : path.slice(path.lastIndexOf("/") + 1);
 }
 
 export const episodeLabel = (episode: { season: number; episode: number }): string =>

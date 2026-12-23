@@ -6,11 +6,13 @@ import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
 let folder: string;
+let listsDiscs = true;
 
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
   folder = await mkdtemp(join(tmpdir(), "vlm-"));
-  await standInForNative(page, () => folder);
+  listsDiscs = true;
+  await standInForNative(page, () => folder, {}, { listsDiscs: () => listsDiscs });
 });
 test.afterEach(() => rm(folder, { recursive: true, force: true }));
 
@@ -213,6 +215,29 @@ test("a folder can be taken out of the library", async ({ page }) => {
   expect(await list(`libraries/${uid}/files`)).toEqual([]);
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+});
+
+test("the files of a DVD that were separate videos become one", async ({ page }) => {
+  listsDiscs = false;
+  await putVideos(folder, [
+    "First film.mkv",
+    "Second film/VIDEO_TS/VTS_01_1.VOB",
+    "Second film/VIDEO_TS/VTS_01_2.VOB",
+  ]);
+  await openThisPc(page);
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "3 new.");
+
+  listsDiscs = true;
+  await scan(page, "1 new, 2 files joined into discs.");
+  const uid = await ownerId();
+  await expect.poll(async () => (await list(`libraries/${uid}/files`)).length).toBe(2);
+  await page.getByRole("link", { name: "Files" }).click();
+  const row = page.getByRole("row", { name: /Second film/ });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("DVD");
+  await expect(page.getByRole("row", { name: /VTS_01/ })).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /Missing/ })).toHaveCount(0);
 });
 
 test("ignored videos and folders stay ignored after moves, renames and new files", async ({

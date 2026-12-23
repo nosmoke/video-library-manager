@@ -108,6 +108,8 @@ test("two PCs scan at once, and one takes the folder out of the library", async 
   await first.page.getByRole("button", { name: /^Remove/ }).click();
   await first.page.getByRole("button", { name: "Take its 200 videos out of the library" }).click();
   await expect.poll(async () => (await list(`libraries/${await ownerId()}/roots`)).length).toBe(0);
+  // The second PC hears of it a moment later.
+  await expect(second.page.getByText("0 videos · not completely scanned yet")).toBeVisible();
   await scan(second.page);
   await expect(second.page.getByText("It was taken out of the library")).toBeVisible();
   expect(await files()).toBe(0);

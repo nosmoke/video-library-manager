@@ -17,6 +17,8 @@ interface Pc {
   /** Where find_folders looks: in these folders and one level below. */
   drives?: string[];
   readOnly?: boolean;
+  /** Before 0.7.6, the files of a DVD were listed one by one. */
+  listsDiscs?: () => boolean;
 }
 
 const TRACKS = {
@@ -33,19 +35,24 @@ export async function standInForNative(
   page: Page,
   nextFolder: () => string | null,
   more: Record<string, (args: never) => unknown> = {},
-  { name = "TEST-PC", drives = [], readOnly = false }: Pc = {},
+  { name = "TEST-PC", drives = [], readOnly = false, listsDiscs = () => true }: Pc = {},
 ) {
   const marker = (folder: string) => join(folder, ".video-library-manager.json");
   const facts = async (path: string) => {
     const { size, mtimeMs } = await stat(path);
     return { size, modifiedAt: Math.floor(mtimeMs) };
   };
+  const content = async (path: string) =>
+    (await stat(path)).isDirectory() ? (await readdir(path)).join() : readFile(path);
   const commands: Record<string, (args: Arguments) => unknown> = {
     computer_name: () => name,
     pick_folder: nextFolder,
     async list_videos({ folder }) {
       const entries = await readdir(folder, { recursive: true, withFileTypes: true });
-      const videos = entries.filter((entry) => entry.isFile() && /\.(mkv|mp4)$/.test(entry.name));
+      const isVideo = listsDiscs() ? /\.(mkv|mp4)$/ : /\.(mkv|mp4|VOB)$/;
+      const videos = entries.filter((entry) =>
+        entry.isFile() ? isVideo.test(entry.name) : listsDiscs() && entry.name === "VIDEO_TS",
+      );
       const files = videos.map(async (entry) => {
         const path = join(entry.parentPath, entry.name);
         return { path: path.slice(folder.length + 1), ...(await facts(path)) };
@@ -60,7 +67,7 @@ export async function standInForNative(
         paths.map(async (path) => ({
           ...(await facts(join(folder, path))),
           fingerprint: createHash("sha256")
-            .update(await readFile(join(folder, path)))
+            .update(await content(join(folder, path)))
             .digest("hex"),
           durationSeconds: 3725,
           width: 1920,

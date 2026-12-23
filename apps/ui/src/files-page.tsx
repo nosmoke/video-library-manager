@@ -1,6 +1,8 @@
 import {
   describeShortTracks,
+  discKind,
   isFileIn,
+  namedPath,
   type FileEntry,
   type IgnoredFolder,
   type LibraryRoot,
@@ -371,9 +373,12 @@ function FileRow({
   isPicked: boolean;
   onPick: (isPicked: boolean) => void;
 }) {
-  const at = file.path.lastIndexOf("/");
-  const name = file.path.slice(at + 1);
-  const folder = { rootId: file.rootId, path: file.path.slice(0, Math.max(0, at)) };
+  const disc = discKind(file.path);
+  // A disc is known by the folder that it is in.
+  const path = namedPath(file.path);
+  const at = path.lastIndexOf("/");
+  const name = path.slice(at + 1) || roots.get(file.rootId)?.name || file.path;
+  const folder = { rootId: file.rootId, path: path.slice(0, Math.max(0, at)) };
   return (
     <tr className={file.missing ? "missing" : undefined} data-target={`file_${id}`}>
       <td>
@@ -387,6 +392,7 @@ function FileRow({
         ) : (
           <bdi>{name}</bdi>
         )}
+        {disc && <span className="tag">{disc}</span>}
         {file.missing && <span className="tag">Missing</span>}
         <FolderPath page={page} folder={folder} roots={roots} />
         <TrackList file={file} />

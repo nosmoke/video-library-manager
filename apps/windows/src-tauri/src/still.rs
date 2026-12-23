@@ -1,6 +1,7 @@
 //! Still images from videos, made by Windows itself. It uses the same codecs as
 //! the thumbnails in File Explorer, so whatever shows a picture there works here.
 
+use crate::disc;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, RgbImage};
 use serde::Serialize;
@@ -24,15 +25,12 @@ pub struct Still {
 #[tauri::command]
 pub async fn still_image(path: PathBuf) -> Result<Option<Still>, String> {
     // A drive that is offline says nothing about the video.
-    if !tokio::task::spawn_blocking({
-        let path = path.clone();
-        move || path.is_file()
-    })
-    .await
-    .unwrap_or(false)
-    {
+    let Some(path) = tokio::task::spawn_blocking(move || video_at(path))
+        .await
+        .unwrap_or(None)
+    else {
         return Err("the file cannot be reached".into());
-    }
+    };
     let (send, receive) = oneshot::channel();
     // A thread of its own: a codec can hang, and must then not block anything else.
     std::thread::spawn(move || {
@@ -48,6 +46,14 @@ pub async fn still_image(path: PathBuf) -> Result<Option<Still>, String> {
         height: small.1,
         image: STANDARD.encode(jpeg),
     }))
+}
+
+/// The file to look into: that of the video, or one from the film on a disc.
+fn video_at(path: PathBuf) -> Option<PathBuf> {
+    match disc::find(&path).ok()? {
+        Some(disc) => disc.sample().map(Into::into),
+        None => path.is_file().then_some(path),
+    }
 }
 
 fn compress(frame: &RgbImage) -> Result<((u32, u32), Vec<u8>), String> {

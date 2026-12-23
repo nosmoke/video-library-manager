@@ -3,18 +3,28 @@
 //! interface, this opens nothing to the network and needs no setting.
 
 use super::Report;
+use std::collections::HashMap;
 
-/// Follows what MPC says about one file. MPC may go on to other files in the
-/// same window, and those do not count.
+/// Follows what MPC says about one file or DVD. MPC may go on to other files in
+/// the same window, and those do not count. Of a DVD it plays one title at a
+/// time, such as a trailer or the movie, and gives the position in that one.
 #[derive(Default)]
 struct Position {
     connected: bool,
+    is_dvd: bool,
     /// How MPC names the first file it opened, which is ours.
     ours: Option<String>,
-    is_ours: bool,
-    duration: Option<f64>,
+    /// What has been played: our file, or titles of the DVD by their number.
+    parts: HashMap<String, Part>,
+    /// The one of `parts` that is playing. None in a DVD menu or another file.
+    playing: Option<String>,
     /// The last position, and when it was given.
     last: Option<(f64, f64)>,
+}
+
+#[derive(Default)]
+struct Part {
+    duration: Option<f64>,
     played: f64,
     furthest: Option<f64>,
 }
@@ -23,25 +33,31 @@ struct Position {
 const FASTEST: f64 = 4.0;
 
 impl Position {
-    /// `title|author|description|file|seconds`
+    /// `title|author|description|file|seconds`, and for a DVD
+    /// `DVD - Title|title number|chapters|chapter|seconds`, or a menu's name first.
     fn now_playing(&mut self, text: &str) {
         let fields = split(text);
-        let [_, _, _, file, duration] = fields.as_slice() else {
+        let [title, number, _, file, duration] = fields.as_slice() else {
             return;
         };
-        let ours = self.ours.get_or_insert_with(|| file.clone());
-        let is_ours = ours == file;
-        // MPC repeats this message all the time, and only another file starts anew.
-        if is_ours != self.is_ours {
+        let playing = if self.is_dvd {
+            (title == "DVD - Title").then_some(number)
+        } else {
+            let ours = self.ours.get_or_insert_with(|| file.clone());
+            (ours == file).then_some(file)
+        };
+        // MPC repeats this message all the time, and only another part starts anew.
+        if playing != self.playing.as_ref() {
             self.last = None;
+            self.playing = playing.cloned();
         }
-        self.is_ours = is_ours;
-        if self.is_ours {
-            self.duration = duration
+        if let Some(name) = playing {
+            let part = self.parts.entry(name.clone()).or_default();
+            part.duration = duration
                 .parse()
                 .ok()
                 .filter(|seconds| *seconds > 0.0)
-                .or(self.duration);
+                .or(part.duration);
         }
     }
 
@@ -51,14 +67,15 @@ impl Position {
         let Ok(at) = text.trim().replace(',', ".").parse::<f64>() else {
             return;
         };
-        if !self.is_ours {
+        let playing = self.playing.as_ref();
+        let Some(part) = playing.and_then(|name| self.parts.get_mut(name)) else {
             return;
-        }
-        let furthest = self.furthest.get_or_insert(0.0);
+        };
+        let furthest = part.furthest.get_or_insert(0.0);
         if let Some((before, then)) = self.last {
             let step = at - before;
             if step > 0.0 && step <= (now - then) * FASTEST + 0.5 {
-                self.played += step;
+                part.played += step;
                 *furthest = furthest.max(at);
             }
         }
@@ -66,15 +83,26 @@ impl Position {
     }
 
     fn report(&self, open_seconds: f64) -> Report {
-        // MPC answered but never opened the file, so nothing of it was watched.
-        let never_opened = self.connected && self.ours.is_none();
-        let furthest = self.furthest.or(never_opened.then_some(0.0));
+        let length = |part: &&Part| part.duration.unwrap_or(0.0);
+        // Of a DVD, the movie is the longest title.
+        let main = self
+            .parts
+            .values()
+            .max_by(|a, b| length(a).total_cmp(&length(b)));
+        // MPC answered but never opened the file, or showed only the menus of a
+        // DVD, so nothing of it was watched.
+        let furthest = match main {
+            Some(part) => part.furthest,
+            None => self.connected.then_some(0.0),
+        };
         Report {
             open_seconds,
             handed_over: !self.connected && open_seconds < super::HANDED_OVER_SECONDS,
-            played_seconds: furthest.map(|_| self.played),
+            played_seconds: furthest.map(|_| main.map_or(0.0, |part| part.played)),
             furthest_seconds: furthest,
-            duration_seconds: self.duration,
+            // The longest title that was played may still be only a trailer. Without
+            // this, its position is compared with the length that the scan found.
+            duration_seconds: main.filter(|_| !self.is_dvd).and_then(|part| part.duration),
         }
     }
 }
@@ -104,7 +132,7 @@ pub struct Listener;
 
 #[cfg(not(windows))]
 impl Listener {
-    pub fn open() -> Option<Self> {
+    pub fn open(_is_dvd: bool) -> Option<Self> {
         None
     }
     pub fn window(&self) -> i32 {
@@ -134,6 +162,7 @@ mod windows {
     const CONNECT: usize = 0x5000_0000;
     const NOW_PLAYING: usize = 0x5000_0003;
     const CURRENT_POSITION: usize = 0x5000_0007;
+    const GET_NOW_PLAYING: usize = 0xA000_3002;
     const GET_CURRENT_POSITION: usize = 0xA000_3004;
 
     struct Following {
@@ -153,7 +182,7 @@ mod windows {
     pub struct Listener(HWND);
 
     impl Listener {
-        pub fn open() -> Option<Self> {
+        pub fn open(is_dvd: bool) -> Option<Self> {
             let class = w!("VideoLibraryManagerPlayerListener");
             // SAFETY: the class name and procedure live as long as the program.
             // Registering a class again fails, and the first one stays in use.
@@ -184,7 +213,10 @@ mod windows {
                 return None;
             }
             FOLLOWING.set(Some(Following {
-                position: Position::default(),
+                position: Position {
+                    is_dvd,
+                    ..Position::default()
+                },
                 player: ptr::null_mut(),
                 since: Instant::now(),
             }));
@@ -200,19 +232,24 @@ mod windows {
         pub fn follow(self, mut child: Child) -> Report {
             let mut open = OpenTime::start();
             let mut asked = Instant::now();
+            let is_dvd = FOLLOWING.with_borrow(|f| f.as_ref().is_some_and(|f| f.position.is_dvd));
             while matches!(child.try_wait(), Ok(None)) {
                 pump();
                 open.tick();
                 if asked.elapsed().as_secs_f64() >= 1.0 {
                     asked = Instant::now();
-                    self.ask_position();
+                    // MPC does not tell by itself when a DVD goes on to another title.
+                    if is_dvd {
+                        self.ask(GET_NOW_PLAYING);
+                    }
+                    self.ask(GET_CURRENT_POSITION);
                 }
             }
             let position = FOLLOWING.take().map(|following| following.position);
             position.unwrap_or_default().report(open.seconds)
         }
 
-        fn ask_position(&self) {
+        fn ask(&self, question: usize) {
             let player =
                 FOLLOWING.with_borrow(|f| f.as_ref().map_or(ptr::null_mut(), |f| f.player));
             if player.is_null() {
@@ -220,7 +257,7 @@ mod windows {
             }
             let empty = [0u16];
             let data = COPYDATASTRUCT {
-                dwData: GET_CURRENT_POSITION,
+                dwData: question,
                 cbData: 2,
                 lpData: empty.as_ptr().cast_mut().cast(),
             };
@@ -374,6 +411,36 @@ mod tests {
         position.now_playing("A better title||| D:\\Movies\\a.mkv|100");
         play(&mut position, 81, 90);
         assert_eq!(position.report(90.0).furthest_seconds, Some(90.0));
+    }
+
+    #[test]
+    fn of_a_dvd_the_longest_title_counts() {
+        let mut position = Position {
+            connected: true,
+            is_dvd: true,
+            ..Position::default()
+        };
+        position.now_playing("DVD - RootMenu||||");
+        position.position("0", 0.0);
+        assert_eq!(position.report(5.0).furthest_seconds, Some(0.0));
+
+        position.now_playing("DVD - Title|1|1|1|30");
+        play(&mut position, 0, 30);
+        let report = position.report(35.0);
+        assert_eq!(report.furthest_seconds, Some(30.0));
+        // This was a trailer, and nothing here can tell.
+        assert_eq!(report.duration_seconds, None);
+
+        // Another chapter is still the same title.
+        position.now_playing("DVD - Title|2|9|1|5400");
+        play(&mut position, 0, 20);
+        position.now_playing("DVD - Title|2|9|2|5400");
+        play(&mut position, 21, 25);
+        position.now_playing("DVD - Title|1|1|1|30");
+        play(&mut position, 0, 30);
+        let report = position.report(90.0);
+        assert_eq!(report.furthest_seconds, Some(25.0));
+        assert_eq!(report.played_seconds, Some(25.0));
     }
 
     #[test]
