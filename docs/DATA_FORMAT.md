@@ -64,6 +64,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - `updatedAt` here is Firestore's `serverTimestamp()`, unlike elsewhere. PC clocks differ, and a
   device with a slow clock would otherwise hide its changes from the others.
 - With 20,000 files, a record is expected to stay below 300 KB of the 1 MiB limit. A test checks it.
+- A device reads only what is newer than the last change it received from the server, so every write
+  sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
 
 ## Changing the format

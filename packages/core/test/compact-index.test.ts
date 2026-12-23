@@ -79,7 +79,16 @@ test("a file survives packing", () => {
     missing: false,
     needsReview: true,
     hasThumbnail: true,
+    label: null,
+    edition: null,
   });
+  const extra = { ...file, label: "Making of", edition: "4K" };
+  expect(unpackFile(packFile(extra))).toMatchObject({ label: "Making of", edition: "4K" });
+});
+
+test("an entry from before label and edition still opens", () => {
+  const older = JSON.stringify(["r", "a.mkv", 1, "t", 0, null, null, null, null, 60, 1080, 4]);
+  expect(unpackFile(older)).toMatchObject({ hasThumbnail: true, label: null, edition: null });
 });
 
 test("season 0 and age 0 are kept, not treated as empty", () => {
@@ -91,8 +100,9 @@ test("season 0 and age 0 are kept, not treated as empty", () => {
 });
 
 test("an entry with fields or values from a newer app still opens", () => {
-  const longer = JSON.stringify([...JSON.parse(packFile(file)), "new field"]);
-  expect(unpackFile(longer)).toEqual(unpackFile(packFile(file)));
+  const full = packFile({ ...file, label: "Pilot", edition: "4K" }); // up to the last field
+  const longer = JSON.stringify([...JSON.parse(full), "new field"]);
+  expect(unpackFile(longer)).toEqual(unpackFile(full));
   expect(unpackFile(JSON.stringify(["r", "a.mkv", 1, "t", 99, 99]))).toMatchObject({
     type: null,
     role: "other-extra",

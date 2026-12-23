@@ -24,7 +24,15 @@ export default defineConfig(({ mode }) => {
       __FIREBASE_CONFIG__: JSON.stringify(config),
       __EMULATORS__: JSON.stringify(emulators),
     },
-    build: { outDir: `dist/${platform}`, emptyOutDir: true, chunkSizeWarningLimit: 900 },
+    build: {
+      outDir: `dist/${platform}`,
+      emptyOutDir: true,
+      chunkSizeWarningLimit: 1000,
+      rolldownOptions: {
+        // Libraries change rarely, so browsers keep them when a new version comes out.
+        output: { codeSplitting: { groups: [{ name: "vendor", test: /node_modules/ }] } },
+      },
+    },
     server: { port: 5173, strictPort: true, fs: { allow: ["../.."] } },
     preview: { port: 5173, strictPort: true },
   };

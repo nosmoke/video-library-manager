@@ -72,6 +72,9 @@ export interface FileEntry {
   missing: boolean;
   needsReview: boolean;
   hasThumbnail: boolean;
+  /** Here so that a title page can name its files without reading each one. */
+  label: string | null;
+  edition: string | null;
 }
 
 type Value = string | number | null | string[];
@@ -154,6 +157,8 @@ export function packFile(file: VideoFile): string {
     file.durationSeconds === null ? null : Math.round(file.durationSeconds),
     file.height,
     flags || null,
+    file.label,
+    file.edition,
   ]);
 }
 
@@ -175,5 +180,7 @@ export function unpackFile(packed: string): FileEntry {
     missing: (flags & MISSING) !== 0,
     needsReview: (flags & NEEDS_REVIEW) !== 0,
     hasThumbnail: (flags & HAS_THUMBNAIL) !== 0,
+    label: text(at(12)),
+    edition: text(at(13)),
   };
 }
