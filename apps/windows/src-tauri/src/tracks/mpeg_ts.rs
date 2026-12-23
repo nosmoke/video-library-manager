@@ -78,7 +78,9 @@ pub fn read(input: &mut (impl Read + Seek)) -> Option<Tracks> {
     // Program 0 is not a program but a table of networks.
     let program = programs
         .get(8..)?
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .find(|entry| entry[..2] != [0, 0])?;
     let list = table(
         &data,
@@ -101,7 +103,7 @@ fn read_track(kind: u8, details: &[u8], is_disc: bool, tracks: &mut Tracks) {
     let find = |wanted| descriptors(details).find(|(tag, _)| *tag == wanted);
     let language = find(0x0A).and_then(|(_, data)| text(data.get(..3)?));
     if let Some((_, services)) = find(0x59) {
-        for service in services.chunks_exact(8) {
+        for service in services.as_chunks::<8>().0 {
             tracks.subtitles.push(Subtitles {
                 language: text(&service[..3]),
                 format: Some("DVB".into()),
@@ -114,7 +116,9 @@ fn read_track(kind: u8, details: &[u8], is_disc: bool, tracks: &mut Tracks) {
     if let Some((_, pages)) = find(0x56) {
         // Other kinds of pages are not subtitles.
         for page in pages
-            .chunks_exact(5)
+            .as_chunks::<5>()
+            .0
+            .iter()
             .filter(|page| [2, 5].contains(&(page[3] >> 3)))
         {
             tracks.subtitles.push(Subtitles {
