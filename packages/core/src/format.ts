@@ -235,6 +235,31 @@ export const peopleSchema = z.looseObject({
 });
 export type People = z.infer<typeof peopleSchema>;
 
+/** "1985", "1985-04" or "1985-04-05": as exact as it is known. */
+const partialDay = z.string().regex(/^\d{4}(-\d{2}){0,2}$/);
+/** A short text from Wikipedia. Its license asks for a link, so `page` is shown with it. */
+const aboutSchema = z.looseObject({
+  name: z.string().min(1),
+  text: z.string().nullable().default(null),
+  page: z.string().nullable().default(null),
+});
+
+/** What Wikipedia and Wikidata know about the song of a music video. Its own text is `overview`. */
+export const songSchema = z.looseObject({
+  released: partialDay.nullable().default(null),
+  /** The article that `overview` is from. */
+  page: z.string().nullable().default(null),
+  album: aboutSchema
+    .extend({ released: partialDay.nullable().default(null) })
+    .nullable()
+    .default(null),
+  artist: aboutSchema.nullable().default(null),
+  /** The article is about a song that others released, so it says nothing about this version. */
+  isCover: z.boolean().default(false),
+  lookedAt: timestamp,
+});
+export type Song = z.infer<typeof songSchema>;
+
 /**
  * titles/{titleId}: a movie, a series or anything else with its own page. A
  * title without files is either on a wishlist or known only from an extra.
@@ -292,6 +317,8 @@ export const titleSchema = z.looseObject({
     .default(null),
   /** Null when nobody has looked yet. */
   people: peopleSchema.nullable().default(null),
+  /** For a music video. Null when nobody has looked yet. */
+  song: songSchema.nullable().default(null),
   /** All its regular episodes in short; see episodeOutline. Null when nobody has looked yet. */
   outline: z.array(z.string()).nullable().default(null),
   /** For a series: no more episodes will come. */

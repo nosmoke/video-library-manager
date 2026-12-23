@@ -40,6 +40,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   filmSeriesId: null,
   outline: null,
   people: null,
+  album: null,
   addedAt: 1,
   ...change,
 });

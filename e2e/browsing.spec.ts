@@ -13,6 +13,18 @@ import { clearDatabase } from "./emulator.ts";
 import { fill, openLibrary, write } from "./library.ts";
 
 const sample = sampleLibrary(2000);
+const songs = [...sample.titles].filter(([, title]) => title.kind === "music-video").slice(0, 2);
+const [songId, songTitle] = songs[0]!;
+const WIKI = "https://en.wikipedia.org/wiki";
+for (const [, title] of songs)
+  title.song = {
+    released: "1985-04-05",
+    page: `${WIKI}/Song`,
+    album: { name: "Harbor Songs", text: "Harbor Songs is an album.", page: `${WIKI}/Album`, released: "1985-05" },
+    artist: { name: title.performer!, text: "A band from nowhere.", page: `${WIKI}/Band` },
+    isCover: false,
+    lookedAt: 1,
+  }; // prettier-ignore
 const catalog = buildCatalog(
   new Map([...sample.titles].map(([id, title]) => [id, unpackTitle(packTitle(title))])),
   new Map([...sample.files].map(([id, file]) => [id, unpackFile(packFile(file))])),
@@ -30,7 +42,7 @@ const inFocus = (page: Page) =>
 /** Opens the sample library on a page. */
 async function open(page: Page, address: string) {
   const library = await openLibrary(page);
-  await fill(library, sample, [withExtras.target.id, series.target.id]);
+  await fill(library, sample, [withExtras.target.id, series.target.id, songId]);
   await page.goto(`/#/${address}`);
   return library;
 }
@@ -117,6 +129,23 @@ test("the people of a movie lead to all their titles, and filter them", async ({
   await filters.getByRole("button", { name: /^Show/ }).click();
   await expect(page.getByText(new RegExp(`^${acted.length} movies?$`))).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove the filter Actor/ })).toBeVisible();
+});
+
+test("a music video tells about its song, performer and album", async ({ page }) => {
+  await open(page, `title/${songId}`);
+  const main = page.getByRole("main");
+  await expect(main.getByText("5 Apr 1985")).toBeVisible();
+  await expect(main.getByRole("heading", { name: songTitle.performer! })).toBeVisible();
+  await expect(main.getByRole("heading", { name: /Harbor Songs Album, May 1985/ })).toBeVisible();
+  await expect(main.getByText("A band from nowhere.")).toBeVisible();
+  const links = main.getByRole("link", { name: "More on Wikipedia" });
+  await expect(links).toHaveCount(3);
+  await expect(links.first()).toHaveAttribute("href", `${WIKI}/Song`);
+
+  await main.getByRole("link", { name: "Harbor Songs" }).click();
+  await expect(page.getByText("2 results")).toBeVisible();
+  await page.goto("/#/music?album=Harbor+Songs");
+  await expect(cards(page)).toHaveCount(2);
 });
 
 test("search follows typing, in either language", async ({ page }) => {

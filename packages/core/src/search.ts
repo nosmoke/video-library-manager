@@ -16,7 +16,7 @@ export function searchable(text: string): string {
 
 interface SearchText {
   names: string[];
-  /** Names, performer and year. The leading space makes every word start with one. */
+  /** Names, performer, album and year. The leading space makes every word start with one. */
   about: string;
   /** One for each person, also with a leading space. */
   people: string[];
@@ -29,7 +29,12 @@ function textOf(item: Item): SearchText {
   let text = texts.get(item);
   if (!text) {
     const names = [item.name, withoutArticle(item.name), ...item.otherNames].map(searchable);
-    const about = [...names, searchable(item.performer ?? ""), item.year ?? ""].join(" ");
+    const about = [
+      ...names,
+      searchable(item.performer ?? ""),
+      searchable(item.album ?? ""),
+      item.year ?? "",
+    ].join(" ");
     const people = [...new Set([...item.directors, ...item.writers, ...item.actors])].map(
       (name) => ` ${searchable(name)}`,
     );

@@ -25,12 +25,15 @@ import {
   type Looked,
   type QuestionItem,
   type Retry,
+  type SongDetails,
+  type SongName,
   type Sources,
   type TitleDetails,
   type TmdbType,
   type TitleRefs,
   type Tracks,
   type UnidentifiedFile,
+  withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
 import { IdentifyError, asIdentifyError } from "./problem.ts";
@@ -55,6 +58,9 @@ export interface Backend {
   saveStills(stills: StillImage[]): Promise<void>;
   /** Files that gave no still on this PC, so that they are not tried at every start. */
   noStill: { has(fileId: string): boolean; add(fileId: string): void };
+  /** What is known about the song of a music video. Fails only when it is out of reach. */
+  song(title: SongName): Promise<SongDetails>;
+  saveSongs(songs: ReadonlyMap<string, SongDetails>): Promise<void>;
   toRefresh(): Promise<({ id: string } & TitleRefs)[]>;
   saveRefreshed(
     fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
@@ -78,6 +84,8 @@ const PARALLEL = 3;
 const STILLS_AT_ONCE = 60;
 /** Film series that are saved together. */
 const FILMS_AT_ONCE = 50;
+/** Each takes a few seconds, so that a stop does not lose much. */
+const SONGS_AT_ONCE = 20;
 const MINUTE = 60_000;
 /** New movies are announced long before they are out, but dates often move. */
 const FILMS_AFTER = 7 * 24 * 60 * MINUTE;
@@ -120,6 +128,12 @@ export function filmsDue(
   };
 }
 
+/** Music videos whose song was not looked up yet. */
+export const songsWanted = ({ titles }: Pick<LibraryIndex, "titles">): string[] =>
+  [...titles].flatMap(([id, { kind, album, performer }]) =>
+    kind === "music-video" && album === null && performer ? [id] : [],
+  );
+
 /** Episodes without numbers in the file name, by series. Their numbers are missing or a guess. */
 export function numberedByGuess(library: LibraryIndex): Map<string, [string, FileEntry][]> {
   const found = new Map<string, [string, FileEntry][]>();
@@ -151,6 +165,8 @@ export class Runner {
   readonly #compared = new Set<string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
+  /** And for the songs of music videos. */
+  readonly #sung = new Set<string>();
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
@@ -173,6 +189,7 @@ export class Runner {
     this.#tried.clear();
     this.#compared.clear();
     this.#renewed.clear();
+    this.#sung.clear();
     this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
@@ -209,6 +226,7 @@ export class Runner {
       wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
       this.#toCompare(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
+      songsWanted(library).some((id) => !this.#sung.has(id)) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
   }
@@ -278,6 +296,7 @@ export class Runner {
     if (active()) await this.#listFilms(backend, settings, active);
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
+    if (active()) await this.#findSongs(backend, active);
   }
 
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
@@ -374,6 +393,7 @@ export class Runner {
       await save(part);
     }
 
+    let canReachSongs = true;
     const items = groupItems(ask);
     const perRound = ITEMS_PER_QUESTION * PARALLEL;
     for (let i = 0; i < items.length && active(); i += perRound) {
@@ -409,6 +429,16 @@ export class Runner {
           series && !this.#library?.films.has(series) && !this.#listed.has(series)
             ? { id: series, list: await listOf(sources, series) }
             : null;
+        const { titleId, newTitle } = result;
+        if (newTitle?.kind === "music-video" && newTitle.performer && active() && canReachSongs)
+          try {
+            result.newTitle = withSong(newTitle, await backend.song(newTitle), Date.now());
+            this.#sung.add(titleId);
+          } catch (error) {
+            // It is looked up again after everything is identified.
+            console.warn("Songs cannot be looked up now", error);
+            canReachSongs = false;
+          }
         found.push({ ...result, episodes, films });
       }
       if (this.#backend === backend) await save(found);
@@ -474,6 +504,25 @@ export class Runner {
       if (ready.length === STILLS_AT_ONCE) await save();
     }
     await save();
+  }
+
+  /** Looks up the songs that were identified before the app did so, or while it could not. */
+  async #findSongs(backend: Backend, active: () => boolean): Promise<void> {
+    const library = this.#library!;
+    const wanted = songsWanted(library).filter((id) => !this.#sung.has(id));
+    if (wanted.length === 0) return;
+    this.#set({ working: "refreshing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length && active(); i += SONGS_AT_ONCE) {
+      this.#needRoom(2 * SONGS_AT_ONCE, SONGS_AT_ONCE);
+      const songs = new Map<string, SongDetails>();
+      for (const id of wanted.slice(i, i + SONGS_AT_ONCE)) {
+        if (!active()) break;
+        songs.set(id, await backend.song(library.titles.get(id)!));
+        this.#set({ done: i + songs.size });
+      }
+      await backend.saveSongs(songs);
+      for (const id of songs.keys()) this.#sung.add(id);
+    }
   }
 
   /** Titles that were saved before this app knew TVmaze, film series, what is missing and people. */

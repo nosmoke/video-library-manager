@@ -82,6 +82,8 @@ export const FACETS: Facet[] = [
     values: (item) => (item.year === null ? [] : [`${Math.floor(item.year / 10)}0s`]),
     order: "descending",
   },
+  { id: "performer", label: "Performer", values: (item) => one(item.performer), typed: true },
+  { id: "album", label: "Album", values: (item) => one(item.album), typed: true },
   { id: "director", label: "Director", values: (item) => item.directors, typed: true },
   { id: "writer", label: "Writer or creator", values: (item) => item.writers, typed: true },
   { id: "actor", label: "Actor", values: (item) => item.actors, typed: true },

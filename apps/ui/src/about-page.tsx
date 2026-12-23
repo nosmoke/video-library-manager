@@ -81,6 +81,14 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               <Outside href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Outside>
             </span>
           </Credit>
+          <Credit role="Song details">
+            <span>
+              Shortened texts from <Outside href="https://www.wikipedia.org">Wikipedia</Outside>,
+              licensed under{" "}
+              <Outside href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Outside>
+              , and facts from <Outside href="https://www.wikidata.org">Wikidata</Outside>
+            </span>
+          </Credit>
         </dl>
       </section>
 

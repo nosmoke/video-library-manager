@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
   libraryPath,
+  noSong,
   ratedByHand,
   ratedByTmdb,
   shardOf,
@@ -304,4 +305,20 @@ test("numbers found by an episode's title are saved, but never over a person's",
   expect((await read("files", "mine"))!.season).toBeUndefined();
   expect((await read("files", "moved"))!.season).toBeUndefined();
   expect(await save.readEpisodes(store, "nothing")).toEqual([]);
+});
+
+test("songs are added to music videos once, and what another PC found stays", async () => {
+  const base = { kind: "music-video", name: "Paper Boats", performer: "The Lanterns", source: "claude", createdAt: 1, updatedAt: 1, fromNewerApp: "kept" }; // prettier-ignore
+  await setDoc(ref("titles", "a"), base);
+  await setDoc(ref("titles", "b"), { ...base, song: { lookedAt: 1, album: { name: "First" } } });
+  const about = { name: "Harbor", text: null, page: null };
+  const details = { ...noSong(5), overview: "About it" };
+  details.song.album = { ...about, released: "1985" };
+  await save.saveSongs(store, new Map(["a", "b", "gone"].map((id) => [id, details])), 5);
+  expect(await read("titles", "a")).toMatchObject({
+    overview: "About it", fromNewerApp: "kept", song: { album: { name: "Harbor" }, lookedAt: 5 },
+  }); // prettier-ignore
+  expect(unpackTitle(await titleEntry("a")).album).toBe("Harbor");
+  expect(unpackTitle(await titleEntry("b")).album).toBe("First");
+  expect(await read("titles", "gone")).toBeUndefined();
 });
