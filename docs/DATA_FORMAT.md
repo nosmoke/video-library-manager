@@ -60,6 +60,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
 - `people` is null when nobody looked, and the runner then does so once. A title without known people
   has empty lists. For a series, `writers` are its creators and `directors` is empty.
+- `song` of a music video is null when nobody looked, and the runner then does so once. The index holds
+  the name of the album, "" when none is known. `overview` is then a text from Wikipedia, and must be
+  shown with the link in `song.page`. With `isCover`, the article is about the original, so `song` has
+  no date and no album. Song writers are in `people.writers`.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.

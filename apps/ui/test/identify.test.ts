@@ -1,5 +1,6 @@
 import {
   answerFromName,
+  noSong,
   titleSchema,
   fileSchema,
   packFile,
@@ -86,6 +87,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
+    song: () => Promise.resolve(noSong(1)),
+    saveSongs: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
@@ -513,4 +516,56 @@ test("titles that an older version saved are looked up once more for what is mis
     "c",
     "old",
   ]);
+});
+
+const clip = (name: string): Answer => ({
+  ...movie(name),
+  kind: "music-video",
+  performer: "The Lanterns",
+});
+
+test("a new music video is saved with its song, and one from before gets it once", async () => {
+  const save = vi.fn<Backend["save"]>(() => Promise.resolve());
+  const saveSongs = vi.fn<Backend["saveSongs"]>(() => Promise.resolve());
+  const song = vi.fn(() => Promise.resolve({ ...noSong(1), overview: "About it" }));
+  const { backend } = fakeBackend({
+    ask: (items) => Promise.resolve(items.map(() => clip("Paper Boats"))),
+    save,
+    song,
+    saveSongs,
+  });
+  const performer = "The Lanterns";
+  const known = {
+    old: title("Glass Rain", { kind: "music-video", performer }),
+    done: title("Harbor", { kind: "music-video", performer, song: { lookedAt: 1 } }),
+    unknown: title("Clip", { kind: "music-video" }),
+    film: title("Film"),
+  };
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("Paper Boats.mp4") }, known), false);
+  await runner.start();
+  expect(save.mock.calls[0]![0][0]!.newTitle).toMatchObject({
+    name: "Paper Boats",
+    overview: "About it",
+    song: { lookedAt: 1 },
+  });
+  expect(saveSongs.mock.calls.map(([songs]) => [...songs.keys()])).toEqual([["old"]]);
+  await runner.start();
+  expect(song).toHaveBeenCalledTimes(2);
+});
+
+test("without Wikipedia, videos are still identified and the songs are tried again later", async () => {
+  const { backend, saved } = fakeBackend({
+    ask: (items) => Promise.resolve(items.map(() => clip("Paper Boats"))),
+    song: () => Promise.reject(new IdentifyError("offline", "Wikipedia could not be reached.")),
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  const old = title("Glass Rain", { kind: "music-video", performer: "The Lanterns" });
+  runner.update(library({ a: file("Paper Boats.mp4") }, { old }), false);
+  await runner.start();
+  expect(saved).toEqual(["a"]);
+  expect(runner.getState()).toMatchObject({ problem: { reason: "offline" } });
+  expect(runner.getState().retryAt).not.toBeNull();
 });

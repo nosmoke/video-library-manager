@@ -58,3 +58,15 @@ const shortDays = new Intl.DateTimeFormat("en-GB", {
 /** "1 Mar", for a day that is near. */
 export const formatShortDay = (day: string): string =>
   shortDays.format(new Date(`${day}T00:00:00Z`));
+
+const months = new Intl.DateTimeFormat("en-GB", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "1985", "April 1985" or "5 Apr 1985", from a date that is only partly known. */
+export function formatPartialDay(date: string): string {
+  if (date.length === 4) return date;
+  return date.length === 7 ? months.format(new Date(`${date}-01T00:00:00Z`)) : formatDay(date);
+}

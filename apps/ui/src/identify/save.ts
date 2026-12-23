@@ -12,11 +12,13 @@ import {
   shardOf,
   titleSchema,
   withoutDetails,
+  withSong,
   type EpisodeInfo,
   type FileLink,
   type FilmList,
   type Rating,
   type Resolution,
+  type SongDetails,
   type Title,
   type TitleRefs,
   type TitleDetails,
@@ -408,6 +410,30 @@ export async function saveRefreshed(
       if (packTitle(next) !== packTitle(title)) index.title(id, next);
       if (episodes) writeEpisodes(transaction, store, id, episodes, now);
       else if (!details) transaction.delete(at(store, "episodes", id));
+    }
+    index.write(transaction, store);
+  });
+}
+
+/** Adds what was found about the songs of music videos that are in the library already. */
+export async function saveSongs(
+  store: Store,
+  songs: ReadonlyMap<string, SongDetails>,
+  now = Date.now(),
+): Promise<void> {
+  if (songs.size === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      [...songs.keys()].map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const record of records) {
+      const title = titleSchema.safeParse(record.data()).data;
+      if (!title) continue;
+      const next = title.song ? title : withSong(title, songs.get(record.id)!, now);
+      if (next !== title) transaction.set(record.ref, next);
+      // Another PC may have looked meanwhile, and then only this index is behind.
+      index.title(record.id, next);
     }
     index.write(transaction, store);
   });

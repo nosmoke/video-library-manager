@@ -534,7 +534,16 @@ select {
 .people dd {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  min-height: 36px;
   gap: 0 1rem;
+}
+.about-song {
+  max-width: 70ch;
+}
+.about-song small {
+  font-weight: 400;
+  color: var(--quiet);
 }
 .seasons {
   margin-top: 2rem;

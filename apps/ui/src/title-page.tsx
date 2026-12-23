@@ -21,6 +21,7 @@ import {
   type Item,
   type ItemTarget,
   type SectionId,
+  type Song,
   type SeriesEpisode,
   type SeriesSeason,
   type TitleKind,
@@ -31,7 +32,7 @@ import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { SeriesNote } from "./releases.tsx";
-import { formatDay, formatDuration, plural } from "./text.ts";
+import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -124,6 +125,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const { filesOf } = useCatalog();
   const isTitle = item.target.type === "title";
   const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
+  const song = record?.song;
   const isSeries = item.kind === "series";
   const list = useRecord("episodes", isSeries ? item.target.id : null, episodeListSchema);
   const files = useMemo((): CatalogFile[] => {
@@ -184,8 +186,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
                   ))}
               </div>
             )}
-            <People item={item} />
-            {record?.overview && <p dir="auto">{record.overview}</p>}
+            <People item={item} song={song} />
+            {song?.isCover && <p className="remark">About the original song:</p>}
+            {record?.overview && <Article text={record.overview} page={song?.page ?? null} />}
             {ignoredCount > 0 && (
               <p className="remark">
                 {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
@@ -203,6 +206,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
             <Extras files={files.filter((file) => isExtra(file.role))} />
+            {song && <AboutSong song={song} />}
           </>
         )}
       </article>
@@ -210,17 +214,80 @@ function Details({ item, route }: { item: Item; route: Route }) {
   );
 }
 
+/** When a song came out, and on which album. The album searches for its other songs. */
+const SongFacts = ({ song: { released, album } }: { song: Song }) => (
+  <>
+    {released && (
+      <>
+        <dt>Released</dt>
+        <dd>{formatPartialDay(released)}</dd>
+      </>
+    )}
+    {album && (
+      <>
+        <dt>Album</dt>
+        <dd>
+          <a href={href("search", null, new URLSearchParams({ q: album.name }))}>
+            <bdi>{album.name}</bdi>
+          </a>
+        </dd>
+      </>
+    )}
+  </>
+);
+
+/** A text, and where it is from. The license of Wikipedia asks for the link. */
+function Article({ text, page }: { text: string; page: string | null }) {
+  return (
+    <>
+      {text.split("\n").map((paragraph, index) => (
+        <p key={index} dir="auto">
+          {paragraph}
+        </p>
+      ))}
+      {page && (
+        <p className="hint">
+          <a href={page} target="_blank" rel="noreferrer">
+            More on Wikipedia
+          </a>
+        </p>
+      )}
+    </>
+  );
+}
+
+function AboutSong({ song: { artist, album } }: { song: Song }) {
+  return [
+    artist && { ...artist, released: null },
+    // An album without a text is named above already.
+    album,
+  ].map(
+    (about) =>
+      about?.text && (
+        <section key={about.page ?? about.name} className="about-song">
+          <h2>
+            <bdi>{about.name}</bdi>
+            {about.released && <small> Album, {formatPartialDay(about.released)}</small>}
+          </h2>
+          <Article text={about.text} page={about.page} />
+        </section>
+      ),
+  );
+}
+
 /** Who made it. Each name searches for everything with that person. */
-function People({ item }: { item: Item }) {
+function People({ item, song }: { item: Item; song: Song | null | undefined }) {
   const { directors, writers, actors } = item;
   const roles = [
     [directors.length > 1 ? "Directors" : "Director", directors],
     [item.kind === "series" ? "Created by" : writers.length > 1 ? "Writers" : "Writer", writers],
     ["Cast", actors],
   ] as const;
-  if (roles.every(([, names]) => names.length === 0)) return null;
+  const isEmpty = roles.every(([, names]) => names.length === 0);
+  if (isEmpty && !song?.released && !song?.album) return null;
   return (
     <dl className="people">
+      {song && <SongFacts song={song} />}
       {roles.map(
         ([role, names]) =>
           names.length > 0 && (

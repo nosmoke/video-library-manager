@@ -72,6 +72,8 @@ export interface TitleEntry {
   outline: string[] | null;
   /** Null when nobody looked. */
   people: Pick<People, "directors" | "writers" | "actors"> | null;
+  /** Of a song: the name, "" when none is known, or null when nobody looked. */
+  album: string | null;
 }
 
 export interface FileEntry {
@@ -144,6 +146,7 @@ export function packTitle(title: Title): string {
     title.people && title.people.directors,
     title.people?.writers.length ? title.people.writers : null,
     title.people?.actors.length ? title.people.actors : null,
+    title.song && (title.song.album?.name ?? ""),
   ]);
 }
 
@@ -173,6 +176,7 @@ export function unpackTitle(packed: string): TitleEntry {
       writers: names(at(18)),
       actors: names(at(19)),
     },
+    album: text(at(20)),
   };
 }
 
