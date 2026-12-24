@@ -2,12 +2,12 @@
  * The colors of a page, taken from the posters on it: a soft picture behind the top of the page,
  * and a hue for everything else. styles.css turns the hue into the colors of the interface.
  */
-import { posterAddress, type Item, type Shown } from "@vlm/core";
+import { posterAddress, type Shown } from "@vlm/core";
 import { useLayoutEffect, useMemo } from "react";
 import { loadStill } from "./catalog.ts";
 import { HEIGHT, WIDTH, mainHue, soften } from "./colors.ts";
 import { useLibrary } from "./library-index.ts";
-import { colorWithoutPoster, pictureOf } from "./poster.tsx";
+import { colorWithoutPoster, pictureOf, type Pictured } from "./poster.tsx";
 import { colorBrowser } from "./theme.ts";
 
 interface PageColors {
@@ -16,8 +16,6 @@ interface PageColors {
   /** The address of the picture. */
   glow: string;
 }
-
-type Pictured = Pick<Item, "key" | "name" | "posterPath" | "stillFrom">;
 
 /** Null for one that does not load, or that its server does not let the page read. */
 async function readable(address: string | null): Promise<HTMLImageElement | null> {
@@ -97,11 +95,16 @@ const MOST_POSTERS = 6;
 
 /** Colors the top of a page after its first posters. `whole` gives the entire page their hue. */
 export function usePosterColors(shown: readonly Shown[], whole = false): void {
-  const { uid } = useLibrary();
-  const items = useMemo(
-    () => shown.slice(0, MOST_POSTERS).map((item): Pictured => pictureOf(item)),
-    [shown],
+  usePictureColors(
+    useMemo(() => shown.slice(0, MOST_POSTERS).map(pictureOf), [shown]),
+    whole,
   );
+}
+
+/** The same for something that is not in the library. */
+export function usePictureColors(pictures: readonly Pictured[], whole = false): void {
+  const { uid } = useLibrary();
+  const items = useMemo(() => pictures.slice(0, MOST_POSTERS), [pictures]);
   const key = items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");
   useLayoutEffect(() => {
     if (items.length === 0) return;

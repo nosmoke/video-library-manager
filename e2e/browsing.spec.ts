@@ -530,8 +530,8 @@ test("20,000 videos: few database reads, and quick to browse", async ({ page, is
   await expect(page.getByText("2,500 movies")).toBeVisible();
   expect(Date.now() - start).toBeLessThan(5000);
   await page.waitForTimeout(500);
-  // The library record, this device and the check for changes.
-  expect((await reads()) - first).toBeLessThan(10);
+  // The library record, this device and the checks for changes, of which one is for the discs.
+  expect((await reads()) - first).toBeLessThan(11);
 
   // One changed record costs one read, and the page follows.
   const before = await reads();

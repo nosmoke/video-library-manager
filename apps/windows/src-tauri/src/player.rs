@@ -2,7 +2,7 @@
 //! it was watched until the player closes.
 
 mod disc;
-mod locate;
+pub mod locate;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod mpc;
 

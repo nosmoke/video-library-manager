@@ -1,5 +1,6 @@
 mod claude;
 mod disc;
+mod dvd_profiler;
 mod find;
 mod google;
 mod matroska;
@@ -80,6 +81,9 @@ pub fn run() {
             open_link,
             picker::pick_folder,
             picker::pick_program,
+            dvd_profiler::find_dvd_profiler,
+            dvd_profiler::export_dvd_profiler,
+            dvd_profiler::pick_dvd_export,
             find::places_to_search,
             find::search_place,
             scan::video_sizes,

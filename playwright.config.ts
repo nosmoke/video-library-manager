@@ -20,18 +20,23 @@ export default defineConfig({
     {
       name: "desktop",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts)\.spec\.ts/,
+        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts)\.spec\.ts/,
+        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {
       name: "scan",
-      testMatch: ["scan.spec.ts", "identify.spec.ts", "several-pcs.spec.ts"],
+      testMatch: [
+        "scan.spec.ts",
+        "identify.spec.ts",
+        "several-pcs.spec.ts",
+        "dvd-profiler.spec.ts",
+      ],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },
     { name: "windows", testMatch: WINDOWS },

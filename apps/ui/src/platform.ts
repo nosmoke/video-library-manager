@@ -88,10 +88,24 @@ export const native = {
   playbackReport: (id: number) => invoke<PlaybackReport>("playback_report", { id }),
   /** The app may close from now on; until then, closing it only hides its window. */
   playbackSaved: (id: number) => invoke<void>("playback_saved", { id }),
+  /** Whether DVD Profiler is installed, and its collections. Starts nothing. */
+  findDvdProfiler: () =>
+    invoke<{ isInstalled: boolean; collections: DvdProfilerCollection[] }>("find_dvd_profiler"),
+  /** Starts DVD Profiler, which exports the collection in this folder as XML and closes. */
+  exportDvdProfiler: (folder: string) => invoke<ArrayBuffer>("export_dvd_profiler", { folder }),
+  /** An XML file that the person chooses. Empty when they cancel. */
+  pickDvdExport: () => invoke<ArrayBuffer>("pick_dvd_export"),
   /** Where a player is installed on this PC, or null. */
   findPlayer: (preset: LocalSettings["player"]["preset"]) =>
     invoke<string | null>("find_player", { preset }),
 };
+
+export interface DvdProfilerCollection {
+  name: string;
+  folder: string;
+  /** When its main file was last changed. */
+  changedAt: number;
+}
 
 /** A folder with a marker file, or with most of the names in some of the `wanted` lists. */
 export interface FolderCandidate {

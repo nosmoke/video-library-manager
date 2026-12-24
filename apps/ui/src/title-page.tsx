@@ -41,6 +41,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
+import { DiscFormats, OnDisc } from "./discs-page.tsx";
 import { Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { SeriesNote } from "./releases.tsx";
@@ -205,6 +206,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
               </p>
             ))}
             <Facts facts={facts} />
+            <DiscFormats item={item} />
             <PartOf item={item} />
             <ItemActions target={item.target} episodes={list?.episodes} />
             {!item.owned && (
@@ -266,6 +268,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
             {song && <AboutSong song={song} />}
           </>
         )}
+        <OnDisc item={item} />
       </article>
     </CorrectionArea>
   );

@@ -1,5 +1,13 @@
-import { SECTIONS, buildCatalog, limitLibrary, type ProfileItems } from "@vlm/core";
+import {
+  SECTIONS,
+  buildCatalog,
+  groupDiscs,
+  isLimited,
+  limitLibrary,
+  type ProfileItems,
+} from "@vlm/core";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { DiscsContext, useDiscCollection } from "./discs.ts";
 import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
 import { CatalogContext, useCatalog } from "./catalog.ts";
@@ -121,6 +129,19 @@ export function WatchingProvider({
     [visible, library, whole],
   );
 
+  const collection = useDiscCollection(db, uid);
+  const discs = useMemo(
+    () => ({
+      collection,
+      // As with the library, nothing is shown until the profile is known.
+      groups:
+        collection && profileId !== null
+          ? groupDiscs(collection, library.titles, catalog, isLimited(limits))
+          : null,
+    }),
+    [collection, library.titles, catalog, limits, profileId],
+  );
+
   const watching = useMemo((): Watching | null => {
     if (!db || !uid) return null;
     // Never show the marks of one profile under the name of another.
@@ -143,12 +164,14 @@ export function WatchingProvider({
     <WatchingContext value={watching}>
       <LibraryContext value={visible}>
         <CatalogContext value={catalog}>
-          {watching && <Shortcuts watching={watching} />}
-          {children}
-          {db && uid && overlay === "profiles" && (
-            <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
-          )}
-          <Notices />
+          <DiscsContext value={discs}>
+            {watching && <Shortcuts watching={watching} />}
+            {children}
+            {db && uid && overlay === "profiles" && (
+              <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
+            )}
+            <Notices />
+          </DiscsContext>
         </CatalogContext>
       </LibraryContext>
     </WatchingContext>

@@ -1,6 +1,4 @@
 /** Where the rows and headings of a grid of posters are. */
-import type { Shown } from "@vlm/core";
-
 export interface Row {
   top: number;
   height: number;
@@ -16,11 +14,11 @@ export interface Row {
 
 const HEADING = 56;
 
-export function layOut(
-  items: Shown[],
+export function layOut<T>(
+  items: T[],
   columns: number,
   rowHeight: number,
-  groupOf: ((item: Shown) => string) | null,
+  groupOf: ((item: T) => string) | null,
 ): Row[] {
   const rows: Row[] = [];
   let top = 0;

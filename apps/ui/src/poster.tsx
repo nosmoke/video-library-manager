@@ -95,7 +95,8 @@ const musicPoster = ({ key, name, pictured }: MusicGroup) => ({
 });
 
 /** What stands for one item in a list, or for several that are shown as one. */
-export const pictureOf = (shown: Shown) =>
+export type Pictured = Pick<Item, "key" | "name" | "posterPath" | "stillFrom">;
+export const pictureOf = (shown: Shown): Pictured =>
   isFilmSeries(shown) ? filmSeriesPoster(shown) : isMusicGroup(shown) ? musicPoster(shown) : shown;
 
 /** "1976 to 1982" */

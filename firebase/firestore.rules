@@ -57,6 +57,11 @@ service cloud.firestore {
         allow create, update: if canUse(library) && shard.matches('[0-9][0-9]');
       }
 
+      match /discs/{shard} {
+        allow read, delete: if canUse(library);
+        allow create, update: if canUse(library) && shard.matches('[0-7]');
+      }
+
       // Stills are about 15 KB. The limit stops a mistake from filling the quota.
       match /thumbnails/{id} {
         allow read, delete: if canUse(library);

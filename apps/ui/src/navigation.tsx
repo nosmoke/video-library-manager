@@ -6,6 +6,8 @@ import { ReviewPage } from "./identify/review-page.tsx";
 import { AboutPage } from "./about-page.tsx";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
+import { DiscPage, DiscsPage } from "./discs-page.tsx";
+import { DvdProfilerPage } from "./dvd-profiler-page.tsx";
 import { FilesPage, IgnoredPage } from "./files-page.tsx";
 import { FilmSeriesPage } from "./film-series.tsx";
 import { HomePage } from "./home-page.tsx";
@@ -117,6 +119,15 @@ const ALL_PAGES: Page[] = [
     render: () => <MissingPage />,
   },
   {
+    id: "discs",
+    hue: 130,
+    label: "Discs",
+    icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.5 12A5.5 5.5 0 0 1 12 6.5",
+    group: "library",
+    goKey: "b",
+    render: ({ route }) => <DiscsPage route={route} />,
+  },
+  {
     id: "favorites",
     hue: 80,
     label: "Favorites",
@@ -218,6 +229,8 @@ const HIDDEN_PAGES: Record<string, Page["render"]> = {
   album: ({ route }) => <AlbumPage route={route} />,
   performer: ({ route }) => <PerformerPage route={route} />,
   films: ({ route }) => <FilmSeriesPage route={route} />,
+  disc: ({ route }) => <DiscPage key={route.id} route={route} />,
+  ...(can("dvd-profiler") && { "dvd-profiler": () => <DvdProfilerPage /> }),
   title: ({ route }) => <TitlePage route={route} />,
   file: ({ route }) => <TitlePage route={route} />,
 };

@@ -7,6 +7,8 @@ export const CAPABILITIES = [
   "identify",
   "play",
   "local-settings",
+  /** Reads the collection of DVD Profiler on this PC. */
+  "dvd-profiler",
   "install-updates",
   /** It has a window of its own, with a title bar. */
   "window",

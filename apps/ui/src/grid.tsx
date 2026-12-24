@@ -3,7 +3,15 @@
  * quick with thousands of titles.
  */
 import type { Shown } from "@vlm/core";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { layOut } from "./grid-layout.ts";
 import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
@@ -21,14 +29,25 @@ const EXTRA_ROWS = 3;
 /** Where each step in the browser's history was, to return to the same place. */
 const places = new Map<string, { scroll: number; focus: string | null }>();
 
-export function Grid({
+const shownCard = (item: Shown) => <ShownCard item={item} />;
+
+type Options<T> = {
+  items: T[];
+  shape?: GridShape | undefined;
+  groupOf?: ((item: T) => string) | null;
+};
+
+export const Grid = (options: Options<Shown>) => <GridOf {...options} card={shownCard} />;
+
+/** The same for something else that has a poster. */
+export function GridOf<T extends { key: string }>({
   items,
   shape = "poster",
   groupOf = null,
-}: {
-  items: Shown[];
-  shape?: GridShape;
-  groupOf?: ((item: Shown) => string) | null;
+  card,
+}: Options<T> & {
+  /** The part with the focus has the key in `data-target`. */
+  card: (item: T) => ReactNode;
 }) {
   const isPhone = useIsPhone();
   const grid = useRef<HTMLDivElement>(null);
@@ -122,10 +141,10 @@ export function Grid({
       event.preventDefault();
       setFocused(item.key); // draws its row
       requestAnimationFrame(() => {
-        const card = grid.current?.querySelector<HTMLElement>(
+        const element = grid.current?.querySelector<HTMLElement>(
           `[data-target="${CSS.escape(item.key)}"]`,
         );
-        card?.focus();
+        element?.focus();
       });
     };
     window.addEventListener("keydown", onKeyDown);
@@ -181,7 +200,7 @@ export function Grid({
                 width: cardWidth,
               }}
             >
-              <ShownCard item={item} />
+              {card(item)}
             </div>
           ))
         ),

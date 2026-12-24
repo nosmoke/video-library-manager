@@ -3,7 +3,7 @@
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
-async fn chosen(answer: oneshot::Receiver<Option<FilePath>>) -> Result<Option<String>, String> {
+pub async fn chosen(answer: oneshot::Receiver<Option<FilePath>>) -> Result<Option<String>, String> {
     let Some(path) = answer.await.map_err(|error| error.to_string())? else {
         return Ok(None);
     };

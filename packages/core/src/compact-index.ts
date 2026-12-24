@@ -24,6 +24,7 @@ import {
   type VideoType,
 } from "./format.ts";
 import { tmdbKeyOf } from "./identify/tmdb.ts";
+import { hashOf, number, pack, text, texts as list, unpack, type Value } from "./packed.ts";
 import { coverPath } from "./posters.ts";
 import { shortAudio, shortSubtitles } from "./tracks.ts";
 
@@ -39,14 +40,8 @@ export const indexShardSchema = z.looseObject({
 });
 export type IndexShard = z.infer<typeof indexShardSchema>;
 
-/** Which record holds an ID: FNV-1a over its UTF-8 bytes. */
-export function shardOf(id: string): string {
-  let hash = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(id)) {
-    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
-  }
-  return String(hash % INDEX_SHARDS).padStart(2, "0");
-}
+/** Which record holds an ID. */
+export const shardOf = (id: string): string => String(hashOf(id) % INDEX_SHARDS).padStart(2, "0");
 
 export interface TitleEntry {
   kind: TitleKind;
@@ -113,24 +108,6 @@ export interface FileEntry {
   subtitles: string[] | null;
 }
 
-type Value = string | number | null | string[];
-
-/** JSON array with trailing nulls removed. Fields may only ever be appended. */
-function pack(values: Value[]): string {
-  let end = values.length;
-  while (end > 0 && values[end - 1] === null) end--;
-  return JSON.stringify(values.slice(0, end));
-}
-
-function unpack(packed: string): (index: number) => Value {
-  const values = JSON.parse(packed) as Value[];
-  if (!Array.isArray(values)) throw new Error("Not a packed index entry");
-  return (index) => values[index] ?? null;
-}
-
-const text = (value: Value) => (typeof value === "string" ? value : null);
-const number = (value: Value) => (typeof value === "number" ? value : null);
-const list = (value: Value) => (Array.isArray(value) ? value : null);
 const names = (value: Value) => list(value) ?? [];
 
 /** Names that repeat the shown one are dropped to save space. */

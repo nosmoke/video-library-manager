@@ -4,6 +4,7 @@ export * from "./claude.ts";
 export * from "./concerts.ts";
 export * from "./episode-titles.ts";
 export * from "./look-again.ts";
+export * from "./match-discs.ts";
 export * from "./names.ts";
 export * from "./resolve.ts";
 export * from "./tmdb.ts";
