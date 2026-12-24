@@ -253,7 +253,7 @@ select {
 }
 .top-bar input[type="search"] {
   width: 100%;
-  padding: 0 0.75rem 0 44px;
+  padding: 0 44px;
   text-overflow: ellipsis;
 }
 ::placeholder {

@@ -91,7 +91,7 @@ export function Shell({
           onClick={() => showOverlay("menu")}
         >
           <Icon path="M4 8h16M4 16h11" />
-          {page?.label ?? "Menu"}
+          <span>{page?.label ?? "Menu"}</span>
         </button>
         <Steps />
         <SearchBox />
