@@ -356,6 +356,7 @@ select {
   border-color: rgb(255 255 255 / 0.36);
 }
 .top-bar:has(~ main .hero) .icon,
+.hero input[type="search"]:not(dialog *)::placeholder,
 .top-bar:has(~ main .hero) ::placeholder {
   color: inherit;
 }
@@ -556,6 +557,7 @@ select {
   position: absolute;
   top: 8px;
   left: 8px;
+  max-width: calc(100% - 16px);
   padding: 0.1rem 0.5rem;
   font-size: 0.75rem;
   color: #f4f6fb;
@@ -2064,4 +2066,22 @@ body:has(.choosing) .toasts {
   .rows li {
     flex-wrap: wrap;
   }
+}
+
+/* Discs from DVD Profiler. */
+.disc-tools {
+  flex-wrap: wrap;
+}
+.disc-tools input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.seasons small {
+  font-weight: 400;
+}
+.on-it {
+  max-width: 44rem;
+}
+.on-it .buttons {
+  flex-wrap: wrap;
 }

@@ -53,6 +53,7 @@ const SAMPLES: Record<(typeof COLLECTIONS)[number], [path: string, data: object]
   episodes: ["episodes/t", {}],
   youtube: ["youtube/t", {}],
   index: ["index/07", {}],
+  discs: ["discs/7", {}],
   thumbnails: ["thumbnails/f", { image: Bytes.fromUint8Array(new Uint8Array(15_000)) }],
   profiles: ["profiles/p", {}],
   devices: ["devices/d", {}],
@@ -132,6 +133,12 @@ test("the format version never goes down or disappears", async () => {
   await assertFails(setDoc(library, {}));
   await assertFails(deleteDoc(library));
   await assertSucceeds(setDoc(library, { formatVersion: 3 }));
+});
+
+test("discs go only into their eight records", async () => {
+  await assertSucceeds(setDoc(doc(owner(), inLibrary("discs/0")), {}));
+  await assertFails(setDoc(doc(owner(), inLibrary("discs/8")), {}));
+  await assertFails(setDoc(doc(owner(), inLibrary("discs/07")), {}));
 });
 
 test("a thumbnail must be a small image", async () => {

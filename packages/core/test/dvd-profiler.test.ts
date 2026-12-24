@@ -1,0 +1,385 @@
+// @vitest-environment jsdom
+import { describe, expect, test, vi } from "vitest";
+import {
+  buildCatalog,
+  decodeExport,
+  discChanges,
+  fileSchema,
+  groupDiscs,
+  isShown,
+  LookupError,
+  matchDiscs,
+  namesOnDisc,
+  packAnswer,
+  packDisc,
+  packFile,
+  packTitle,
+  readExport,
+  seriesIn,
+  titleSchema,
+  unpackAnswer,
+  unpackDisc,
+  unpackFile,
+  unpackTitle,
+  type Candidate,
+  type Disc,
+  type DiscFacts,
+  type Sources,
+  type TmdbDetails,
+} from "../src/index.ts";
+
+const profile = (id: string, title: string, more = "") =>
+  `<DVD><ID>${id}</ID><Title>${title}</Title>${more}
+   <PurchaseInfo><PurchasePrice>19.95</PurchasePrice></PurchaseInfo>
+   <LoanInfo><Loaned>True</Loaned><User FirstName="Dana"/></LoanInfo><Notes>secret</Notes></DVD>`;
+const media = (...names: string[]) =>
+  `<MediaTypes>${["DVD", "HDDVD", "BluRay", "UltraHD"]
+    .map((name) => `<${name}>${names.includes(name) ? "true" : "false"}</${name}>`)
+    .join("")}</MediaTypes>`;
+const collection = (...profiles: string[]) =>
+  `<?xml version="1.0" encoding="windows-1252"?>\n<Collection>${profiles.join("\n")}</Collection>`;
+
+const facts = (title: string, change: Partial<DiscFacts> = {}): DiscFacts => ({
+  title,
+  originalTitle: null,
+  edition: null,
+  year: 1990,
+  minutes: 100,
+  count: 1,
+  formats: ["DVD"],
+  number: null,
+  boxSet: null,
+  seasons: [],
+  isSeries: false,
+  isSet: false,
+  ...change,
+});
+
+describe("the export of DVD Profiler", () => {
+  test("gives what the app shows, and nothing private", () => {
+    const { discs } = readExport(
+      collection(
+        profile(
+          "0123.4",
+          "The Harbor &amp; the Sea",
+          `${media("BluRay", "UltraHD")}<DistTrait>Director's Cut</DistTrait>
+           <OriginalTitle>Le Port</OriginalTitle><ProductionYear>1994</ProductionYear>
+           <RunningTime>121</RunningTime><CollectionNumber>17</CollectionNumber>
+           <Genres><Genre>Drama</Genre></Genres><Discs><Disc/><Disc/></Discs>`,
+        ),
+      ),
+    );
+    expect([...discs]).toEqual([
+      [
+        "0123.4",
+        facts("The Harbor & the Sea", {
+          originalTitle: "Le Port",
+          edition: "Director's Cut",
+          year: 1994,
+          minutes: 121,
+          count: 2,
+          formats: ["4K Blu-ray", "Blu-ray"],
+          number: "17",
+        }),
+      ],
+    ]);
+    expect(JSON.stringify([...discs])).not.toMatch(/19\.95|Dana|secret/);
+  });
+
+  test("lists what is owned, and the movies of a box set in place of the box", () => {
+    const box = (parent: string, ...parts: string[]) =>
+      `<BoxSet><Parent>${parent}</Parent><Contents>${parts
+        .map((part) => `<Content>${part}</Content>`)
+        .join("")}</Contents></BoxSet>`;
+    const list = (name: string, owned: boolean) =>
+      `<CollectionType IsPartOfOwnedCollection="${owned}">${name}</CollectionType>`;
+    const found = readExport(
+      collection(
+        profile("1", "Lantern Collection", list("Owned", true) + box("", "2", "3", "9")),
+        profile("2", "Lantern", box("1")),
+        profile("3", "Lantern II", box("1")),
+        profile("4", "Two in One", box("", "8", "9")),
+        profile("5", "For later", list("Wish List", false)),
+        profile("6", "On the shelf", list("For sale", true)),
+        profile("7", "Old file", "<CollectionType>Ordered</CollectionType>"),
+      ),
+    );
+    expect([...found.discs.values()].map(({ title, boxSet, isSet }) => [title, boxSet, isSet]))
+      .toEqual([
+        ["Lantern", "Lantern Collection", false],
+        ["Lantern II", "Lantern Collection", false],
+        ["Two in One", null, true],
+        ["On the shelf", null, false],
+      ]); // prettier-ignore
+    expect(found).toMatchObject({ boxSets: 1, withoutProfile: 1, notOwned: 2 });
+  });
+
+  test("is read in its own encoding, also with signs that XML does not allow", () => {
+    const bytes = Uint8Array.from(collection(profile("1", "Am\u00e9lie&#11;\u0001")), (char) =>
+      char.charCodeAt(0),
+    );
+    expect(readExport(decodeExport(bytes)).discs.get("1")?.title).toBe("Am\u00e9lie");
+  });
+
+  test("is refused when it is cut off or something else", () => {
+    const whole = collection(profile("1", "Lantern"));
+    expect(() => readExport(whole.slice(0, -20))).toThrow("not a complete XML export");
+    expect(() => readExport("<Other/>")).toThrow("not a complete XML export");
+  });
+
+  test.each([
+    ["Lost: The Complete First Season", "Lost", [1]],
+    ["Lost - Season 2", "Lost", [2]],
+    ["Lost: Seasons 1-3", "Lost", [1, 2, 3]],
+    ["Lost: Season Four", "Lost", [4]],
+    ["Lost: The 10th Season", "Lost", [10]],
+    ["Lost Series Two", "Lost", [2]],
+    ["Lost: The Complete Series", "Lost", []],
+  ])("%s is a series", (title, name, seasons) => {
+    expect(seriesIn(title)).toEqual({ name, seasons });
+  });
+  test.each(["Lost", "The Four Seasons", "Series 7"])("%s names no season", (title) => {
+    expect(seriesIn(title)).toBeNull();
+  });
+
+  test("the name of an edition is left out only as a second try", () => {
+    expect(namesOnDisc(facts("The Harbor: Special Edition"))).toEqual([
+      "The Harbor: Special Edition",
+      "The Harbor",
+    ]);
+    expect(namesOnDisc(facts("Lantern (Widescreen)"))).toEqual(["Lantern (Widescreen)", "Lantern"]);
+    expect(namesOnDisc(facts("The Final Cut"))[0]).toBe("The Final Cut");
+  });
+});
+
+const title = (change: object) =>
+  unpackTitle(
+    packTitle(
+      titleSchema.parse({
+        kind: "movie", name: "Lantern", year: 1990, source: "tmdb", createdAt: 1, updatedAt: 1, ...change,
+      }),
+    ),
+  ); // prettier-ignore
+const tmdb = (id: number, type = "movie") => ({ type, id, posterPath: `/${id}.jpg`, fetchedAt: 1 });
+const file = (titleId: string, change: object = {}) =>
+  unpackFile(
+    packFile(
+      fileSchema.parse({
+        rootId: "r", path: `${titleId}.mkv`, size: 1, modifiedAt: 1, fingerprint: "f", addedAt: 1, updatedAt: 1, titleId, ...change,
+      }),
+    ),
+  ); // prettier-ignore
+
+const titles = new Map([
+  ["lantern", title({ tmdb: tmdb(1) })],
+  ["old", title({ name: "Twins", year: 1950, tmdb: tmdb(2) })],
+  ["new", title({ name: "Twins", year: 1990, tmdb: tmdb(3) })],
+  ["own", title({ name: "Our Play", tmdb: null })],
+  ["show", title({ kind: "series", name: "Harbor", year: 1980, tmdb: tmdb(9, "tv") })],
+]);
+
+const candidate = (id: number, name: string, year: number | null, votes = 100): Candidate => ({
+  type: "movie", id, name, originalName: name, year, votes, posterPath: `/${id}.jpg`, overview: null,
+}); // prettier-ignore
+function sourcesWith(candidates: Candidate[], runtimeMinutes = 100) {
+  const search = vi.fn(async (type: string, name: string) =>
+    candidates.filter((each) => each.type === type && name.includes(each.name)),
+  );
+  const details = vi.fn(async ({ type, id }: { type: string; id: number }) => {
+    const found = candidates.find((each) => each.type === type && each.id === id)!;
+    const more = { names: [found.name], runtimeMinutes, episodeCounts: new Map(), seasons: [] };
+    return { ...found, ref: { type, id }, ...more } as unknown as TmdbDetails;
+  });
+  const sources = { tmdb: { search, details }, tvmaze: {}, tmdbForClaude: true };
+  return { search, sources: sources as unknown as Sources };
+}
+const NOW = 1_798_000_000_000;
+const TODAY = Math.floor(NOW / 86_400_000);
+const match = (
+  discs: Record<string, DiscFacts>,
+  sources: Sources | null = null,
+  known: ReadonlyMap<string, Disc> = new Map(),
+  now = NOW,
+) =>
+  matchDiscs({
+    discs: new Map(Object.entries(discs)), known, titles, sources, country: "US", now,
+  }); // prettier-ignore
+
+describe("matching discs", () => {
+  test("the library is enough for a name with a year, and for a series", async () => {
+    const { sources, search } = sourcesWith([]);
+    const { discs } = await match(
+      {
+        a: facts("Lantern: Special Edition", { year: 1991 }),
+        b: facts("Twins"),
+        c: facts("Our Play"),
+        d: facts("Harbor: Season 2", { year: 2004, seasons: [2], isSeries: true }),
+      },
+      sources,
+    );
+    expect([...discs.values()].map((disc) => disc.match.title)).toEqual([
+      "m1",
+      "m3",
+      "title:own",
+      "t9",
+    ]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  test("the rest is looked up, and the running time and the year must fit", async () => {
+    const { sources } = sourcesWith([
+      candidate(20, "Compass", 1990),
+      candidate(21, "Signal", 1970),
+      { ...candidate(22, "Island", 2001), type: "tv" },
+    ]);
+    const found = await match(
+      {
+        fits: facts("Compass"),
+        short: facts("Compass", { minutes: 30 }),
+        early: facts("Signal"),
+        undated: facts("Compass", { year: null }),
+        nothing: facts("Nobody knows"),
+        show: facts("Island: Season 1", { seasons: [1], isSeries: true }),
+        film: facts("Compass", { isSeries: true }),
+        set: facts("Compass and Signal", { isSet: true }),
+      },
+      sources,
+    );
+    const results = [...found.discs].map(([id, disc]) => [id, disc.match.title, disc.match.doubt]);
+    expect(Object.fromEntries(results.map(([id, ...rest]) => [id, rest]))).toEqual({
+      fits: ["m20", null],
+      short: ["m20", "length"],
+      early: ["m21", "year"],
+      undated: ["m20", "several"],
+      nothing: [null, "not-found"],
+      show: ["t22", null],
+      film: ["m20", null],
+      set: [null, "set"],
+    });
+    expect(found.discs.get("fits")!.match).toMatchObject({
+      posterPath: "/20.jpg",
+      lookedOn: TODAY,
+    });
+  });
+
+  test("an unchanged disc is looked up again only after months", async () => {
+    const { sources, search } = sourcesWith([candidate(20, "Compass", 1990)]);
+    const first = await match({ a: facts("Compass") }, sources);
+    const asked = search.mock.calls.length;
+    const renumbered = facts("Compass", { number: "5" });
+    const second = await match({ a: renumbered }, sources, first.discs);
+    expect(second.discs.get("a")!.match.title).toBe("m20");
+    expect(search).toHaveBeenCalledTimes(asked);
+    await match({ a: facts("Compass", { year: 1991 }) }, sources, first.discs);
+    expect(search.mock.calls.length).toBeGreaterThan(asked);
+    search.mockClear();
+    await match({ a: renumbered }, sources, first.discs, NOW + 151 * 86_400_000);
+    expect(search).toHaveBeenCalled();
+  });
+
+  test("without TMDB, the rest waits for the next update", async () => {
+    const without = await match({ a: facts("Compass"), b: facts("Lantern") });
+    expect(without).toMatchObject({ problem: null, notLookedUp: 1 });
+    const { sources, search } = sourcesWith([]);
+    search.mockRejectedValue(new LookupError("offline", "TMDB could not be reached."));
+    const offline = await match({ a: facts("Compass"), b: facts("Signal") }, sources);
+    expect(offline.problem?.reason).toBe("offline");
+    expect(offline.notLookedUp).toBe(2);
+    expect(offline.discs.get("a")!.match).toMatchObject({ title: null, lookedOn: null });
+  });
+});
+
+const disc = (name: string, link: string | null, change: Partial<Disc> = {}): Disc => ({
+  ...facts(name),
+  match: { title: link, posterPath: null, doubt: null, lookedOn: null },
+  ...change,
+});
+
+test("a disc and an answer survive packing", () => {
+  const full: Disc = {
+    title: "Harbor: Seasons 1-2",
+    originalTitle: "נמל",
+    edition: "Steelbook",
+    year: 1994,
+    minutes: 600,
+    count: 6,
+    formats: ["4K Blu-ray", "VHS"],
+    number: "17",
+    boxSet: "Everything",
+    seasons: [1, 2],
+    isSeries: true,
+    isSet: false,
+    match: { title: "t9", posterPath: "/9.jpg", doubt: "several", lookedOn: TODAY },
+  };
+  expect(unpackDisc(packDisc(full))).toEqual(full);
+  const plain = disc("Lantern", null, { isSet: true });
+  expect(unpackDisc(packDisc(plain))).toEqual(plain);
+  const answer = [{ title: "m1", name: "Lantern", year: null, posterPath: "/1.jpg" }];
+  expect(unpackAnswer(packAnswer(answer))).toEqual(answer);
+  expect(unpackAnswer(packAnswer([]))).toEqual([]);
+});
+
+test("only what changed is saved", () => {
+  const same = disc("Same", "m1");
+  const changes = discChanges(
+    new Map([["same", same], ["edited", same], ["gone", same]]),
+    new Map([["same", { ...same }], ["edited", { ...same, number: "2" }], ["new", same]]),
+  ); // prettier-ignore
+  expect([...changes.keys()].toSorted()).toEqual(["edited", "gone", "new"]);
+  expect(changes.get("gone")).toBeNull();
+});
+
+describe("the discs of a library", () => {
+  const files = new Map([
+    ["f1", file("lantern")],
+    ["f2", file("old", { role: "trailer", type: "trailer" })],
+    ["f3", file("new")],
+  ]);
+  const doubtful = { title: "m1", posterPath: null, doubt: "length", lookedOn: 1 } as const;
+  const discs = new Map([
+    ["1", disc("Lantern", "m1", { formats: ["DVD"] })],
+    ["2", disc("Lantern", "m1", { formats: ["Blu-ray"] })],
+    ["3", disc("Twins", "m2")],
+    ["4", disc("Compass", "m20")],
+    ["5", disc("Lantern", null, { match: doubtful })],
+    ["6", disc("Two in One", null, { isSet: true })],
+    ["7", disc("Extras", null, { match: doubtful })],
+    ["8", disc("Hidden", "m3")],
+  ]);
+  const answers = new Map([
+    [
+      "6",
+      [
+        { title: "m1", name: "Lantern", year: 1990, posterPath: null },
+        { title: "m30", name: "Atlas", year: 1999, posterPath: "/30.jpg" },
+      ],
+    ],
+    ["7", []],
+  ]);
+  const catalog = buildCatalog(titles, files, new Set(["f3"]));
+  const groups = groupDiscs({ discs, answers }, titles, catalog, false);
+  const named = (show: keyof typeof isShown) =>
+    groups.filter(isShown[show]).map((group) => [group.name, group.year, group.discs.length]);
+
+  test("those of one movie are together, and answers decide", () => {
+    expect(named("video")).toEqual([
+      ["Hidden", 1990, 1],
+      ["Lantern", 1990, 3],
+    ]);
+    expect(groups.find(({ key }) => key === "title_lantern")!.formats).toEqual(["Blu-ray", "DVD"]);
+    // Only a trailer of Twins is there.
+    expect(named("disc-only")).toEqual([
+      ["Atlas", 1999, 1],
+      ["Compass", 1990, 1],
+      ["Extras", 1990, 1],
+      ["Twins", 1950, 1],
+    ]);
+    expect(named("check")).toEqual([["Lantern", 1990, 1]]);
+  });
+
+  test("a profile with limits sees only the discs of what it may see", () => {
+    const visible = { byKey: new Map([["title_lantern", catalog.byKey.get("title_lantern")!]]) };
+    const shown = groupDiscs({ discs, answers }, titles, visible, true);
+    expect(shown.map(({ name }) => name)).toEqual(["Lantern"]);
+  });
+});

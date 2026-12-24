@@ -391,6 +391,19 @@ export const youtubeVideoSchema = z.looseObject({ id, name: z.string().min(1), d
 export type YoutubeVideo = z.infer<typeof youtubeVideoSchema>;
 
 /**
+ * discs/{0-7}: the DVDs and Blu-rays that the person owns, from DVD Profiler, all in a few records.
+ * Unlike the index, nothing else holds them. See disc-collection.ts.
+ */
+export const discShardSchema = z.looseObject({
+  /** By the ID in DVD Profiler; see packDisc. */
+  discs: z.record(z.string(), z.string()).default({}),
+  /** What a person said is on a disc, also by its ID; see packAnswer. An update leaves it alone. */
+  answers: z.record(z.string(), z.string()).default({}),
+  // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
+});
+export type DiscShard = z.infer<typeof discShardSchema>;
+
+/**
  * youtube/{titleId}: everything that YouTube knows about a web series. YouTube's rules allow 30 days
  * before it is fetched again or deleted, so nothing from it is copied to any other record but the
  * number of the list. See youtube.ts.
@@ -555,6 +568,15 @@ export const localSettingsSchema = z.looseObject({
       model: z.enum(CLAUDE_MODELS).default("sonnet"),
     })
     .default({ on: false, model: "sonnet" }),
+  dvdProfiler: z
+    .looseObject({
+      /** The folder of the chosen collection. Null when there is only one, or none was chosen. */
+      folder: z.string().nullable().default(null),
+      /** When its discs were last added from this PC, and how old the collection was then. */
+      updatedAt: timestamp.nullable().default(null),
+      collectionChangedAt: timestamp.nullable().default(null),
+    })
+    .default({ folder: null, updatedAt: null, collectionChangedAt: null }),
 });
 export type LocalSettings = z.infer<typeof localSettingsSchema>;
 
@@ -574,6 +596,7 @@ export const COLLECTIONS = [
   "episodes",
   "youtube",
   "index",
+  "discs",
   "thumbnails",
   "profiles",
   "devices",

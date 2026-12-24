@@ -15,6 +15,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `episodes/{titleId}`           | All known episodes of a series, in one record                                                       |
 | `youtube/{titleId}`            | The videos of a web series in YouTube, in one record                                                |
 | `index/{00–31}`                | The compact index of all titles and files                                                           |
+| `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
 | `profiles/{id}/items/{target}` | Favorite, wishlist, rating and watched marks for one title                                          |
@@ -181,6 +182,18 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   index has these lists. The runner fetches them again after a week, going by the time inside, and
   removes those that no title needs.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
+
+## Discs
+
+- `discs` in each record of `discs/` holds the DVDs and Blu-rays by their ID in DVD Profiler, packed like
+  an index entry; see `packDisc`. The ID decides the record. Unlike the index, nothing else holds them.
+- They never hold prices, loans, notes or anything else that the app does not show.
+- `answers` holds what a person said is on a disc. An update from DVD Profiler replaces only `discs`, so
+  answers stay, and a disc that is removed there and comes back still has its answer.
+- A disc names its movie or series by the ID in TMDB, or by `titleId` for a title that TMDB lacks. It
+  never says whether that is also a video in the library: pages compare the two when they are shown.
+- The app finds what is on a disc again after 150 days, or when DVD Profiler changed it.
+- `updatedAt` is `serverTimestamp()`, and devices read only the changed records.
 
 ## Limits of a profile
 

@@ -1,4 +1,4 @@
-//! Finds the usual media players where they are normally installed.
+//! Finds programs, such as the usual media players, where they are normally installed.
 
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -30,6 +30,11 @@ pub fn find(preset: Preset) -> Option<PathBuf> {
         Preset::Vlc => (&VLC, &VLC_FOLDERS),
         Preset::Custom => return None,
     };
+    installed(programs, folders)
+}
+
+/// Where the installer of a program put it, by the names of its files and folders.
+pub fn installed(programs: &[&str], folders: &[&str]) -> Option<PathBuf> {
     let bases: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
         .iter()
         .filter_map(std::env::var_os)
@@ -67,7 +72,7 @@ fn registered(programs: &[&str]) -> Vec<PathBuf> {
         }
     }
     // MPC writes down where it last ran from, even without an installer.
-    if programs == MPC {
+    if programs == MPC.as_slice() {
         for key in ["Software\\MPC-HC\\MPC-HC", "Software\\MPC-BE"] {
             found.extend(read(HKEY_CURRENT_USER, key.into(), "ExePath"));
         }

@@ -1,0 +1,301 @@
+/**
+ * The DVDs and Blu-rays that a person owns, as DVD Profiler lists them, and the movies and series
+ * they belong to. A disc that is a video in the library is something else; see discs.ts.
+ */
+import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
+import type { TitleEntry } from "./compact-index.ts";
+import { normalizeName } from "./identify/names.ts";
+import { hashOf, number, numbers, pack, text, texts, unpack } from "./packed.ts";
+
+/** Changing this means repacking everything, so it needs a new format version. */
+export const DISC_SHARDS = 8;
+export const discShardOf = (id: string): string => String(hashOf(id) % DISC_SHARDS);
+
+/** The best first. DVD Profiler also lets a person name others, such as "VHS". */
+export const DISC_FORMATS = ["4K Blu-ray", "Blu-ray", "HD DVD", "DVD"];
+
+/** Why a person should look at a disc. The records hold the position, so only append. */
+export const DISC_DOUBTS = ["not-found", "several", "year", "length", "set"] as const;
+export type DiscDoubt = (typeof DISC_DOUBTS)[number];
+
+/** What DVD Profiler says about a disc, or about several in one box. */
+export interface DiscFacts {
+  title: string;
+  originalTitle: string | null;
+  /** "Director's Cut" */
+  edition: string | null;
+  year: number | null;
+  minutes: number | null;
+  /** How many there are in the box. */
+  count: number;
+  formats: string[];
+  /** The person's own number for it. */
+  number: string | null;
+  /** The name of the box set that it is a part of. */
+  boxSet: string | null;
+  /** Of a series. Empty when no season is named. */
+  seasons: number[];
+  isSeries: boolean;
+  /** A box set of which DVD Profiler does not describe the parts. */
+  isSet: boolean;
+}
+
+/** What is on it, as far as the app could tell. */
+export interface DiscMatch {
+  /**
+   * "m603" or "t1399" as in tmdbKeyOf, or "title:" and an ID for a title that TMDB does not have.
+   * Null when nothing was found. With a doubt, it is only a suggestion.
+   */
+  title: string | null;
+  /** In TMDB, for a disc of something that is not in the library. */
+  posterPath: string | null;
+  doubt: DiscDoubt | null;
+  /** The day that TMDB was asked, counted from 1970. Null when it was not. */
+  lookedOn: number | null;
+}
+
+export type Disc = DiscFacts & { match: DiscMatch };
+
+export const packDisc = ({ match, ...disc }: Disc): string =>
+  pack([
+    disc.title,
+    disc.year,
+    disc.formats,
+    disc.edition,
+    disc.minutes,
+    disc.count === 1 ? null : disc.count,
+    disc.number,
+    disc.originalTitle,
+    disc.boxSet,
+    disc.isSeries ? disc.seasons : null,
+    disc.isSet ? 1 : null,
+    match.title,
+    match.posterPath,
+    match.doubt && DISC_DOUBTS.indexOf(match.doubt),
+    match.lookedOn,
+  ]);
+
+export function unpackDisc(packed: string): Disc {
+  const at = unpack(packed);
+  return {
+    title: text(at(0)) ?? "",
+    year: number(at(1)),
+    formats: texts(at(2)) ?? [],
+    edition: text(at(3)),
+    minutes: number(at(4)),
+    count: number(at(5)) ?? 1,
+    number: text(at(6)),
+    originalTitle: text(at(7)),
+    boxSet: text(at(8)),
+    seasons: numbers(at(9)) ?? [],
+    isSeries: at(9) !== null,
+    isSet: at(10) === 1,
+    match: {
+      title: text(at(11)),
+      posterPath: text(at(12)),
+      doubt: DISC_DOUBTS[number(at(13)) ?? -1] ?? null,
+      lookedOn: number(at(14)),
+    },
+  };
+}
+
+/** One of the movies or series that a person said are on a disc. */
+export interface DiscTitle {
+  /** See DiscMatch. */
+  title: string;
+  name: string;
+  year: number | null;
+  posterPath: string | null;
+}
+
+/** An empty list says that it is none, such as a disc with extras. */
+export const packAnswer = (titles: readonly DiscTitle[]): string =>
+  JSON.stringify(
+    titles.map(({ title, name, year, posterPath }) => [title, name, year, posterPath]),
+  );
+
+export function unpackAnswer(packed: string): DiscTitle[] {
+  const entries = JSON.parse(packed) as unknown[];
+  return entries.flatMap((entry): DiscTitle[] => {
+    if (!Array.isArray(entry)) return [];
+    const [title, name, year, posterPath] = entry as unknown[];
+    if (typeof title !== "string" || typeof name !== "string") return [];
+    return [
+      {
+        title,
+        name,
+        year: typeof year === "number" ? year : null,
+        posterPath: typeof posterPath === "string" ? posterPath : null,
+      },
+    ];
+  });
+}
+
+export interface DiscCollection {
+  discs: ReadonlyMap<string, Disc>;
+  answers: ReadonlyMap<string, DiscTitle[]>;
+}
+
+/** A movie, a series or something unknown, with every disc of it. */
+export interface DiscGroup {
+  /** That of its item in the library, or one that no item has. */
+  key: string;
+  name: string;
+  year: number | null;
+  posterPath: string | null;
+  stillFrom: string | null;
+  /** Its page in the library, also when only a trailer or a mark is there. */
+  item: Item | null;
+  /** The video itself is in the library too. */
+  isVideo: boolean;
+  /** The address in TMDB of something that has no page here. */
+  tmdb: string | null;
+  discs: (Disc & { id: string })[];
+  /** Of all its discs, the best first. */
+  formats: string[];
+  /** Null when it is clear, or when a person said what it is. */
+  doubt: DiscDoubt | null;
+}
+
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+const formatRank = (format: string) => {
+  const rank = DISC_FORMATS.indexOf(format);
+  return rank === -1 ? DISC_FORMATS.length : rank;
+};
+export const sortFormats = (formats: Iterable<string>): string[] =>
+  [...new Set(formats)].toSorted((a, b) => formatRank(a) - formatRank(b) || collator.compare(a, b));
+
+/** Finds the title in the library that a disc is linked to. */
+export function titleFinder(
+  titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
+): (link: string) => string | null {
+  const byTmdb = new Map<string, string>();
+  for (const [id, { tmdb }] of titles) if (tmdb) byTmdb.set(tmdb, id);
+  return (link) => {
+    const own = link.startsWith("title:") ? link.slice("title:".length) : null;
+    return own === null ? (byTmdb.get(link) ?? null) : titles.has(own) ? own : null;
+  };
+}
+
+/**
+ * Puts the discs of each movie or series together, in alphabetical order. What is a video too is
+ * worked out here and not stored, so a disc moves by itself when its movie is added to the library.
+ */
+export function groupDiscs(
+  { discs, answers }: DiscCollection,
+  /** All titles, also what the profile may not see. */
+  titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
+  /** What the profile sees. */
+  { byKey }: Pick<Catalog, "byKey">,
+  /** Then only what has a page is shown, because nobody knows the age rating of the others. */
+  isLimited: boolean,
+): DiscGroup[] {
+  const find = titleFinder(titles);
+  const groups = new Map<string, DiscGroup>();
+  for (const [id, disc] of discs) {
+    const answer = answers.get(id);
+    const { match } = disc;
+    const settled: DiscTitle[] =
+      answer ??
+      (match.title && !match.doubt
+        ? [{ title: match.title, name: disc.title, year: disc.year, posterPath: match.posterPath }]
+        : []);
+    const own = { ...disc, id };
+    if (settled.length === 0) {
+      if (isLimited) continue;
+      const doubt = answer ? null : match.doubt;
+      // Two editions of something that nobody knows still belong together.
+      const name = `disc_${normalizeName(disc.title) || disc.title} ${disc.year}`;
+      const key = doubt ? `disc_${id}` : name;
+      add(
+        key,
+        own,
+        { ...disc, name: disc.title, posterPath: null, tmdb: null, doubt },
+        null,
+        false,
+      );
+      continue;
+    }
+    for (const { title, ...shown } of settled) {
+      const titleId = find(title);
+      const item = titleId === null ? null : (byKey.get(`title_${titleId}`) ?? null);
+      if (!item && isLimited) continue;
+      add(
+        item?.key ?? `disc_${title}`,
+        own,
+        { ...shown, tmdb: title.startsWith("title:") ? null : title, doubt: null },
+        item,
+        // A title without an item is ignored, so its video is there.
+        item ? item.owned : titleId !== null,
+      );
+    }
+  }
+
+  function add(
+    key: string,
+    disc: Disc & { id: string },
+    shown: Pick<DiscGroup, "name" | "year" | "posterPath" | "tmdb" | "doubt">,
+    item: Item | null,
+    isVideo: boolean,
+  ) {
+    const group = groups.get(key);
+    if (group) {
+      group.discs.push(disc);
+      group.formats = sortFormats([...group.formats, ...disc.formats]);
+      group.posterPath ??= shown.posterPath;
+      return;
+    }
+    groups.set(key, {
+      key,
+      name: item?.name ?? shown.name,
+      year: item ? item.year : shown.year,
+      posterPath: item?.posterPath ?? shown.posterPath,
+      stillFrom: item?.stillFrom ?? null,
+      item,
+      isVideo,
+      tmdb: shown.tmdb,
+      discs: [disc],
+      formats: sortFormats(disc.formats),
+      doubt: shown.doubt,
+    });
+  }
+
+  for (const group of groups.values())
+    group.discs.sort(
+      (a, b) =>
+        (a.seasons[0] ?? 0) - (b.seasons[0] ?? 0) ||
+        formatRank(sortFormats(a.formats)[0] ?? "") - formatRank(sortFormats(b.formats)[0] ?? "") ||
+        collator.compare(a.title, b.title),
+    );
+  return [...groups.values()]
+    .map((group) => ({ group, name: withoutArticle(group.name) }))
+    .toSorted(
+      (a, b) => collator.compare(a.name, b.name) || (a.group.year ?? 0) - (b.group.year ?? 0),
+    )
+    .map(({ group }) => group);
+}
+
+export type DiscShow = "disc-only" | "video" | "check" | "all";
+
+export const isShown: Record<DiscShow, (group: DiscGroup) => boolean> = {
+  "disc-only": ({ isVideo, doubt }) => !isVideo && !doubt,
+  video: ({ isVideo }) => isVideo,
+  check: ({ doubt }) => doubt !== null,
+  all: () => true,
+};
+
+/** What saving would change, by ID. Null removes a disc. */
+export function discChanges(
+  saved: ReadonlyMap<string, Disc>,
+  next: ReadonlyMap<string, Disc>,
+): Map<string, string | null> {
+  const changes = new Map<string, string | null>();
+  for (const [id, disc] of next) {
+    const packed = packDisc(disc);
+    const old = saved.get(id);
+    if (!old || packDisc(old) !== packed) changes.set(id, packed);
+  }
+  for (const id of saved.keys()) if (!next.has(id)) changes.set(id, null);
+  return changes;
+}
