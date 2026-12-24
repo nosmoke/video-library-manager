@@ -1,6 +1,6 @@
 //! MP4, MOV and M4V, which are made of boxes inside boxes (ISO/IEC 14496-12).
 
-use super::{invalid, text, Audio, Subtitles, Tracks};
+use super::{dolby, invalid, text, Audio, Subtitles, Tracks};
 use std::io::{self, Read, Seek, SeekFrom};
 
 #[derive(Clone, Copy)]
@@ -122,6 +122,8 @@ fn read_track(input: &mut (impl Read + Seek), track: Part, tracks: &mut Tracks) 
             codec: codec.map(Into::into),
             channels,
             title,
+            atmos: name == b"ec-3" && is_atmos(&format)
+                || codec.is_some_and(|codec| sounds_atmos(input, media, codec)),
         });
     } else {
         tracks.subtitles.push(Subtitles {
@@ -211,6 +213,60 @@ fn audio_format(name: &[u8], format: &[u8]) -> (Option<&'static str>, Option<u32
     }
 }
 
+/// Some programs leave the mark out of the details, so this looks into the first sound itself.
+fn sounds_atmos(input: &mut (impl Read + Seek), media: Part, codec: &str) -> bool {
+    if !dolby::may_be_atmos(codec) {
+        return false;
+    }
+    // A number inside one of the tables of the track.
+    let first = |input: &mut _, name, at: usize, length: usize| {
+        let part = find(input, media, &[b"minf", b"stbl", name])?;
+        let data = load(input, part)?;
+        let number = data.get(at..at + length)?;
+        Some(
+            number
+                .iter()
+                .fold(0, |all, byte| all << 8 | u64::from(*byte)),
+        )
+    };
+    let mut answer = || {
+        // One size for all, or a list of sizes after their count.
+        let size = first(input, b"stsz", 4, 4)
+            .filter(|&size| size > 0)
+            .or_else(|| first(input, b"stsz", 12, 4))?;
+        let start = first(input, b"stco", 8, 4).or_else(|| first(input, b"co64", 8, 8))?;
+        let end = start.checked_add(size.min(4096))?;
+        let sound = load(
+            input,
+            Part {
+                name: *b"mdat",
+                start,
+                end,
+            },
+        )?;
+        dolby::is_atmos(codec, &sound)
+    };
+    answer().unwrap_or(false)
+}
+
+/// Whether the details of Dolby Digital Plus end with the mark of Atmos (ETSI TS 103 420).
+fn is_atmos(format: &[u8]) -> bool {
+    let mark = || {
+        let at = format.windows(4).position(|part| part == b"dec3")?;
+        let size = u32::from_be_bytes(format.get(at.checked_sub(4)?..at)?.try_into().ok()?);
+        let details = format.get(at + 4..(at - 4).checked_add(size as usize)?)?;
+        let streams = 1 + (details.get(1)? & 7);
+        let mut end = 2;
+        for _ in 0..streams {
+            // One that adds channels to it takes another byte.
+            let has_more = details.get(end + 2)? >> 1 & 15 > 0;
+            end += if has_more { 4 } else { 3 };
+        }
+        Some(details.get(end)? & 1 == 1)
+    };
+    mark().unwrap_or(false)
+}
+
 /// Channels of a Dolby Digital "audio coding mode", with the bass channel.
 fn dolby_channels(mode: u32, bass: u32) -> Option<u32> {
     Some([2, 1, 2, 3, 3, 4, 4, 5].get(mode as usize)? + bass)
@@ -280,5 +336,31 @@ fn aac_channels((bits, count): (u64, u32)) -> Option<u32> {
         7 | 12 | 14 => Some(8),
         11 => Some(7),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atmos_is_told_by_the_details_of_dolby_digital_plus() {
+        let format = |details: &[u8]| {
+            let mut data = vec![0; 36];
+            data.extend((details.len() as u32 + 8).to_be_bytes());
+            data.extend(b"dec3");
+            data.extend(details);
+            data.extend(b"\0\0\0\x15btrt");
+            data
+        };
+        for (details, expected) in [
+            (&[0x18, 0x00, 0x20, 0x0F, 0x00, 0x01, 0x10][..], true),
+            (&[0x18, 0x00, 0x20, 0x0F, 0x00], false),
+            (&[0x18, 0x00, 0x20, 0x0F, 0x02, 0x01, 0x01, 0x10], true),
+            (&[0x18, 0x00, 0x20, 0x0F, 0x02, 0x01], false),
+            (&[0x18], false),
+        ] {
+            assert_eq!(is_atmos(&format(details)), expected, "{details:?}");
+        }
     }
 }

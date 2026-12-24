@@ -153,6 +153,7 @@ fn audio(data: &[u8; 8]) -> Option<Audio> {
         codec: Some(codec.into()),
         channels: Some(u32::from(data[1] & 7) + 1),
         title: matches!(data[5], 3 | 4).then(|| "Commentary".into()),
+        atmos: false,
     })
 }
 

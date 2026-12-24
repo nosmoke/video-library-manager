@@ -3,18 +3,25 @@
 
 use crate::{
     media::MediaInfo,
-    tracks::{text, Audio, Subtitles, Tracks},
+    tracks::{
+        dolby::{is_atmos, may_be_atmos},
+        text, Audio, Subtitles, Tracks,
+    },
 };
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek};
 
 const EBML: u32 = 0x1A45_DFA3;
 const SEGMENT: u32 = 0x1853_8067;
 const CLUSTER: u32 = 0x1F43_B675;
+const BLOCK_GROUP: u32 = 0xA0;
+const BLOCK: u32 = 0xA1;
+const SIMPLE_BLOCK: u32 = 0xA3;
 const INFO: u32 = 0x1549_A966;
 const TIMESTAMP_SCALE: u32 = 0x2A_D7B1;
 const DURATION: u32 = 0x4489;
 const TRACKS: u32 = 0x1654_AE6B;
 const TRACK: u32 = 0xAE;
+const TRACK_NUMBER: u32 = 0xD7;
 const VIDEO: u32 = 0xE0;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
@@ -30,6 +37,11 @@ const CHANNELS: u32 = 0x9F;
 
 /// Real ones are a few KB. The limit keeps a damaged file from using up memory.
 const LARGEST_PART: u64 = 16 << 20;
+
+/// How far to look for the first sound of each track; it is normally right at the beginning.
+const MOST_ELEMENTS: usize = 3_000;
+/// More than any audio block needs.
+const LARGEST_SOUND: u64 = 64 << 10;
 
 /// A number whose length is given by the zero bits it begins with.
 fn number(input: &mut impl Read, keep_marker: bool) -> io::Result<(u64, usize)> {
@@ -106,8 +118,10 @@ fn picture_size(tracks: &[u8]) -> Option<(u32, u32)> {
     Some((find(WIDTH)?, find(HEIGHT)?))
 }
 
-fn list_tracks(data: &[u8]) -> Tracks {
+/// The tracks, and the number that the file gives to each audio track.
+fn list_tracks(data: &[u8]) -> (Tracks, Vec<u64>) {
     let mut tracks = Tracks::default();
+    let mut numbers = Vec::new();
     for (_, track) in children(data).filter(|(id, _)| *id == TRACK) {
         let find = |wanted| {
             children(track)
@@ -122,17 +136,21 @@ fn list_tracks(data: &[u8]) -> Tracks {
         let title = find(NAME).and_then(text);
         let codec = find(CODEC).and_then(text).unwrap_or_default();
         match find(KIND).map(unsigned) {
-            Some(2) => tracks.audio.push(Audio {
-                language,
-                codec: audio_codec(&codec).map(Into::into),
-                channels: find(AUDIO).and_then(|audio| {
-                    let (_, data) = children(audio).find(|(id, _)| *id == CHANNELS)?;
-                    u32::try_from(unsigned(data))
-                        .ok()
-                        .filter(|count| (1..=64).contains(count))
-                }),
-                title,
-            }),
+            Some(2) => {
+                numbers.push(find(TRACK_NUMBER).map_or(0, unsigned));
+                tracks.audio.push(Audio {
+                    language,
+                    codec: audio_codec(&codec).map(Into::into),
+                    channels: find(AUDIO).and_then(|audio| {
+                        let (_, data) = children(audio).find(|(id, _)| *id == CHANNELS)?;
+                        u32::try_from(unsigned(data))
+                            .ok()
+                            .filter(|count| (1..=64).contains(count))
+                    }),
+                    title,
+                    atmos: false,
+                });
+            }
             Some(17) => tracks.subtitles.push(Subtitles {
                 language,
                 format: subtitle_format(&codec).map(Into::into),
@@ -143,7 +161,7 @@ fn list_tracks(data: &[u8]) -> Tracks {
             _ => {}
         }
     }
-    tracks
+    (tracks, numbers)
 }
 
 fn audio_codec(id: &str) -> Option<&'static str> {
@@ -180,13 +198,63 @@ fn subtitle_format(id: &str) -> Option<&'static str> {
 
 /// `None` when this is another format, or its list of tracks cannot be reached.
 pub fn tracks(input: &mut (impl Read + Seek)) -> Option<Tracks> {
-    let mut tracks = None;
+    let mut found = None;
     let _ = read_parts(input, |id, data| {
         if id == TRACKS {
-            tracks = Some(list_tracks(data));
+            found = Some(list_tracks(data));
         }
     });
-    tracks
+    let (mut tracks, numbers) = found?;
+    // An error only means that it is not known.
+    let _ = find_atmos(input, &numbers, &mut tracks.audio);
+    Some(tracks)
+}
+
+/// Looks into the first sound of each track that may be Atmos.
+fn find_atmos(
+    input: &mut (impl Read + Seek),
+    numbers: &[u64],
+    audio: &mut [Audio],
+) -> io::Result<()> {
+    let mut wanted: Vec<(u64, &str, &mut bool)> = audio
+        .iter_mut()
+        .zip(numbers)
+        .filter_map(|(track, &number)| {
+            let codec = track.codec.as_deref().filter(|name| may_be_atmos(name))?;
+            Some((number, codec, &mut track.atmos))
+        })
+        .collect();
+    for _ in 0..MOST_ELEMENTS {
+        if wanted.is_empty() {
+            break;
+        }
+        let (id, size) = header(input)?;
+        // What is inside these comes next, as if it were beside them.
+        if id == CLUSTER || id == BLOCK_GROUP {
+            continue;
+        }
+        let size = size.ok_or(io::ErrorKind::InvalidData)?;
+        if id != BLOCK && id != SIMPLE_BLOCK {
+            skip(input, size)?;
+            continue;
+        }
+        let (track, length) = number(input, false)?;
+        let left = size
+            .checked_sub(length as u64)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let Some(index) = wanted.iter().position(|(number, ..)| *number == track) else {
+            skip(input, left)?;
+            continue;
+        };
+        let mut sound = Vec::new();
+        let read = left.min(LARGEST_SOUND);
+        input.by_ref().take(read).read_to_end(&mut sound)?;
+        skip(input, left - read)?;
+        if let Some(answer) = is_atmos(wanted[index].1, &sound) {
+            *wanted.swap_remove(index).2 = answer;
+        }
+    }
+    Ok(())
 }
 
 /// Empty when this is another format. A damaged file gives what can be read.
@@ -234,12 +302,14 @@ fn read_parts(input: &mut (impl Read + Seek), mut found: impl FnMut(u32, &[u8]))
 
 fn skip(input: &mut impl Seek, size: u64) -> io::Result<()> {
     let size = i64::try_from(size).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-    input.seek(SeekFrom::Current(size)).map(|_| ())
+    // Unlike `seek`, this keeps what is read ahead already.
+    input.seek_relative(size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracks::dolby::samples;
     use std::io::Cursor;
 
     const SAMPLE: &[u8] = include_bytes!("../fixtures/two-seconds.mkv");
@@ -285,5 +355,71 @@ mod tests {
         assert_eq!(size(&[0x01, 0, 0, 0, 0, 0, 1, 2]), Some(258));
         assert_eq!(size(&[0xFF]), None);
         assert_eq!(size(&[0x01, 255, 255, 255, 255, 255, 255, 255]), None);
+    }
+
+    fn element(id: &[u8], content: &[u8]) -> Vec<u8> {
+        let size = (content.len() as u32 | 0x1000_0000).to_be_bytes();
+        [id, &size, content].concat()
+    }
+
+    #[test]
+    fn atmos_is_found_in_the_first_sound_of_each_track() {
+        let track = |number: u8, codec: &str| {
+            let content = [
+                element(&[0xD7], &[number]),
+                element(&[0x83], &[2]),
+                element(&[0x86], codec.as_bytes()),
+            ];
+            element(&[0xAE], &content.concat())
+        };
+        let block = |number: u8, content: &[u8]| {
+            let content = [&[0x80 | number, 0, 0, 0], content].concat();
+            element(&[0xA3], &content)
+        };
+        let codecs = ["A_EAC3", "A_TRUEHD", "A_EAC3", "A_AC3", "A_EAC3"];
+        let tracks: Vec<u8> = (2..)
+            .zip(codecs)
+            .flat_map(|(number, codec)| track(number, codec))
+            .collect();
+        let first = [
+            element(&[0xE7], &[0]),
+            block(1, &samples::plus(true)),
+            block(2, &samples::plus(true)),
+            // Not every block of TrueHD has a header.
+            block(3, &[7; 90]),
+            block(5, &samples::plus(true)),
+        ];
+        let second = [
+            block(3, &samples::truehd(true)),
+            element(
+                &[0xA0],
+                &element(
+                    &[0xA1],
+                    &[&[0x84, 0, 0, 0][..], &samples::plus(false)].concat(),
+                ),
+            ),
+        ];
+        let segment = [
+            element(&[0x16, 0x54, 0xAE, 0x6B], &tracks),
+            element(&[0x1F, 0x43, 0xB6, 0x75], &first.concat()),
+            element(&[0x1F, 0x43, 0xB6, 0x75], &second.concat()),
+        ];
+        let file = [
+            element(&[0x1A, 0x45, 0xDF, 0xA3], &[]),
+            element(&[0x18, 0x53, 0x80, 0x67], &segment.concat()),
+        ]
+        .concat();
+        let atmos = |data: &[u8]| {
+            let found = super::tracks(&mut Cursor::new(data)).unwrap();
+            found
+                .audio
+                .iter()
+                .map(|track| track.atmos)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(atmos(&file), [true, true, false, false, false]);
+        for end in file.len() - segment[1].len() - segment[2].len()..file.len() {
+            atmos(&file[..end]);
+        }
     }
 }

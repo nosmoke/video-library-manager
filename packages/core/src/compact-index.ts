@@ -102,7 +102,7 @@ export interface FileEntry {
   label: string | null;
   edition: string | null;
   reviewReason: ReviewReason | null;
-  /** One text for each track, such as "en 5.1" or "und". Null when not known. */
+  /** One text for each track, such as "en 5.1", "en 7.1 Atmos" or "und". Null when not known. */
   audio: string[] | null;
   /** The languages, with "+" for one that is only in a separate file: "he", "en+". */
   subtitles: string[] | null;

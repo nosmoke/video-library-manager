@@ -4,7 +4,7 @@
 use super::{be16, be32, description, language, parts as files, Feature, Part};
 use crate::{
     media::MediaInfo,
-    tracks::{Audio, Subtitles, Tracks},
+    tracks::{mpeg_ts, Audio, Subtitles, Tracks},
 };
 use std::{
     collections::HashSet,
@@ -55,6 +55,9 @@ struct Playlist {
     seconds: f64,
     picture: Option<(u32, u32)>,
     tracks: Tracks,
+    /// The first file that it plays, and where in it each audio track is.
+    clip: String,
+    streams: Vec<u16>,
 }
 
 pub fn read(parts: &[Part]) -> Option<Feature> {
@@ -76,7 +79,19 @@ pub fn read(parts: &[Part]) -> Option<Feature> {
             longest = Some(playlist);
         }
     }
-    let film = longest?;
+    let mut film = longest?;
+    let clip = format!("{}.m2ts", film.clip);
+    let beginning = parts
+        .iter()
+        .find(|part| part.name == clip)
+        .and_then(|part| {
+            let mut data = Vec::new();
+            let file = File::open(&part.path).ok()?;
+            file.take(mpeg_ts::SEARCHED).read_to_end(&mut data).ok()?;
+            Some(data)
+        })
+        .unwrap_or_default();
+    mpeg_ts::find_atmos(&beginning, &film.streams, &mut film.tracks.audio);
     Some(Feature {
         info: MediaInfo {
             duration_seconds: Some(film.seconds),
@@ -103,7 +118,7 @@ fn describe(data: &[u8], clips: &HashSet<&str>) -> Option<Playlist> {
         let clip = String::from_utf8_lossy(item.get(..5)?).to_lowercase();
         // A menu repeats itself, and some discs hide the film among playlists
         // that play the same files again and again, or files that are not there.
-        if !clips.contains(clip.as_str()) || !played.insert(clip) {
+        if !clips.contains(clip.as_str()) || !played.insert(clip.clone()) {
             return None;
         }
         let (from, to) = (be32(item, 12)?, be32(item, 16)?);
@@ -115,21 +130,27 @@ fn describe(data: &[u8], clips: &HashSet<&str>) -> Option<Playlist> {
             } else {
                 0
             };
-            (film.picture, film.tracks) = tracks(item.get(32 + angles..)?).unwrap_or_default();
+            film = Playlist {
+                seconds: film.seconds,
+                clip,
+                ..tracks(item.get(32 + angles..)?).unwrap_or_default()
+            };
         }
     }
     (film.seconds > 0.0).then_some(film)
 }
 
-/// The list of streams that a film offers.
-fn tracks(table: &[u8]) -> Option<(Option<(u32, u32)>, Tracks)> {
+/// The streams that a film offers: the picture's size, the tracks, and where each audio track is.
+fn tracks(table: &[u8]) -> Option<Playlist> {
     let count = |index: usize| table.get(4 + index).copied().map(usize::from);
     let (video, audio, subtitles) = (count(0)?, count(1)?, count(2)?);
     let mut at = 16;
     let mut picture = None;
     let mut found = Tracks::default();
+    let mut streams = Vec::new();
     for index in 0..video + audio + subtitles {
         // Two blocks for each: where the stream is, and what it is.
+        let place = table.get(at + 1..)?;
         at += 1 + usize::from(*table.get(at)?);
         let length = usize::from(*table.get(at)?);
         let about = table.get(at + 1..at + 1 + length)?;
@@ -138,6 +159,7 @@ fn tracks(table: &[u8]) -> Option<(Option<(u32, u32)>, Tracks)> {
         if index < video {
             picture = picture.or(rest.first().and_then(|format| size(format >> 4)));
         } else if index < video + audio {
+            streams.push(u16::from_be_bytes([*place.get(1)?, *place.get(2)?]));
             found.audio.push(Audio {
                 language: rest.get(1..4).and_then(language),
                 codec: codec(kind).map(Into::into),
@@ -147,7 +169,7 @@ fn tracks(table: &[u8]) -> Option<(Option<(u32, u32)>, Tracks)> {
                     3 => Some(2),
                     _ => None,
                 }),
-                title: None,
+                ..Audio::default()
             });
         } else {
             let (format, from) = if kind == 0x92 {
@@ -162,7 +184,12 @@ fn tracks(table: &[u8]) -> Option<(Option<(u32, u32)>, Tracks)> {
             });
         }
     }
-    Some((picture, found))
+    Some(Playlist {
+        picture,
+        tracks: found,
+        streams,
+        ..Playlist::default()
+    })
 }
 
 fn size(format: u8) -> Option<(u32, u32)> {
@@ -192,6 +219,7 @@ fn codec(kind: u8) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracks::mpeg_ts::samples;
     use std::fs;
 
     fn block(content: &[u8]) -> Vec<u8> {
@@ -203,8 +231,9 @@ mod tests {
         let mut table = vec![0, 0];
         table.extend(kinds.map(|streams| streams.len() as u8));
         table.extend([0; 9]);
-        for about in kinds.into_iter().flatten() {
-            table.extend(block(&[1, 0x10, 0x11, 0, 0, 0, 0, 0, 0]));
+        for (about, stream) in kinds.into_iter().flatten().zip(0x10FF_u16..) {
+            let [high, low] = stream.to_be_bytes();
+            table.extend(block(&[1, high, low, 0, 0, 0, 0, 0, 0]));
             table.extend(block(about));
         }
         [&(table.len() as u16).to_be_bytes()[..], &table].concat()
@@ -261,7 +290,11 @@ mod tests {
             fs::write(folder.join(format!("PLAYLIST/{index:05}.mpls")), data).unwrap();
         }
         for index in 0..files {
-            fs::write(folder.join(format!("STREAM/{index:05}.m2ts")), [1; 9]).unwrap();
+            fs::write(
+                folder.join(format!("STREAM/{index:05}.m2ts")),
+                samples::disc(),
+            )
+            .unwrap();
         }
         assert!(is_film(folder).unwrap());
         read(&parts(folder).unwrap())
@@ -294,14 +327,15 @@ mod tests {
                     track.language.as_deref(),
                     track.codec.as_deref(),
                     track.channels,
+                    track.atmos,
                 )
             })
             .collect();
         assert_eq!(
             audio,
             [
-                (Some("eng"), Some("TrueHD"), None),
-                (Some("heb"), Some("AC-3"), Some(2)),
+                (Some("eng"), Some("TrueHD"), None, true),
+                (Some("heb"), Some("AC-3"), Some(2), false),
             ]
         );
         let subtitles: Vec<_> = tracks

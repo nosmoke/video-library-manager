@@ -188,6 +188,8 @@ test("audio and subtitle filters tell none from not read", () => {
   expect(pick("audio", "Hebrew")).toEqual(["Both"]);
   expect(pick("audio", "Unknown language")).toEqual(["Mixed"]);
   expect(pick("audio", "No audio")).toEqual(["None"]);
+  expect(pick("sound", "5.1")).toEqual(["Both"]);
+  expect(pick("sound", "Dolby Atmos")).toEqual([]);
   expect(pick("subtitles", "Hebrew")).toEqual(["Both"]);
   expect(pick("subtitles", "No subtitles")).toEqual(["None"]);
   expect(pick("subtitles", "French")).toEqual([]);

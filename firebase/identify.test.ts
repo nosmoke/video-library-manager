@@ -79,7 +79,7 @@ const found = (...fileIds: string[]) => [
 test("a file, its title and both index entries are saved together", async () => {
   await addFile("a");
   const [one] = found("a", "deleted-meanwhile");
-  const audio = [{ language: "en", codec: "AC-3", channels: 6, title: null }];
+  const audio = [{ language: "en", codec: "AC-3", channels: 6, title: null, atmos: true }];
   const links = one!.links.map((item) => ({ ...item, tracks: { audio, subtitles: [] } }));
   await save.saveIdentified(store, [{ ...one!, links }], 9);
   expect(await read("files", "a")).toMatchObject({

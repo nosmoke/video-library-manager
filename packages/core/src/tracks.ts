@@ -13,6 +13,8 @@ export interface TracksInside {
     codec: string | null;
     channels: number | null;
     title: string | null;
+    /** Missing when a version that did not know it read the file. */
+    atmos?: boolean;
   }[];
   subtitles: {
     language: string | null;
@@ -198,6 +200,7 @@ export function describeTracks(inside: TracksInside | null, files: SubtitleTrack
     audio: inside.audio.map((track) => ({
       ...track,
       language: languageTag(track.language, track.title),
+      atmos: track.atmos ?? false,
     })),
     subtitles: [
       ...inside.subtitles.map((track) => ({
@@ -210,13 +213,42 @@ export function describeTracks(inside: TracksInside | null, files: SubtitleTrack
   };
 }
 
+const ATMOS = "Atmos";
+
 /** 6 → "5.1". Three channels are nearly always stereo with a middle one. */
 const LAYOUTS: Record<number, string> = { 1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1" };
 
 export const shortAudio = (tracks: AudioTrack[]): string[] =>
-  tracks.map(({ language, channels }) =>
-    channels ? `${language} ${LAYOUTS[channels] ?? `${channels}.0`}` : language,
+  tracks.map(({ language, channels, atmos }) =>
+    [language, channels && (LAYOUTS[channels] ?? `${channels}.0`), atmos && ATMOS]
+      .filter(Boolean)
+      .join(" "),
   );
+
+/** Whether a track in its short form is Dolby Atmos. */
+const isAtmos = (track: string): boolean => track.endsWith(` ${ATMOS}`);
+
+/** Whether a track in its short form could be: with fewer channels it never is. */
+const isSurround = (track: string): boolean => !/ [1-4]\.0$/.test(track);
+
+/** Whether only opening the file again can tell if a video has Dolby Atmos. */
+export const mayHaveAtmos = (audio: string[] | null): boolean =>
+  audio !== null && audio.some(isSurround) && !audio.some(isAtmos);
+
+const SOUND_NAMES: Record<string, string> = {
+  [ATMOS]: "Dolby Atmos",
+  "7.1": "7.1",
+  "5.1": "5.1",
+  "2.0": "Stereo",
+  "1.0": "Mono",
+};
+export const SOUNDS = Object.values(SOUND_NAMES);
+
+/** Which of SOUNDS the tracks in their short form have, such as "Dolby Atmos" and "5.1". */
+export const trackSounds = (tracks: string[]): string[] =>
+  unique(tracks.flatMap((track) => track.split(" ").slice(1)))
+    .map((part) => SOUND_NAMES[part])
+    .filter((name) => name !== undefined);
 
 /** Leaves out subtitles that only translate foreign parts, because they do not help otherwise. */
 export function shortSubtitles(tracks: SubtitleTrack[]): string[] {
@@ -247,10 +279,8 @@ export function trackNames({
   subtitles: string[] | null;
 }): { audio: string[] | null; subtitles: string[] | null } {
   const spoken = audio?.map((track) => {
-    const [tag, channels] = track.split(" ");
-    return [languageName(tag!), channels && (CHANNEL_NAMES[channels] ?? channels)]
-      .filter(Boolean)
-      .join(" ");
+    const [tag, ...sound] = track.split(" ");
+    return [languageName(tag!), ...sound.map((part) => CHANNEL_NAMES[part] ?? part)].join(" ");
   });
   const written = subtitles?.map((track) =>
     track.endsWith("+")

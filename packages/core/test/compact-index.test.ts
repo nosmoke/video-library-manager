@@ -51,7 +51,7 @@ const file = fileSchema.parse({
 });
 const track = { language: "he", format: "SRT", title: null, forced: false, hearingImpaired: false };
 const tracks = {
-  audio: [{ language: "en", codec: "AC-3", channels: 6, title: null }],
+  audio: [{ language: "en", codec: "AC-3", channels: 6, title: null, atmos: false }],
   subtitles: [{ ...track, file: null }],
 };
 

@@ -1,11 +1,11 @@
 //! TS, MTS and M2TS: recordings of television and cameras, and Blu-ray discs
 //! (ISO/IEC 13818-1). A table near the beginning lists the tracks.
 
-use super::{text, Audio, Subtitles, Tracks};
+use super::{dolby, text, Audio, Subtitles, Tracks};
 use std::io::{Read, Seek};
 
 /// The tables are repeated several times a second.
-const SEARCHED: u64 = 4 << 20;
+pub const SEARCHED: u64 = 4 << 20;
 const PACKET: usize = 188;
 
 /// Where the packets begin and how far apart they are. Blu-ray adds 4 bytes to each.
@@ -15,6 +15,45 @@ fn layout(data: &[u8]) -> Option<(usize, usize)> {
         .find(|(first, step)| (0..8).all(|n| data.get(first + n * step) == Some(&0x47)))
 }
 
+/// The content of a packet, without what belongs to the format. `None` if it is of another stream.
+fn content(packet: &[u8], stream: u16) -> Option<&[u8]> {
+    if packet[0] != 0x47 || u16::from_be_bytes([packet[1] & 0x1F, packet[2]]) != stream {
+        return None;
+    }
+    let skip = match packet[3] >> 4 & 3 {
+        1 => 4,
+        3 => 5 + usize::from(packet[4]),
+        _ => return None,
+    };
+    packet.get(skip..)
+}
+
+/// Looks into the audio itself for Atmos. `streams` tells where each track is.
+pub fn find_atmos(data: &[u8], streams: &[u16], audio: &mut [Audio]) {
+    let Some((first, step)) = layout(data) else {
+        return;
+    };
+    for (track, &stream) in audio.iter_mut().zip(streams) {
+        let Some(codec) = track
+            .codec
+            .as_deref()
+            .filter(|name| dolby::may_be_atmos(name))
+        else {
+            continue;
+        };
+        let sound: Vec<u8> = (first..data.len())
+            .step_by(step)
+            .filter_map(|start| data.get(start..start + PACKET))
+            // The recording may begin in the middle of a frame.
+            .skip_while(|packet| packet[1] & 0x40 == 0 || content(packet, stream).is_none())
+            .filter_map(|packet| content(packet, stream))
+            .flatten()
+            .copied()
+            .collect();
+        track.atmos = dolby::is_atmos(codec, &sound) == Some(true);
+    }
+}
+
 /// The first complete table that a stream carries.
 fn table(data: &[u8], (first, step): (usize, usize), stream: u16) -> Option<Vec<u8>> {
     let mut table: Option<Vec<u8>> = None;
@@ -22,18 +61,10 @@ fn table(data: &[u8], (first, step): (usize, usize), stream: u16) -> Option<Vec<
         let Some(packet) = data.get(start..start + PACKET) else {
             break;
         };
-        if packet[0] != 0x47 || u16::from_be_bytes([packet[1] & 0x1F, packet[2]]) != stream {
+        let Some(mut content) = content(packet, stream) else {
             continue;
-        }
+        };
         let begins = packet[1] & 0x40 != 0;
-        let skip = match packet[3] >> 4 & 3 {
-            1 => 4,
-            3 => 5 + usize::from(packet[4]),
-            _ => continue,
-        };
-        let Some(mut content) = packet.get(skip..) else {
-            continue;
-        };
         if begins {
             let Some(&pointer) = content.first() else {
                 continue;
@@ -89,13 +120,19 @@ pub fn read(input: &mut (impl Read + Seek)) -> Option<Tracks> {
     )?;
     let mut rest = list.get(12 + length(*list.get(10)?, *list.get(11)?)..)?;
     let mut tracks = Tracks::default();
-    while let Some((&[kind, _, _, high, low], after)) = rest.split_first_chunk() {
+    let mut streams = Vec::new();
+    while let Some((&[kind, stream_high, stream_low, high, low], after)) = rest.split_first_chunk()
+    {
         let Some((details, next)) = after.split_at_checked(length(high, low)) else {
             break;
         };
         read_track(kind, details, layout.0 == 4, &mut tracks);
+        if tracks.audio.len() > streams.len() {
+            streams.push(u16::from_be_bytes([stream_high & 0x1F, stream_low]));
+        }
         rest = next;
     }
+    find_atmos(&data, &streams, &mut tracks.audio);
     Some(tracks)
 }
 
@@ -164,6 +201,32 @@ fn read_track(kind: u8, details: &[u8], is_disc: bool, tracks: &mut Tracks) {
 }
 
 #[cfg(test)]
+pub mod samples {
+    use super::dolby;
+
+    /// Packets of 192 bytes, each with a part of one of two tracks. Track 0x1100 has Atmos.
+    pub fn disc() -> Vec<u8> {
+        let mut data = Vec::new();
+        for number in 0..40 {
+            let is_first = number % 2 == 0;
+            let sound = dolby::samples::truehd(is_first);
+            let mut packet = vec![0, 0, 0, 0, 0x47, 0x51, u8::from(!is_first), 0x10];
+            // The header begins at the end of one packet and goes on in the next.
+            let (start, end) = sound.split_at(10);
+            if number % 4 < 2 {
+                packet.resize(192 - start.len(), 0);
+                packet.extend(start);
+            } else {
+                packet.extend(end);
+                packet.resize(192, 0);
+            }
+            data.extend(packet);
+        }
+        data
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -190,5 +253,17 @@ mod tests {
             read_track(kind, &[], false, &mut tracks);
         }
         assert_eq!(tracks, Tracks::default());
+    }
+
+    #[test]
+    fn atmos_is_found_in_the_audio_of_a_disc() {
+        let data = samples::disc();
+        let track = || Audio {
+            codec: Some("TrueHD".into()),
+            ..Audio::default()
+        };
+        let mut audio = [track(), track(), track()];
+        find_atmos(&data, &[0x1100, 0x1101, 0x1102], &mut audio);
+        assert_eq!(audio.map(|track| track.atmos), [true, false, false]);
     }
 }
