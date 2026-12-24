@@ -1,6 +1,7 @@
 /** The profile's marks and buttons, for posters, title pages and lists. */
 import {
   FACETS,
+  discFacet,
   targetKey,
   watchedAt,
   type EpisodeInfo,
@@ -12,6 +13,7 @@ import {
 } from "@vlm/core";
 import { useMemo } from "react";
 import { useCatalog } from "./catalog.ts";
+import { useDiscs } from "./discs.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { WhoSeesThis } from "./limits.tsx";
@@ -217,13 +219,16 @@ export function ContinueWatching({ most = 24 }: { most?: number }) {
   );
 }
 
-/** All filters, with those that depend on the profile. */
+/** All filters, with those that depend on the profile or on the discs. */
 export function useFacets(): Facet[] {
   const library = useLibrary();
   const catalog = useCatalog();
   const { items, ready } = useWatching();
+  const { groups } = useDiscs();
+  const physical = useMemo(() => groups && discFacet(groups), [groups]);
   return useMemo(() => {
-    if (!ready) return FACETS;
+    const own = physical ? [...FACETS, physical] : FACETS;
+    if (!ready) return own;
     const watched = new Set(
       catalog.items.filter(({ target }) => isWatched(library, items, target)).map(({ key }) => key),
     );
@@ -242,7 +247,7 @@ export function useFacets(): Facet[] {
         order: ["Not watched", "Watched"],
       },
       { id: "marked", label: "Marked", values: marked, order: ["Favorites", "Wishlist"] },
-      ...FACETS,
+      ...own,
     ];
-  }, [library, catalog, items, ready]);
+  }, [library, catalog, items, ready, physical]);
 }
