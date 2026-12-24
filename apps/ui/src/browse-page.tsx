@@ -293,7 +293,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
         </div>
 
         {view && (
-          <div className="chips seasons" role="group" aria-label="Show" data-arrows>
+          <div className="chips seasons" role="group" aria-label="Show">
             {VIEWS.map(([id, label]) => (
               <button key={id} aria-pressed={id === view} onClick={() => showBy(id)}>
                 {label}
@@ -303,7 +303,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
         )}
 
         {(chips.length > 0 || quick.length > 0) && (
-          <div className="chips quick" role="group" aria-label="Quick filters" data-arrows>
+          <div className="chips quick" role="group" aria-label="Quick filters">
             {chips.map(({ facet, value }) => (
               <button
                 key={`${facet.id} ${value}`}

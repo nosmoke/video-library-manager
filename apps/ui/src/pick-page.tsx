@@ -245,7 +245,7 @@ export function PickPage({ route }: { route: Route }) {
               </>
             )}
           </div>
-          <div className="reels" data-arrows inert={turn !== null}>
+          <div className="reels" inert={turn !== null}>
             {items.map(
               (each, reel) =>
                 each && (
@@ -263,7 +263,7 @@ export function PickPage({ route }: { route: Route }) {
             )}
           </div>
         </div>
-        <div className="pick-bar" data-arrows>
+        <div className="pick-bar">
           <div className="pick-choices">
             <Choices
               label="Mood"

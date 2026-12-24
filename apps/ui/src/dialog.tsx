@@ -5,14 +5,11 @@ import { focus } from "./arrows.ts";
 export function Dialog({
   label,
   className,
-  arrows,
   onClose,
   children,
 }: {
   label: string;
   className: string;
-  /** The arrow keys move between its buttons and links, from the current one if there is one. */
-  arrows?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -20,8 +17,8 @@ export function Dialog({
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    // The browser has focused the first button.
-    const now = element.querySelector<HTMLElement>("[data-arrows] [aria-current]");
+    // The browser has focused the first button. The arrow keys should start at the current one.
+    const now = element.querySelector<HTMLElement>("[aria-current]");
     if (now) focus(now);
     return () => element.close();
   }, []);
@@ -30,7 +27,6 @@ export function Dialog({
       ref={dialog}
       className={className}
       aria-label={label}
-      data-arrows={arrows || undefined}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

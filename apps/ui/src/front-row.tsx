@@ -138,12 +138,24 @@ export function FrontRow({
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.shiftKey || document.querySelector("dialog:modal")) return;
       if (isTyping(document.activeElement)) return;
-      const isFree = !document.activeElement?.closest("a, button");
+      const active = document.activeElement;
+      const isFree = !active?.closest("a, button");
+      // Above the first row are the buttons of the title, and then the top bar. After a click on
+      // one of them, the arrows still go through the titles.
+      const isInBar = active?.matches(".top-bar :focus-visible");
+      const button = document.querySelector<HTMLElement>(".now-buttons :is(a, button:enabled)");
+      if (isInBar || active?.matches(".now-buttons :focus-visible")) {
+        if (event.key !== "ArrowDown") return;
+        event.preventDefault();
+        if (isInBar) button?.focus();
+        else document.querySelector("main")!.focus();
+        return;
+      }
       const run = {
         ArrowRight: () => flick(1),
         ArrowLeft: () => flick(-1),
         ArrowDown: () => openRow(rowAt + 1),
-        ArrowUp: () => openRow(rowAt - 1),
+        ArrowUp: () => (rowAt > 0 ? openRow(rowAt - 1) : button?.focus()),
         Home: () => setPlace({ row: row.id, key: items[0]!.key }),
         End: () => setPlace({ row: row.id, key: items.at(-1)!.key }),
         ...(isFree && { Enter: () => go(itemHref(item)) }),

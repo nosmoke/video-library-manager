@@ -55,7 +55,7 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
   const limited =
     view.name === "limits" ? profiles.find(({ id }) => id === view.profileId) : undefined;
   return (
-    <Dialog label="Profiles" className="profiles" arrows={view.name === "choose"} onClose={onClose}>
+    <Dialog label="Profiles" className="profiles" onClose={onClose}>
       {view.name === "choose" ? (
         <>
           <h2>Who is watching?</h2>

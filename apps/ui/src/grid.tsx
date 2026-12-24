@@ -252,7 +252,6 @@ export function GridOf<T extends { key: string }>({
       ref={grid}
       className={`grid shape-${shape}${dense ? " dense" : ""}`}
       role="list"
-      data-arrows
       style={{ height: last ? last.top + last.height : 0 }}
       onFocus={(event) => setFocused(event.target.dataset.target ?? null)}
     >

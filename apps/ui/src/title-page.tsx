@@ -254,7 +254,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
               </p>
             )}
             {(item.performer || (section && item.genres.length > 0)) && (
-              <div className="chips" data-arrows>
+              <div className="chips">
                 {item.performer && (
                   <a
                     href={
@@ -419,7 +419,7 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
           names.length > 0 && (
             <Fragment key={role}>
               <dt>{role}</dt>
-              <dd data-arrows>
+              <dd>
                 {names.map((name) => (
                   <a key={name} href={href("search", null, new URLSearchParams({ q: name }))}>
                     <bdi>{name}</bdi>
@@ -605,12 +605,7 @@ function Series({
         </div>
       )}
       {seasons.length > 1 && (
-        <div
-          className="chips seasons"
-          role="group"
-          aria-label={byYear ? "Years" : "Seasons"}
-          data-arrows
-        >
+        <div className="chips seasons" role="group" aria-label={byYear ? "Years" : "Seasons"}>
           <span aria-hidden="true">{byYear ? "Year" : "Season"}</span>
           {seasons.map((each) => (
             <button
