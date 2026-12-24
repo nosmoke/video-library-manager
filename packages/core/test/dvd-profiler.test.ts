@@ -4,6 +4,7 @@ import {
   buildCatalog,
   decodeExport,
   discChanges,
+  discFacet,
   fileSchema,
   groupDiscs,
   isShown,
@@ -489,6 +490,15 @@ describe("the discs of a library", () => {
       ["Twins", 1950, 1],
     ]);
     expect(named("check")).toEqual([["Lantern", 1990, 1]]);
+  });
+
+  test("titles can be filtered by their physical copies", () => {
+    const facet = discFacet(groups)!;
+    const values = (id: string) => facet.values(catalog.byKey.get(`title_${id}`)!);
+    expect(values("lantern")).toEqual(["Any physical copy", "Blu-ray", "DVD"]);
+    expect(values("show")).toEqual(["No physical copy"]);
+    expect(facet.order).toEqual(["Any physical copy", "Blu-ray", "DVD", "No physical copy"]);
+    expect(discFacet([])).toBeNull();
   });
 
   test("a profile with limits sees only the discs of what it may see", () => {

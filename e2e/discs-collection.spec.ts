@@ -16,6 +16,7 @@ const title = (change: object) =>
 const tmdb = (type: string, id: number) => ({ type, id, fetchedAt: 1 });
 const titles = new Map([
   ["lantern", title({ name: "Lantern", year: 1976, minimumAge: 8, tmdb: tmdb("movie", 1) })],
+  ["signal", title({ name: "Signal", year: 1980, tmdb: tmdb("movie", 2) })],
   ["harbor", title({ kind: "series", name: "The Harbor", year: 1980, tmdb: tmdb("tv", 9) })],
 ]);
 const file = (id: string, titleId: string, change: object = {}) =>
@@ -27,6 +28,7 @@ const file = (id: string, titleId: string, change: object = {}) =>
   ] as const; // prettier-ignore
 const files = new Map([
   file("m1", "lantern", { type: "movie" }),
+  file("s1", "signal", { type: "movie" }),
   file("e1", "harbor", { type: "episode", season: 1, episode: 1 }),
 ]);
 
@@ -113,6 +115,29 @@ test("the page of a title lists its discs", async ({ page }) => {
   );
   await page.goto("/#/title/harbor");
   await expect(page.locator(".file-list", { hasText: "Physical copy" })).toContainText("Season 2");
+});
+
+test("titles are filtered by their physical copies", async ({ page }) => {
+  await page.goto("/#/movies");
+  await expect(names(page)).toHaveText(["Lantern", "Signal"]);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  await expect(filters.getByRole("group", { name: "Physical copy" }).locator(".option")).toHaveText(
+    [
+      "Any physical copy 1",
+      "4K Blu-ray 1",
+      "3D Blu-ray 1",
+      "Blu-ray 1",
+      "DVD 1",
+      "No physical copy 1",
+    ],
+  );
+  await filters.getByLabel("No physical copy").check();
+  await filters.getByRole("button", { name: "Show 1" }).click();
+  await expect(names(page)).toHaveText(["Signal"]);
+  await page.getByRole("button", { name: "Remove the filter Physical copy" }).click();
+  await page.goto("/#/movies?physical=3D+Blu-ray");
+  await expect(names(page)).toHaveText(["Lantern"]);
 });
 
 test("a person says what is on a disc, and can take it back", async ({ page }) => {

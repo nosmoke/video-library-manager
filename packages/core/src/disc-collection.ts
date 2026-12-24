@@ -2,6 +2,7 @@
  * The DVDs and Blu-rays that a person owns, as DVD Profiler lists them, and the movies and series
  * they belong to. A disc that is a video in the library is something else; see discs.ts.
  */
+import type { Facet } from "./browse.ts";
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
 import type { TitleEntry } from "./compact-index.ts";
 import { normalizeName } from "./identify/names.ts";
@@ -284,6 +285,24 @@ export const isShown: Record<DiscShow, (group: DiscGroup) => boolean> = {
   check: ({ doubt }) => doubt !== null,
   all: () => true,
 };
+
+/** The filter for titles with a DVD or Blu-ray. Null when there are none. */
+export function discFacet(groups: readonly DiscGroup[]): Facet | null {
+  const formatsOf = new Map(
+    groups.flatMap(({ item, formats }) => (item ? [[item.key, formats]] : [])),
+  );
+  if (formatsOf.size === 0) return null;
+  const [any, none] = ["Any physical copy", "No physical copy"];
+  return {
+    id: "physical",
+    label: "Physical copy",
+    values: ({ key }) => {
+      const own = formatsOf.get(key);
+      return own ? [any, ...own] : [none];
+    },
+    order: [any, ...sortFormats([...formatsOf.values()].flat()), none],
+  };
+}
 
 /** What saving would change, by ID. Null removes a disc. */
 export function discChanges(

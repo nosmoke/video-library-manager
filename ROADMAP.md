@@ -16,8 +16,8 @@ Each change updates this file and the notes in `release-notes/`.
 | 1.0 Polish               | Backup and restore, first-run guide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Upgrade from every earlier version; restore from a backup; full run on a clean Windows machine                                                                                                                                     | Planned  |
 | 1.1 More accounts        | Other Google addresses can be let in, each with its own separate library                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | No account can read or change another's library                                                                                                                                                                                    | Planned  |
 
-Ideas for later: updating the discs from DVD Profiler by itself, marking discs on the Missing page, filtering movies and
-series by disc, albums and dates of songs that Wikipedia lacks (from MusicBrainz), finding duplicates, subtitles, viewing statistics, resuming from the exact
+Ideas for later: updating the discs from DVD Profiler by itself, marking discs on the Missing page, albums and
+dates of songs that Wikipedia lacks (from MusicBrainz), finding duplicates, subtitles, viewing statistics, resuming from the exact
 position, and streaming to the website.
 
 ## Open question: more sources for series
@@ -123,7 +123,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   where a person says what is on it. No update changes that answer. Saving takes at most 8 writes, so it
   may use the part of the daily limit that is kept free of background work.
 - 3D Blu-ray is a format of its own, shown next to the others that a disc has. The page of a title lists
-  its discs as "Physical copy", before the video files.
+  its discs as "Physical copy", before the video files, and a filter with that name finds titles by them.
 - DVD Profiler also calls a movie on several discs a box set. It counts as that movie when the name, the
   year and the length fit and the package names no more movies. A disc with only extras is under its own
   name in Discs. Another year is accepted when it is at most two away and the length is the same.
