@@ -18,6 +18,8 @@ test("the theme follows the system until one is chosen", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await ground(page)).toBe(DARK);
 
+  const menu = page.getByRole("button", { name: /^Menu/ });
+  await menu.click();
   const choice = (name: string) =>
     page
       .getByRole("contentinfo")
@@ -28,11 +30,14 @@ test("the theme follows the system until one is chosen", async ({ page }) => {
   expect(await ground(page)).toBe(LIGHT);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", LIGHT);
   await page.reload();
+  await menu.click();
   await expect(choice("Light")).toHaveAttribute("aria-pressed", "true");
   expect(await ground(page)).toBe(LIGHT);
 
+  await page.keyboard.press("Escape");
   await page.keyboard.press("t");
   expect(await ground(page)).toBe(DARK);
+  await menu.click();
   await expect(choice("Dark")).toHaveAttribute("aria-pressed", "true");
   await choice("Same as the system").click();
   await page.emulateMedia({ colorScheme: "light" });

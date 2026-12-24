@@ -34,7 +34,7 @@ test("the website notices a newer version and reloads to get it", async ({ page 
   published = "999.0.0";
   await check.click();
   await expect(page.getByText("Version 999.0.0 is ready.")).toBeVisible();
-  const reload = page.getByRole("contentinfo").getByRole("button", { name: "Reload to get" });
+  const reload = page.getByRole("button", { name: "Reload to get" }).first();
   const loaded = page.waitForEvent("load");
   await reload.click();
   await loaded;

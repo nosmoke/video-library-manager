@@ -104,6 +104,12 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               , and facts from <Outside href="https://www.wikidata.org">Wikidata</Outside>
             </span>
           </Credit>
+          <Credit role="Font of the titles">
+            <span>
+              <Outside href="https://github.com/Omnibus-Type/Archivo">Archivo</Outside>, under the{" "}
+              <Outside href="https://openfontlicense.org">SIL Open Font License</Outside>
+            </span>
+          </Credit>
         </dl>
       </section>
 

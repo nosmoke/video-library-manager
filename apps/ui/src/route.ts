@@ -61,12 +61,20 @@ const notify = () => {
   listeners.forEach((listener) => listener());
 };
 
+type Way = (update: () => void, address: string) => void;
+let way: Way = (update) => update();
+/** Sets how the app gets from one page to the next. See zoom.ts. */
+export function goBy(next: Way): void {
+  way = next;
+}
+const onStep = () => way(notify, window.location.href);
+
 function subscribe(listener: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener("hashchange", notify);
+  if (listeners.size === 0) window.addEventListener("hashchange", onStep);
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener("hashchange", notify);
+    if (listeners.size === 0) window.removeEventListener("hashchange", onStep);
   };
 }
 

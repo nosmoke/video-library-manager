@@ -3,6 +3,7 @@ import {
   MUSIC_SORTS,
   MUSIC_VIEWS,
   SORTS,
+  isFilmSeries,
   isGroupView,
   isMusicGroup,
   searchable,
@@ -15,28 +16,45 @@ import {
 } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActions } from "./actions.ts";
-import { BEST_MATCH, browse, cleared, infoFor, optionsFor, toggled } from "./browsing.ts";
+import {
+  BEST_MATCH,
+  browse,
+  cleared,
+  infoFor,
+  isSection,
+  optionsFor,
+  toggled,
+} from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
 import { Dialog } from "./dialog.tsx";
 import { formatNumber, plural } from "./text.ts";
 import { ICONS } from "./icons.ts";
-import { Grid } from "./grid.tsx";
+import { Grid, createGridLink } from "./grid.tsx";
+import { hereOn } from "./here.ts";
+import { jumpsFor } from "./jumps.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { ChoosingPosters } from "./poster.tsx";
+import { usePosterHues } from "./poster-colors.ts";
+import { Rail } from "./rail.tsx";
 import { useWholeLibrary } from "./library-index.ts";
 import { videosOf } from "./ignored.ts";
 import { RateTitles } from "./rating.tsx";
 import { recall, remember } from "./remembered.ts";
 import { href, replace, type Route } from "./route.ts";
-import { Icon } from "./shell.tsx";
+import { Icon, InTopBar } from "./shell.tsx";
 import { useFacets } from "./watching-parts.tsx";
+import { expectTitle } from "./zoom.ts";
 
 const byPerformer = (item: Shown) => ("performer" in item && item.performer) || "Unknown performer";
 const byAlbum = (item: Shown) => (isMusicGroup(item) ? "Albums" : "Unknown album");
 const byGroup = (item: Shown) => (isMusicGroup(item) ? "Performers" : "Unknown");
+const FULL_ICON = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
+/** A wall that fits on a screen or two needs no letters beside it. */
+const LEAST_TO_JUMP = 60;
+const MOST_GENRES = 12;
 const VIEWS = Object.entries(MUSIC_VIEWS) as [MusicView, string][];
 
 export function BrowsePage({ route: opened }: { route: Route }) {
@@ -44,7 +62,12 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   const catalog = useCatalog();
   const facets = useFacets();
   const { page, query } = route;
-  const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
+  const byColor = query.get("sort") === "color";
+  const { colors, missing } = usePosterHues(catalog.items, byColor);
+  const browsing = useMemo(
+    () => browse(catalog, route, facets, colors),
+    [catalog, route, facets, colors],
+  );
   const { items, shown, pool, selection, sort, descending, view, groups } = browsing;
   const info = useMemo(() => infoFor(page, view, pool), [page, view, pool]);
   usePosterColors(shown);
@@ -80,7 +103,11 @@ export function BrowsePage({ route: opened }: { route: Route }) {
     header.current?.closest("main")?.scrollTo(0, 0);
   }, [search]);
 
-  const change = (next: URLSearchParams) => replace(href(page, null, next));
+  const change = (next: URLSearchParams) => {
+    // A plain address shows a section in full screen.
+    if (isSection(page)) next.set("show", "wall");
+    replace(href(page, null, next));
+  };
   const sortBy = (id: SortId | null, reverse = false) => {
     const next = new URLSearchParams(query);
     next.set("sort", id ?? BEST_MATCH);
@@ -110,6 +137,21 @@ export function BrowsePage({ route: opened }: { route: Route }) {
         : view === "albums"
           ? byAlbum
           : byGroup;
+
+  // Search results and videos that are chosen need their names. A still image says little without one.
+  const isDense = info?.shape === "poster" && !isGroupView(view) && choosing === null;
+  const here = hereOn.get(page) ?? null;
+  const [link] = useState(createGridLink);
+  const canJump = shown.length >= LEAST_TO_JUMP && groupOf === null;
+  const jumps = useMemo(
+    () => (canJump ? jumpsFor(shown, sort, descending, colors) : []),
+    [canJump, shown, sort, descending, colors],
+  );
+  const genres = useMemo(() => commonGenres(pool), [pool]);
+  const quick = [
+    ...(facets.some(({ id }) => id === "watched") ? [["watched", "Not watched"] as const] : []),
+    ...genres.map((genre) => ["genre", genre] as const),
+  ].filter(([id, value]) => !selection.get(id)?.has(value));
 
   useActions(
     sorts.map((id) => ({
@@ -154,9 +196,34 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   const typed = query.get("q")?.trim() ?? "";
   const reversed = sort !== null && descending !== SORTS[sort].descending;
 
+  const front = new URLSearchParams();
+  if (chips.length > 0) {
+    for (const { facet, value } of chips) front.append(facet.id, value);
+    for (const name of ["sort", "reverse", "view"])
+      for (const value of query.getAll(name)) front.append(name, value);
+    front.set("show", "front");
+  }
+
+  const flick =
+    chips.length > 0 ? `Flick through these ${formatNumber(items.length)}` : "Full screen";
+
   return (
-    <>
-      <header className="page-header hero" ref={header}>
+    <div className="wall">
+      {isSection(page) && items.length > 0 && (
+        <InTopBar>
+          <a
+            className="view-switch"
+            href={href(page, null, front)}
+            aria-label={flick}
+            title="Fill the screen (V)"
+            onClick={() => expectTitle(chips.length > 0 ? items[0]!.key : here)}
+          >
+            <Icon path={FULL_ICON} />
+            <span className="long">{flick}</span>
+          </a>
+        </InTopBar>
+      )}
+      <header className="page-header hero wall-bar" ref={header}>
         <h1>{info?.label ?? "Search"}</h1>
         <p role="status">
           {info
@@ -217,36 +284,50 @@ export function BrowsePage({ route: opened }: { route: Route }) {
             <Icon path={descending ? "M12 5v14M6 13l6 6 6-6" : "M12 19V5M6 11l6-6 6 6"} />
           </button>
         </div>
+
+        {view && (
+          <div className="chips seasons" role="group" aria-label="Show" data-arrows>
+            {VIEWS.map(([id, label]) => (
+              <button key={id} aria-pressed={id === view} onClick={() => showBy(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(chips.length > 0 || quick.length > 0) && (
+          <div className="chips quick" role="group" aria-label="Quick filters" data-arrows>
+            {chips.map(({ facet, value }) => (
+              <button
+                key={`${facet.id} ${value}`}
+                className="chosen-filter"
+                aria-label={`Remove the filter ${facet.label}: ${value}`}
+                onClick={() => change(toggled(route, browsing, facet.id, value))}
+              >
+                {facet.id === "library" || facet.typed ? `${facet.label}: ${value}` : value}
+                <Icon path="M7 7l10 10M17 7L7 17" />
+              </button>
+            ))}
+            {chips.length > 0 && (
+              <button className="plain" onClick={() => change(cleared(route, browsing))}>
+                Clear filters
+              </button>
+            )}
+            {quick.map(([id, value]) => (
+              <button
+                key={`${id} ${value}`}
+                onClick={() => change(toggled(route, browsing, id, value))}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
-      {view && (
-        <div className="chips seasons" role="group" aria-label="Show" data-arrows>
-          {VIEWS.map(([id, label]) => (
-            <button key={id} aria-pressed={id === view} onClick={() => showBy(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
+      {byColor && missing > 0 && (
+        <p role="status">Reading the colors of {plural(missing, "more poster")}…</p>
       )}
-
-      {chips.length > 0 && (
-        <div className="chips">
-          {chips.map(({ facet, value }) => (
-            <button
-              key={`${facet.id} ${value}`}
-              aria-label={`Remove the filter ${facet.label}: ${value}`}
-              onClick={() => change(toggled(route, browsing, facet.id, value))}
-            >
-              {facet.id === "library" || facet.typed ? `${facet.label}: ${value}` : value}
-              <Icon path="M7 7l10 10M17 7L7 17" />
-            </button>
-          ))}
-          <button className="plain" onClick={() => change(cleared(route, browsing))}>
-            Clear filters
-          </button>
-        </div>
-      )}
-
       <LibraryStatus />
       {items.length > 0 ? (
         <ChoosingPosters value={choosing}>
@@ -255,7 +336,11 @@ export function BrowsePage({ route: opened }: { route: Route }) {
             items={choosing ? items : shown}
             shape={info?.shape}
             groupOf={choosing && isGroupView(view) ? null : groupOf}
+            dense={isDense}
+            here={cardOf(shown, here)}
+            link={link}
           />
+          {jumps.length > 0 && !choosing && <Rail jumps={jumps} link={link} />}
           {choosing && (
             <Chosen
               items={items.filter(({ key }) => choosing.chosen.has(key))}
@@ -299,8 +384,29 @@ export function BrowsePage({ route: opened }: { route: Route }) {
           </div>
         </Dialog>
       )}
-    </>
+    </div>
   );
+}
+
+/** The key of the card that has an item, which can be a stack of several. */
+function cardOf(shown: readonly Shown[], key: string | null): string | null {
+  if (key === null) return null;
+  const card = shown.find(
+    (each) =>
+      each.key === key || (isFilmSeries(each) && each.movies.some((movie) => movie.key === key)),
+  );
+  return card?.key ?? null;
+}
+
+/** Those that most of the titles have. */
+function commonGenres(pool: readonly Item[]): string[] {
+  const counts = new Map<string, number>();
+  for (const genre of pool.flatMap(({ genres }) => genres))
+    counts.set(genre, (counts.get(genre) ?? 0) + 1);
+  return [...counts]
+    .toSorted(([, a], [, b]) => b - a)
+    .slice(0, MOST_GENRES)
+    .map(([genre]) => genre);
 }
 
 function Chosen({ items, onClose }: { items: Item[]; onClose: () => void }) {

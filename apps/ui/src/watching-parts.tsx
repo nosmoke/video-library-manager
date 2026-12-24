@@ -18,12 +18,10 @@ import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { WhoSeesThis } from "./limits.tsx";
 import { can } from "./platform.ts";
-import { Card } from "./poster.tsx";
 import { Icon } from "./shell.tsx";
 import { formatDay } from "./text.ts";
 import {
   commands,
-  continueWatching,
   episodeLabel,
   isWatched,
   itemName,
@@ -77,8 +75,11 @@ export function FilmSeriesMark({ series }: { series: FilmSeries }) {
 export function ItemActions({
   target,
   episodes,
+  inShort = false,
 }: {
   target: ItemTarget;
+  /** Only the buttons, and those that switch something without a word. */
+  inShort?: boolean;
   /** The episode list of a series, where it is loaded anyway. */
   episodes?: readonly EpisodeInfo[] | undefined;
 }) {
@@ -112,13 +113,20 @@ export function ItemActions({
         </button>
       )}
       {toggles.map(([label, icon, on, toggle]) => (
-        <button key={label} aria-pressed={on} disabled={!ready} onClick={() => toggle(target)}>
+        <button
+          key={label}
+          aria-pressed={on}
+          aria-label={label}
+          title={inShort ? label : undefined}
+          disabled={!ready}
+          onClick={() => toggle(target)}
+        >
           <Icon path={icon} />
-          {label}
+          {!inShort && label}
         </button>
       ))}
-      <WhoSeesThis target={target} name={itemName(library, target)} />
-      {next && <NextNote next={next} />}
+      {!inShort && <WhoSeesThis target={target} name={itemName(library, target)} />}
+      {!inShort && next && <NextNote next={next} />}
     </div>
   );
 }
@@ -180,42 +188,6 @@ export function FileActions({ file, name }: { file: LibraryFile; name: string })
         <Icon path={ICONS.watched} />
       </button>
     </span>
-  );
-}
-
-/** The next episode of each series that was started. Nothing when there is none. */
-export function ContinueWatching({ most = 24 }: { most?: number }) {
-  const { library, watching, act } = useCommands();
-  const { byKey } = useCatalog();
-  const { items } = watching;
-  const started = useMemo(() => continueWatching(library, items), [library, items]);
-  const shown = started.flatMap(({ target, next }) => {
-    const item = byKey.get(targetKey(target));
-    return item ? [{ item, label: episodeLabel(next.episode) }] : [];
-  });
-  if (shown.length === 0) return null;
-  return (
-    <section className="poster-row continue" data-arrows>
-      <header>
-        <h2>Continue watching</h2>
-      </header>
-      <ul className="shape-poster">
-        {shown.slice(0, most).map(({ item, label }) => (
-          <li key={item.key}>
-            <Card item={item} more={`Next: ${label}`} />
-            {can("play") && (
-              <button
-                aria-label={`Play ${item.name} ${label}`}
-                onClick={() => act.playNext(item.target)}
-              >
-                <Icon path={ICONS.play} />
-                Play
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

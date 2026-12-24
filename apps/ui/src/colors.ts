@@ -123,3 +123,24 @@ export function soften(pixels: Uint8ClampedArray): void {
   }
   blur(pixels);
 }
+
+/** In the order of posters by color, after all hues. Black and white posters come last. */
+export const GRAY = 400;
+
+/** Hues are a circle. The wall begins with red, so what comes before it is at the end, with pink. */
+export const FIRST = 12;
+
+export const isGray = (color: number): boolean => color >= GRAY;
+
+const NAMES: [until: number, name: string][] = [
+  [38, "Red"],
+  [60, "Orange"],
+  [90, "Yellow"],
+  [165, "Green"],
+  [215, "Teal"],
+  [275, "Blue"],
+  [325, "Purple"],
+  [360 + FIRST, "Pink"],
+];
+export const colorName = (color: number): string =>
+  NAMES.find(([until]) => color < until)?.[1] ?? "Gray";

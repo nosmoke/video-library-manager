@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
-import { isBrowsing } from "./browsing.ts";
+import { isBrowsing, isSection } from "./browsing.ts";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { services } from "./firebase.ts";
@@ -104,6 +104,22 @@ export function App() {
       keys: ["o"],
       available: page.id === "title",
       run: toggleOnlyOwned,
+    },
+    {
+      id: "menu",
+      label: "Open the menu",
+      group: "Go to",
+      keys: ["m"],
+      available: isOpen,
+      run: () => showOverlay("menu"),
+    },
+    {
+      id: "view",
+      label: "Switch between full screen and all posters",
+      group: "Find",
+      keys: ["v"],
+      available: isOpen && (isSection(page.id) || page.id === "home"),
+      run: () => document.querySelector<HTMLElement>(".view-switch")?.click(),
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
     {

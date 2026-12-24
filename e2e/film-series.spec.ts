@@ -47,7 +47,7 @@ const cards = (page: Page) => page.locator("main .card-name");
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 
 test("one poster opens the film series, and each movie has its page", async ({ page }) => {
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await expect(cards(page)).toHaveText(["Lantern", "Meadow", "Return of the Lantern"]);
   await expect(page.getByRole("status").filter({ hasText: "4 movies" })).toBeVisible();
   await page.getByRole("link", { name: "Lantern 1976 to 1979" }).click();
@@ -80,7 +80,7 @@ test("a person adds a movie to a film series, and takes one out", async ({ page 
 
 test("the poster is opened by keyboard", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await expect(cards(page)).toHaveCount(3);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");

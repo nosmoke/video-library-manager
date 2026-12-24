@@ -348,6 +348,14 @@ export const titleSchema = z.looseObject({
     })
     .nullable()
     .default(null),
+  /** A wide picture without words, to fill the window with. Null when nobody has looked yet. */
+  art: z
+    .looseObject({
+      /** Null when there is none. See artAddress. */
+      path: z.string().nullable().default(null),
+    })
+    .nullable()
+    .default(null),
   /** Null when nobody has looked yet. */
   people: peopleSchema.nullable().default(null),
   /** For a music video. Null when nobody has looked yet. */

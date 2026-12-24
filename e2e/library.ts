@@ -43,6 +43,14 @@ export async function openLibrary(page: Page, open = signIn): Promise<string> {
   return `libraries/${await ownerId()}`;
 }
 
+/** Opens a page from the menu. */
+export async function openPage(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name: /^Menu/ }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu.getByRole("link", { name, exact: true }).click();
+  await expect(menu).toBeHidden();
+}
+
 /** Writes the index, and the title and episode records that the test opens. */
 export async function fill(
   library: string,

@@ -1,11 +1,27 @@
-/** What surrounds every page: the menu, the top bar and the versions. */
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+/** What surrounds every page: the top bar, and the menu that opens from it. */
+import { SECTIONS } from "@vlm/core";
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useCatalog } from "./catalog.ts";
+import { Dialog } from "./dialog.tsx";
 import { ICONS } from "./icons.ts";
-import { DEFAULT_HUE, PAGES, phoneBar, type Page } from "./navigation.tsx";
+import { DEFAULT_HUE, PAGES, type Page } from "./navigation.tsx";
+import { showOverlay, useOverlay } from "./overlay.ts";
 import { usePageHue } from "./page-colors.ts";
 import { appVersion, platform } from "./platform.ts";
 import { goBack, goForward, useCanGoBack, useCanGoForward } from "./route.ts";
 import { SearchBox } from "./search-box.tsx";
+import { formatNumber } from "./text.ts";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
 import { UpdateButton } from "./update-button.tsx";
 import { LimitNotice } from "./usage-page.tsx";
@@ -28,19 +44,12 @@ export const Icon = ({ path }: { path: string }) => (
   </svg>
 );
 
-const PageLink = ({ page, current }: { page: Page; current: string }) => (
-  <a
-    href={`#/${page.id}`}
-    className={page.hue === undefined ? "gray" : undefined}
-    style={{ "--own-hue": page.hue } as React.CSSProperties}
-    aria-current={page.id === current ? "page" : undefined}
-  >
-    <span className="page-icon">
-      <Icon path={page.icon} />
-    </span>
-    {page.label}
-  </a>
-);
+/** What a page adds to the top bar, such as the way from the artwork to all posters. */
+const TopBarPlace = createContext<HTMLElement | null>(null);
+export function InTopBar({ children }: { children: ReactNode }) {
+  const place = use(TopBarPlace);
+  return place && createPortal(children, place);
+}
 
 export function Shell({
   current,
@@ -58,9 +67,10 @@ export function Shell({
   profile: ReactNode;
   children: ReactNode;
 }) {
-  const isPhone = useIsPhone();
-  usePageHue(PAGES.find(({ id }) => id === current)?.hue ?? DEFAULT_HUE);
+  const page = PAGES.find(({ id }) => id === current);
+  usePageHue(page?.hue ?? DEFAULT_HUE);
   const main = useRef<HTMLElement>(null);
+  const [own, setOwn] = useState<HTMLElement | null>(null);
   // Page Down should scroll the new page at once, but typing in the search box goes on.
   useEffect(() => {
     if (document.activeElement === document.body) main.current?.focus({ preventScroll: true });
@@ -68,37 +78,29 @@ export function Shell({
   }, [place]);
 
   return (
-    <div className="shell">
-      {isPhone ? (
-        <PhoneMenu current={current} />
-      ) : (
-        <nav aria-label="Main">
-          <span className="brand">
-            <img src="/icon-small.png" alt="" width="28" height="28" />
-            Video Library
-          </span>
-          {PAGES.map((page, index) => (
-            <span
-              key={page.id}
-              className={
-                index > 0 && PAGES[index - 1]!.group !== page.group ? "new-group" : undefined
-              }
-            >
-              <PageLink page={page} current={current} />
-            </span>
-          ))}
-        </nav>
-      )}
+    <div className="shell" data-page={current}>
       <header className="top-bar">
+        <button
+          className="menu-button"
+          aria-haspopup="dialog"
+          aria-label={page ? `Menu, now ${page.label}` : "Menu"}
+          title="Menu (M)"
+          onClick={() => showOverlay("menu")}
+        >
+          <Icon path="M4 8h16M4 16h11" />
+          {page?.label ?? "Menu"}
+        </button>
         <Steps />
         <SearchBox />
+        <div className="own" ref={setOwn} />
+        <UpdateButton />
         {profile}
       </header>
-      <main key={place} ref={main} tabIndex={-1}>
+      <main key={place} ref={main} tabIndex={-1} className={page && "named"}>
         <LimitNotice />
-        {children}
+        <TopBarPlace value={own}>{children}</TopBarPlace>
       </main>
-      <Versions databaseVersion={databaseVersion} />
+      {useOverlay() === "menu" && <Menu current={current} databaseVersion={databaseVersion} />}
     </div>
   );
 }
@@ -119,40 +121,49 @@ function Steps() {
   );
 }
 
-function PhoneMenu({ current }: { current: string }) {
-  const { bar, more } = phoneBar(PAGES);
-  const sheet = useRef<HTMLDialogElement>(null);
+/** Every page, over the whole window: the ones to watch from in large letters, and the others below. */
+function Menu({ current, databaseVersion }: { current: string; databaseVersion: number | null }) {
+  const { items } = useCatalog();
+  const counts = useMemo(() => {
+    const owned = items.filter((item) => item.owned);
+    return new Map(
+      Object.entries(SECTIONS).map(([id, has]) => [
+        id,
+        (id === "trailers" ? items : owned).filter(has).length,
+      ]),
+    );
+  }, [items]);
+  const close = () => showOverlay(null);
+  const link = (page: Page) => (
+    <a
+      key={page.id}
+      href={`#/${page.id}`}
+      style={{ "--own-hue": page.hue } as CSSProperties}
+      aria-current={page.id === current ? "page" : undefined}
+      onClick={close}
+    >
+      <Icon path={page.icon} />
+      {page.label}
+      {counts.get(page.id) ? (
+        <small aria-hidden="true">{formatNumber(counts.get(page.id)!)}</small>
+      ) : null}
+    </a>
+  );
+  const [large, small] = [
+    PAGES.filter(({ hue }) => hue !== undefined),
+    PAGES.filter(({ hue }) => hue === undefined),
+  ];
   return (
-    <>
+    <Dialog label="Menu" className="menu" onClose={close}>
+      <button className="square" aria-label="Close" onClick={close}>
+        <Icon path="M6 6l12 12M18 6L6 18" />
+      </button>
       <nav aria-label="Main">
-        {bar.map((page) => (
-          <PageLink key={page.id} page={page} current={current} />
-        ))}
-        {more.length > 0 && (
-          <button
-            aria-haspopup="dialog"
-            className={more.some((page) => page.id === current) ? "gray current" : "gray"}
-            onClick={() => sheet.current?.showModal()}
-          >
-            <span className="page-icon">
-              <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
-            </span>
-            More
-          </button>
-        )}
+        <div className="large">{large.map(link)}</div>
+        <div className="small">{small.map(link)}</div>
       </nav>
-      <dialog
-        ref={sheet}
-        className="sheet menu-sheet"
-        aria-label="More pages"
-        // A tap on a page, or outside the sheet, closes it.
-        onClick={() => sheet.current?.close()}
-      >
-        {more.map((page) => (
-          <PageLink key={page.id} page={page} current={current} />
-        ))}
-      </dialog>
-    </>
+      <Versions databaseVersion={databaseVersion} />
+    </Dialog>
   );
 }
 
@@ -165,7 +176,7 @@ export function Versions({
 }) {
   return (
     <footer>
-      <UpdateButton />
+      {link && <UpdateButton />}
       <span>
         {platform === "windows" ? "Windows app" : "Website"} {appVersion}
       </span>

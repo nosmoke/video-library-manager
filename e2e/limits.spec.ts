@@ -49,7 +49,7 @@ async function open(page: Page, limits: object | null) {
       completed: true,
     },
   });
-  await expect(names(page).first()).toBeVisible();
+  await expect(page.locator(".front-row")).toBeVisible();
 }
 
 /** The records behind the index, for tests that change titles. */
@@ -73,13 +73,15 @@ test.beforeEach(clearDatabase);
 
 test("a hidden title is on no screen", async ({ page, isMobile }) => {
   await open(page, { kidFriendly: true, maximumAge: null });
-  await go(page, "movies");
+  await go(page, "movies?show=wall");
   await expect(main(page)).toContainText("Grim Harbor"); // for the first profile
   await switchTo(page, "Kid");
 
-  for (const address of ["home", "movies", "favorites", "wishlist"]) {
+  for (const address of ["home", "movies", "movies?show=wall", "favorites", "wishlist"]) {
     await go(page, address);
-    await expect(names(page).first()).toHaveText("Paper Boats");
+    const isFront = address === "home" || address === "movies";
+    const name = isFront ? page.locator(".front-row h2") : names(page).first();
+    await expect(name).toHaveText("Paper Boats");
     await expect(main(page)).not.toContainText(HIDDEN);
   }
   for (const address of [
@@ -123,7 +125,7 @@ test("a hidden title is on no screen", async ({ page, isMobile }) => {
         Object.assign(window, { seen: true });
     }).observe(document, { childList: true, subtree: true, characterData: true });
   });
-  await go(page, "movies");
+  await go(page, "movies?show=wall");
   await page.reload();
   await expect(names(page)).toHaveText(["Paper Boats"]);
   expect(await page.evaluate(() => "seen" in window)).toBe(false);
@@ -157,9 +159,9 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
   await expect(page.getByRole("combobox", { name: "Kid" })).toHaveValue("show");
   await page.getByRole("button", { name: "Done" }).click();
   await switchTo(page, "Kid");
-  await go(page, "movies");
+  await go(page, "movies?show=wall");
   await expect(names(page)).toHaveText(["Paper Boats", "Unrated Meadow"]);
-  await go(page, "series");
+  await go(page, "series?show=wall");
   await expect(names(page)).toHaveText(["Grim Tales"]);
 
   // Hiding wins, and can be undone.
@@ -174,7 +176,7 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
 test("many titles are rated at once, which can be undone", async ({ page }) => {
   await open(page, { kidFriendly: true, maximumAge: null });
   await addTitleRecords();
-  await go(page, "movies");
+  await go(page, "movies?show=wall");
   await page.getByRole("button", { name: "Set the age rating of these titles" }).click();
   const dialog = page.getByRole("dialog", { name: "Age rating" });
   await expect(dialog.getByRole("checkbox")).toHaveCount(3);
@@ -241,7 +243,7 @@ test("a correction keeps a title whose other files are hidden here", async ({ pa
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await switchTo(page, "Me");
-  await go(page, "movies");
+  await go(page, "movies?show=wall");
   await expect(names(page)).toHaveCount(4);
   await expect(main(page)).toContainText("Another Meadow");
   await expect(main(page)).toContainText("Unrated Meadow");

@@ -1,0 +1,200 @@
+import { expect, test, type Page } from "@playwright/test";
+import { episodeOutline, fileSchema, titleSchema, type VideoFile, type Title } from "@vlm/core";
+import { clearDatabase } from "./emulator.ts";
+import { fill, openLibrary } from "./library.ts";
+
+/** The artwork of one title in the whole window, its rows, and the way to all posters and back. */
+const NAMES = ["Alder", "Birch", "Cedar", "Dogwood"];
+const titles = new Map(
+  NAMES.map((name, i) => [
+    name.toLowerCase(),
+    titleSchema.parse({
+      kind: "movie", name, year: 2000 + i, source: "tmdb", createdAt: 1, updatedAt: 1,
+      genres: i < 3 ? ["Comedy"] : [],
+      tmdb: { type: "movie", id: i + 1, fetchedAt: 1, posterPath: `/poster${i}.jpg` },
+      art: { path: i === 0 ? null : `/art${i}.jpg` },
+    }),
+  ]),
+); // prettier-ignore
+titles.set(
+  "harbor",
+  titleSchema.parse({
+    kind: "series", name: "The Harbor", source: "tmdb", createdAt: 1, updatedAt: 1,
+    outline: episodeOutline([], false, 1),
+  }),
+); // prettier-ignore
+const files = new Map(
+  [...titles.keys()].map((id, i) => [
+    id,
+    fileSchema.parse({
+      rootId: "root", path: `${id}.mkv`, titleId: id, size: 1, modifiedAt: 1, fingerprint: id,
+      type: id === "harbor" ? "episode" : "movie",
+      // The first is the newest.
+      addedAt: 1_700_000_000_000 - i * 86_400_000, updatedAt: 1,
+      ...(id === "harbor" && { season: 1, episode: 1 }),
+    }),
+  ]),
+); // prettier-ignore
+
+const now = (page: Page) => page.locator(".front-row h2");
+const cards = (page: Page) => page.locator("main .card");
+const tab = (page: Page) => page.getByRole("tab", { selected: true });
+
+let library: string;
+test.beforeEach(async ({ page }) => {
+  await clearDatabase();
+  await page.route("https://image.tmdb.org/**", (route) => {
+    const isWide = route.request().url().includes("/art");
+    const color = route.request().url().endsWith("/poster2.jpg") ? "#b01818" : "#205a9a";
+    const [width, height] = isWide ? [160, 90] : [40, 60];
+    return route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`,
+    });
+  });
+  library = await openLibrary(page);
+  await fill(library, { titles, files, episodes: new Map() }, titles.keys());
+});
+
+test("a section opens in full screen, and the keys go through titles and rows", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await page.goto("/#/movies");
+  const { keyboard } = page;
+  await expect(now(page)).toHaveText("Alder");
+  await expect(tab(page)).toHaveText("New1 of 4");
+  // Without artwork its poster is shown, and otherwise the artwork.
+  await expect(page.locator(".front-row")).toHaveClass(/without-art/);
+  await keyboard.press("ArrowRight");
+  await expect(now(page)).toHaveText("Birch");
+  await expect(page.locator(".front-row")).not.toHaveClass(/without-art/);
+  await expect(page.locator(".backdrop img").last()).toHaveAttribute("src", /\/art1\.jpg$/);
+  await keyboard.press("End");
+  await expect(now(page)).toHaveText("Dogwood");
+  await keyboard.press("ArrowRight"); // and round again
+  await expect(now(page)).toHaveText("Alder");
+  await keyboard.press("ArrowDown");
+  await expect(tab(page)).toHaveText("Comedy1 of 3");
+  await expect(now(page)).toHaveText("Cedar"); // the newest film
+  await keyboard.press("ArrowUp");
+  await expect(now(page)).toHaveText("Alder");
+
+  await keyboard.press("ArrowRight");
+  await keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Birch" })).toBeVisible();
+  await page.goBack();
+  await expect(now(page)).toHaveText("Birch");
+  await page.getByRole("listbox").getByRole("option", { name: "Cedar" }).click();
+  await expect(now(page)).toHaveText("Cedar");
+  await page.mouse.wheel(0, 120);
+  await expect(now(page)).toHaveText("Dogwood");
+});
+
+test("a phone swipes through titles and rows", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "tested with a touch screen");
+  await page.goto("/#/movies");
+  await expect(now(page)).toHaveText("Alder");
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async (from: [number, number], to: [number, number]) => {
+    const points = (at: [number, number]) => [{ x: at[0], y: at[1] }];
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(from) });
+    for (const part of [0.3, 0.6, 1]) {
+      const at: [number, number] = [
+        from[0] + (to[0] - from[0]) * part,
+        from[1] + (to[1] - from[1]) * part,
+      ];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(at) });
+    }
+    // The browser takes a tap right after a fast swipe for the end of the swipe.
+    await page.waitForTimeout(100);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe([200, 450], [200, 250]);
+  await expect(now(page)).toHaveText("Birch");
+  await swipe([200, 250], [200, 450]);
+  await expect(now(page)).toHaveText("Alder");
+  await swipe([300, 350], [100, 350]);
+  await expect(tab(page)).toContainText("Comedy");
+  await page.getByRole("tab", { name: "A to Z" }).tap();
+  await expect(now(page)).toHaveText("Alder");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    page.viewportSize()!.width,
+  );
+});
+
+test("all posters are one press away, and back at the same title", async ({ page }) => {
+  await page.goto("/#/movies");
+  await page.getByRole("tab", { name: "A to Z" }).click();
+  await expect(tab(page)).toHaveText("A to Z1 of 4");
+  await page.getByRole("link", { name: "All 4" }).click();
+  await expect(cards(page)).toHaveCount(4);
+  await expect(page.locator("main .here")).toContainText("Alder");
+  await page.getByRole("button", { name: "Comedy", exact: true }).click();
+  await expect(cards(page)).toHaveCount(3);
+  await page.locator(".view-switch").click();
+  await expect(tab(page)).toHaveText("Comedy1 of 3");
+  await page.locator(".view-switch").click();
+  await expect(cards(page)).toHaveCount(3);
+
+  await page.goto("/#/home");
+  await expect(tab(page)).toContainText("New");
+  await page.getByRole("tab", { name: "TV series" }).click();
+  await expect(now(page)).toHaveText("The Harbor");
+  await expect(page.locator(".view-switch")).toContainText("All 1");
+});
+
+test("the wall sorts by color, and jumps to one", async ({ page }) => {
+  // A few posters need no way to jump, so there are more here, which have no colors.
+  const more = Array.from({ length: 60 }, (_, i) => `More ${i}`);
+  await fill(library, {
+    titles: new Map([
+      ...titles,
+      ...more.map((name): [string, Title] => [
+        name,
+        titleSchema.parse({ kind: "movie", name, source: "user", createdAt: 1, updatedAt: 1 }),
+      ]),
+    ]),
+    files: new Map([
+      ...files,
+      ...more.map((id): [string, VideoFile] => [
+        id,
+        { ...files.get("alder")!, path: `${id}.mkv`, titleId: id },
+      ]),
+    ]),
+    episodes: new Map(),
+  });
+  await page.goto("/#/movies?show=wall");
+  await page.getByLabel("Sort by").selectOption("Color");
+  await expect(page.getByRole("button", { name: "Blue" })).toBeVisible();
+  await expect(cards(page).first()).toContainText("Cedar");
+  await page.getByLabel("Sort by").selectOption("Name");
+  await expect(page.getByRole("group", { name: "Jump to" }).getByRole("button")).toHaveText([
+    ..."ABCDM",
+  ]);
+});
+
+test.describe("with motion", () => {
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+  test("a title zooms between the wall, full screen and its page", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/#/movies");
+    await expect(now(page)).toHaveText("Alder");
+    for (let i = 0; i < 2; i++) {
+      await page.locator(".view-switch").click();
+      await expect(cards(page)).toHaveCount(4);
+      await page.locator(".view-switch").click();
+      await expect(now(page)).toHaveText("Alder");
+    }
+    await page.getByRole("link", { name: "About", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Alder" })).toBeVisible();
+    // Going back before the zoom has ended.
+    await page.goBack();
+    await page.goForward();
+    await expect(page.getByRole("heading", { level: 1, name: "Alder" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});

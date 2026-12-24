@@ -11,7 +11,7 @@ import {
 } from "@vlm/core";
 import { sampleIndex, sampleLibrary } from "../packages/core/src/sample.ts";
 import { clearDatabase } from "./emulator.ts";
-import { fill, openLibrary, write } from "./library.ts";
+import { fill, openLibrary, openPage, write } from "./library.ts";
 
 const sample = sampleLibrary(2000);
 const songs = [...sample.titles].filter(([, title]) => title.kind === "music-video").slice(0, 2);
@@ -56,7 +56,7 @@ test.beforeEach(({ page }) =>
 );
 
 test("a section shows its titles, and back returns to the same poster", async ({ page }) => {
-  await open(page, "movies");
+  await open(page, "movies?show=wall");
   await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
   await expect(cards(page).first()).toContainText(movies[0]!.name);
   expect(await cards(page).count()).toBeLessThan(80); // only what is near the screen
@@ -76,12 +76,12 @@ test("a section shows its titles, and back returns to the same poster", async ({
   await expect.poll(place).toBe(before);
 });
 
-test("the buttons go back and forward", async ({ page }, info) => {
-  await open(page, "movies");
+test("the buttons go back and forward", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone has its own way back");
+  await open(page, "movies?show=wall");
   const back = page.getByRole("button", { name: "Back", exact: true });
   const forward = page.getByRole("button", { name: "Forward", exact: true });
-  const nothingForward = () =>
-    info.project.name === "phone" ? expect(forward).toBeHidden() : expect(forward).toBeDisabled();
+  const nothingForward = () => expect(forward).toBeDisabled();
   await cards(page).first().click();
   await expect(page.locator(".title-page")).toBeVisible();
   await expect(back).toBeEnabled();
@@ -98,13 +98,14 @@ test("the buttons go back and forward", async ({ page }, info) => {
   // Another way from here leaves nothing to go forward to.
   await back.click();
   await expect(forward).toBeEnabled();
-  await page.getByRole("link", { name: "TV series", exact: true }).click();
+  await openPage(page, "TV series");
   await expect(heading(page, "TV series")).toBeVisible();
-  await nothingForward();
+  // Over artwork, a button that does nothing is left out.
+  await expect(forward).toBeHidden();
 });
 
 test("filters and sorting change the address and what is shown", async ({ page }) => {
-  await open(page, "movies");
+  await open(page, "movies?show=wall");
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   const filters = page.getByRole("dialog", { name: "Filters" });
   await filters.getByRole("checkbox", { name: /^Comedy/ }).check();
@@ -142,10 +143,14 @@ test("a filter finds Dolby Atmos", async ({ page }) => {
 });
 
 test("each page opens with the sort last used on it", async ({ page }) => {
-  await open(page, "movies");
+  await open(page, "movies?show=wall");
   const sort = page.getByLabel("Sort by");
   const reverse = page.getByRole("button", { name: "Reverse the order" });
-  const to = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  const to = async (name: string) => {
+    await openPage(page, name);
+    await page.locator(".view-switch").click();
+    await expect(cards(page).first()).toBeVisible();
+  };
   await sort.selectOption("Year");
   await reverse.click();
   await to("TV series");
@@ -159,6 +164,8 @@ test("each page opens with the sort last used on it", async ({ page }) => {
   await to("Movies");
   await expect(sort).toHaveValue("year");
   await expect(reverse).toHaveAttribute("aria-pressed", "true");
+  // The wall opens at the title that filled the screen.
+  await page.locator("main").evaluate((main) => main.scrollTo(0, 0));
   const oldest = Math.min(...movies.map((item) => item.year ?? Infinity));
   await expect(cards(page).first()).toContainText(String(oldest));
   await to("TV series");
@@ -200,7 +207,7 @@ test("the people of a movie lead to all their titles, and filter them", async ({
   await expect(page.getByText(new RegExp(`^${involved.length} results?$`))).toBeVisible();
 
   const acted = movies.filter((item) => item.actors.includes(person));
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   const filters = page.getByRole("dialog", { name: "Filters" });
   const actors = filters.getByRole("group", { name: "Actor" });
@@ -245,7 +252,7 @@ test("music videos are shown by performer, album or one by one, and the last vie
   await page.route(`${cover}/**`, (route) =>
     route.fulfill({ contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>" }),
   ); // prettier-ignore
-  await open(page, "music");
+  await open(page, "music?show=wall");
   const view = page.getByRole("group", { name: "Show" });
   const pressed = (name: string) =>
     expect(view.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
@@ -268,12 +275,12 @@ test("music videos are shown by performer, album or one by one, and the last vie
   await page.goto("/#/home");
   await page.reload();
   await expect(heading(page, "Home")).toBeVisible();
-  await page.goto("/#/music");
+  await page.goto("/#/music?show=wall");
   await pressed("Albums");
   await view.getByRole("button", { name: "All videos" }).click();
   await expect(page.getByText(/^\d+ music videos$/)).toBeVisible();
   await page.goto("/#/home");
-  await page.goto("/#/music");
+  await page.goto("/#/music?show=wall");
   await pressed("All videos");
 });
 
@@ -326,7 +333,7 @@ test("a video without a poster shows its still image", async ({ page }) => {
   });
   const image = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
   await write({ [`${library}/thumbnails/still`]: { image, mime: "image/webp" } });
-  await page.goto("/#/other");
+  await page.goto("/#/other?show=wall");
   await expect(page.locator("img.poster")).toHaveAttribute("src", /^blob:/);
 });
 
@@ -334,22 +341,17 @@ test("every screen works by keyboard alone", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
   await open(page, "home");
   const { keyboard } = page;
-  await expect(cards(page).first()).toBeVisible();
-
-  // Arrows, on Home and in the grid.
-  await keyboard.press("ArrowDown");
-  const first = await inFocus(page);
-  await keyboard.press("ArrowRight");
-  expect(await inFocus(page)).not.toBe(first);
-  await keyboard.press("ArrowLeft");
-  expect(await inFocus(page)).toBe(first);
+  // front-row.spec.ts goes through the titles there.
+  await expect(page.locator(".front-row")).toBeVisible();
 
   await keyboard.press("g");
   await keyboard.press("m");
   await expect(heading(page, "Movies")).toBeVisible();
+  await keyboard.press("v");
   await expect(cards(page).first()).toBeVisible();
   await keyboard.press("ArrowDown");
-  expect(await inFocus(page)).toBe(movies[0]!.key);
+  await keyboard.press("Home");
+  await expect.poll(() => inFocus(page)).toBe(movies[0]!.key);
   for (let i = 0; i < 12; i++) await keyboard.press("ArrowDown");
   const deep = (await inFocus(page))!;
   const columns = movies.findIndex((item) => item.key === deep) / 12;
@@ -400,7 +402,7 @@ test("the command box finds titles and actions", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
   await open(page, "home");
   const { keyboard } = page;
-  await expect(cards(page).first()).toBeVisible();
+  await expect(page.locator(".front-row")).toBeVisible();
   await keyboard.press("Control+k");
   const box = page.getByRole("dialog", { name: "Command box" });
   await keyboard.type("go stand");
@@ -431,8 +433,7 @@ test("a shortcut can be changed and reset", async ({ page, isMobile }) => {
   await keyboard.press("z");
   await expect(page.getByText("Saved on this device")).toBeVisible();
   await page.reload();
-  await page.getByRole("link", { name: "Movies", exact: true }).click();
-  await expect(cards(page).first()).toBeVisible();
+  await openPage(page, "Movies");
   await keyboard.press("r");
   await expect(heading(page, "Movies")).toBeVisible();
   await keyboard.press("z");
@@ -453,9 +454,10 @@ for (const [name, size] of [
     await open(page, "home");
     for (const address of [
       "home",
+      "movies",
       "movies?genre=Drama",
-      "stand-up",
-      "music",
+      "stand-up?show=wall",
+      "music?show=wall",
       "search?q=harbor",
       `title/${withExtras.target.id}`,
       `title/${series.target.id}`,
@@ -465,14 +467,15 @@ for (const [name, size] of [
     ]) {
       await page.goto(`/#/${address}`);
       await expect(page.locator("main h1")).toBeVisible();
-      if (/movies|stand-up|music|search/.test(address))
-        await expect(cards(page).first()).toBeVisible();
+      if (/show=|genre|search/.test(address)) await expect(cards(page).first()).toBeVisible();
       const width = await page.evaluate(() =>
         Math.max(document.documentElement.scrollWidth, document.querySelector("main")!.scrollWidth),
       );
       expect(width, address).toBeLessThanOrEqual(size.width);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>("main :is(a, button, select, input), nav a")]
+          // The letters beside the posters are one strip to slide over.
+          .filter((element) => !element.closest(".rail"))
           .filter((element) => {
             const box = element.getBoundingClientRect();
             return box.width > 0 && (box.width < 40 || box.height < 36);
@@ -482,7 +485,7 @@ for (const [name, size] of [
       expect(small, address).toEqual([]);
     }
 
-    await page.goto("/#/movies");
+    await page.goto("/#/movies?show=wall");
     await expect(cards(page).first()).toBeVisible();
     const top = (await cards(page).first().boundingBox())!.y;
     const boxes = await Promise.all((await cards(page).all()).map((card) => card.boundingBox()));
@@ -491,14 +494,16 @@ for (const [name, size] of [
     else expect(across).toBeGreaterThan(3);
 
     await page.getByRole("button", { name: "Filters", exact: true }).tap();
-    await page.getByText(/^Comedy/).tap();
+    await page
+      .getByRole("dialog")
+      .getByText(/^Comedy/)
+      .tap();
     await page.getByRole("button", { name: /^Show/ }).tap();
     await expect(page.getByRole("button", { name: /^Remove the filter/ })).toBeVisible();
     if (name === "phone") {
-      await page.getByRole("button", { name: "More" }).tap();
-      await page.getByRole("dialog").getByRole("link", { name: "Stand-up" }).tap();
+      await openPage(page, "Stand-up");
       await expect(heading(page, "Stand-up")).toBeVisible();
-      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.locator(".view-switch").tap();
     }
     await cards(page).first().tap();
     await expect(page.locator(".title-page")).toBeVisible();
@@ -519,7 +524,7 @@ test("20,000 videos: few database reads, and quick to browse", async ({ page, is
   const empty = await reads();
   const big = sampleLibrary();
   await fill(library, big);
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await expect(page.getByText("2,500 movies")).toBeVisible();
   // Changes arrive in up to 32 records, and the emulator may deliver one more than once.
   await expect.poll(reads).toBeLessThanOrEqual(empty + 64);
@@ -553,7 +558,7 @@ test("20,000 videos: few database reads, and quick to browse", async ({ page, is
   await expect(heading(page, "Search")).toBeVisible();
   await expect(cards(page).first()).toContainText(/lantern/i);
   expect(Date.now() - typing).toBeLessThan(4000);
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await page.locator("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
   await expect(cards(page).last()).toBeVisible();
   expect(await cards(page).count()).toBeLessThan(120);

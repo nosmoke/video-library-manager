@@ -41,6 +41,8 @@ export interface Item {
   actors: string[];
   minimumAge: number | null;
   posterPath: string | null;
+  /** A wide picture without words. */
+  artPath: string | null;
   /** The movies it belongs with, also when no others are in the library. */
   filmSeries: {
     id: string;
@@ -128,6 +130,7 @@ function fileItem(file: CatalogFile): Item {
     actors: [],
     minimumAge: null,
     posterPath: null,
+    artPath: null,
     filmSeries: null,
     tmdb: null,
     stillFrom: file.hasThumbnail ? file.id : null,
@@ -169,6 +172,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     actors: title.people?.actors ?? [],
     minimumAge: title.minimumAge,
     posterPath: title.posterPath,
+    artPath: title.artPath || null,
     filmSeries: title.filmSeries
       ? {
           // A name of signs only has no simple form.

@@ -107,6 +107,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   runner queries them once a day.
 - `posterPath` is short: with a slash in front it is TMDB's, with a number TVmaze's, and `album:` or
   `single:` begins that of a cover, which only the index has. See `posterAddress`.
+- `art` is the wide picture of a title, without words. Null means that nobody looked, and the runner then
+  does so once. A `path` of null means that there is none. Its form is that of `posterPath`; see
+  `artAddress`. The index holds the path, or `""` when there is none.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that

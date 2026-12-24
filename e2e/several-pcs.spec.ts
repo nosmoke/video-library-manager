@@ -3,6 +3,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
+import { openPage } from "./library.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
 /** Two PCs with the same database. The second one reaches the folder elsewhere. */
@@ -25,7 +26,7 @@ async function openPc(
   await standInForNative(page, () => next, {}, { name, ...pc });
   await page.clock.install();
   await signIn(page, OWNER);
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await expect(page.getByTestId("computer-name")).toHaveText(name);
   const add = async (folder: string) => {
     next = folder;

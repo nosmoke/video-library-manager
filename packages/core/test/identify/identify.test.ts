@@ -582,6 +582,7 @@ describe("TMDB", () => {
     const movie = {
       id: 603, title: "The Matrix", original_title: "The Matrix", original_language: "en",
       release_date: "1999-03-31", genres: [{ id: 1, name: "Action" }], poster_path: "/p.jpg",
+      backdrop_path: "/wide.jpg",
       release_dates: { results: [
         { iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "R" }] },
         { iso_3166_1: "DE", release_dates: [{ certification: "16" }] },
@@ -592,7 +593,7 @@ describe("TMDB", () => {
     const { tmdb } = answering([200, movie], [200, movie]);
     const ref = { type: "movie", id: 603 } as const;
     expect(await tmdb.details(ref, "DE")).toMatchObject({
-      year: 1999, genres: ["Action"], ratingLabel: "16", minimumAge: 16, overview: null,
+      year: 1999, genres: ["Action"], artPath: "/wide.jpg", ratingLabel: "16", minimumAge: 16, overview: null,
       runtimeMinutes: 136, names: ["The Matrix", "The Matrix", "Matrix", "מטריקס"],
     }); // prettier-ignore
     expect(await tmdb.details(ref, "IL")).toMatchObject({ ratingLabel: "R", minimumAge: 17 });
@@ -807,6 +808,24 @@ describe("series", () => {
     }
   });
 
+  test("the wide picture comes from TMDB, or else from TVmaze", async () => {
+    const artOf = async (tmdbArt: string | null) => {
+      const found = await findTitle(
+        {
+          tmdb: tmdbWith({ ...tmdbLost, artPath: tmdbArt }),
+          tvmaze: tvmazeWith({ ...show(123, "Lost", 4607), artPath: "1/3.jpg" }),
+          tmdbForClaude: true,
+        },
+        item("S01E01"),
+        lost,
+        "US",
+      );
+      return found.details!.artPath;
+    };
+    expect(await artOf("/wide.jpg")).toBe("/wide.jpg");
+    expect(await artOf(null)).toBe("1/3.jpg");
+  });
+
   test("a name that only TMDB knows still leads to the show in TVmaze", async () => {
     const tmdb = tmdbWith({ ...tmdbLost, name: "Avudim" });
     const found = await findTitle(
@@ -899,6 +918,7 @@ describe("TVmaze", () => {
   };
 
   test("a show is read with its episodes, without the specials", async () => {
+    const pictures = "https://static.tvmaze.com/uploads/images/original_untouched";
     const episode = {
       season: 2,
       number: 3,
@@ -913,6 +933,11 @@ describe("TVmaze", () => {
         akas: [{ name: "The Shtisels", country: null }, { name: "Shtisl", country: { name: "Israel" } }, { name: "שטיסל", country: { name: "Israel" } }],
         episodes: [episode, { ...episode, number: null }],
         cast: [{ person: { name: "Michael Aloni" } }, { person: { name: "Michael Aloni" } }],
+        images: [
+          { type: "poster", main: true, resolutions: { original: { url: `${pictures}/1/1.jpg` } } },
+          { type: "background", main: false, resolutions: { original: { url: `${pictures}/1/2.jpg` } } },
+          { type: "background", main: true, resolutions: { original: { url: `${pictures}/1/3.jpg` } } },
+        ],
         crew: [{ type: "Creator", person: { name: "Ori Elon" } }, { type: "Producer", person: { name: "Dikla Barkai" } }],
       } }],
     ); // prettier-ignore
@@ -925,6 +950,7 @@ describe("TVmaze", () => {
     for (let i = 0; i < 2; i++)
       expect(await tvmaze.details(526)).toMatchObject({
         name: "Shtisel", originalName: "שטיסל", englishName: "The Shtisels", language: "he", year: 2013, external: { tvdb: 271067 },
+        artPath: "1/3.jpg",
         episodes: [{ season: 2, episode: 3, airDate: null, runtimeMinutes: 45 }],
         episodeCounts: new Map([[2, 3]]),
         people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },

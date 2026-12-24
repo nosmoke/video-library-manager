@@ -1,61 +1,38 @@
-import { SECTIONS, sortItems, gather, type Shown, type SectionId } from "@vlm/core";
-import { useMemo } from "react";
-import { infoFor } from "./browsing.ts";
+import { SECTIONS, type Item } from "@vlm/core";
+import { useCallback, useMemo } from "react";
+import { SECTION_INFO } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
-import { plural } from "./text.ts";
-import type { GridShape } from "./grid.tsx";
+import { FrontRow } from "./front-row.tsx";
+import { homeRows, sectionOf } from "./front-rows.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
-import { usePosterColors } from "./page-colors.ts";
 import { can } from "./platform.ts";
-import { ShownCard } from "./poster.tsx";
-import { ReleasesRow } from "./releases.tsx";
 import { href } from "./route.ts";
-import { ContinueWatching } from "./watching-parts.tsx";
+import { usePersonalRows } from "./use-front-rows.ts";
 
-/** The sections that get a row on Home, when they have anything. */
-const ROWS: SectionId[] = [
-  "movies",
-  "series",
-  "web-series",
-  "stand-up",
-  "music",
-  "shorts",
-  "home-videos",
-  "other",
-];
-const ROW_TITLES: Partial<Record<SectionId, string>> = {
-  series: "New in TV series",
-  other: "Other new videos",
-};
-const ROW_LENGTH = 24;
-
+/** Everything there is to watch, a row for each section. */
 export function HomePage() {
   const { ready, files } = useLibrary();
   const whole = useWholeLibrary();
   const catalog = useCatalog();
-  const rows = useMemo(() => {
-    const newest = sortItems(
-      catalog.items.filter((item) => item.owned),
-      "added",
-      true,
-    );
-    return ROWS.map((section) => {
-      const items = newest.filter(SECTIONS[section]);
-      const shown = section === "movies" ? gather(catalog, items, "added", true) : items;
-      const info = infoFor(section, section === "music" ? "videos" : null, items)!;
-      return { section, info, count: items.length, items: shown.slice(0, ROW_LENGTH) };
-    }).filter(({ count }) => count > 0);
-  }, [catalog]);
-
-  const newest = useMemo(() => {
-    const longest = Math.max(0, ...rows.map(({ items }) => items.length));
-    // The first of every row, then the second.
-    return Array.from({ length: longest }, (_, i) => rows.flatMap(({ items }) => items[i] ?? []))
-      .flat()
-      .slice(0, 6);
-  }, [rows]);
-  usePosterColors(newest);
+  const personal = usePersonalRows();
+  const rows = useMemo(() => homeRows(catalog, personal), [catalog, personal]);
+  const wallOf = useCallback(
+    (item: Item) => {
+      const page = sectionOf(item);
+      const { noun, plural } = SECTION_INFO[page];
+      const count = catalog.items.filter((each) => each.owned && SECTIONS[page](each)).length;
+      return {
+        page,
+        href: href(page, null, new URLSearchParams({ show: "wall" })),
+        count,
+        noun,
+        plural,
+      };
+    },
+    [catalog],
+  );
+  if (rows.length > 0) return <FrontRow page="home" title="Home" rows={rows} wallOf={wallOf} />;
 
   return (
     <>
@@ -63,8 +40,6 @@ export function HomePage() {
         <h1>Home</h1>
       </header>
       <LibraryStatus />
-      <ContinueWatching />
-      <ReleasesRow />
       {ready && files.size === 0 && whole.files.size > 0 && (
         <section className="empty">
           <h2>Nothing to see in this profile</h2>
@@ -87,57 +62,6 @@ export function HomePage() {
           )}
         </section>
       )}
-      {rows.map(({ section, info, count, items }) => {
-        const { label, noun, plural: many, shape } = info;
-        return (
-          <PosterRow
-            key={section}
-            title={ROW_TITLES[section] ?? `New in ${label.toLowerCase()}`}
-            link={{
-              label: `All ${plural(count, noun, many)}`,
-              href: href(
-                section,
-                null,
-                new URLSearchParams({
-                  sort: "added",
-                  ...(section === "music" ? { view: "videos" } : {}),
-                }),
-              ),
-            }}
-            items={items}
-            shape={shape}
-          />
-        );
-      })}
     </>
-  );
-}
-
-/** One line of posters that scrolls sideways. */
-export function PosterRow({
-  title,
-  link,
-  items,
-  shape,
-}: {
-  title: string;
-  link?: { label: string; href: string };
-  items: readonly Shown[];
-  shape: GridShape;
-}) {
-  return (
-    <section className="poster-row" data-arrows>
-      <header>
-        <h2>{title}</h2>
-        {link && <a href={link.href}>{link.label}</a>}
-      </header>
-      <ul className={`shape-${shape}`}>
-        {items.map((item) => (
-          <li key={item.key}>
-            <ShownCard item={item} />
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

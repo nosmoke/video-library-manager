@@ -3,14 +3,14 @@
  * and a hue for everything else. styles.css turns the hue into the colors of the interface.
  */
 import { posterAddress, type Shown } from "@vlm/core";
-import { useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { loadStill } from "./catalog.ts";
 import { HEIGHT, WIDTH, mainHue, soften } from "./colors.ts";
 import { useLibrary } from "./library-index.ts";
 import { colorWithoutPoster, pictureOf, type Pictured } from "./poster.tsx";
 import { colorBrowser } from "./theme.ts";
 
-interface PageColors {
+export interface PageColors {
   /** Null where even that gives no color, such as an all black poster. */
   hue: number | null;
   /** The address of the picture. */
@@ -18,7 +18,7 @@ interface PageColors {
 }
 
 /** Null for one that does not load, or that its server does not let the page read. */
-async function readable(address: string | null): Promise<HTMLImageElement | null> {
+export async function readable(address: string | null): Promise<HTMLImageElement | null> {
   if (!address) return null;
   const image = new Image();
   image.crossOrigin = "anonymous";
@@ -76,6 +76,43 @@ async function mix(items: readonly Pictured[], uid: string | null): Promise<Page
 const known = new Map<string, PageColors>();
 const MAX_KNOWN = 200;
 
+const keyOf = (items: readonly Pictured[]) =>
+  items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");
+
+/** The colors of posters side by side. Null when they cannot be read. */
+async function colorsOf(
+  items: readonly Pictured[],
+  uid: string | null,
+): Promise<PageColors | null> {
+  const key = keyOf(items);
+  const colors = known.get(key) ?? (await mix(items, uid));
+  if (!colors) return null;
+  known.set(key, colors);
+  if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+  return colors;
+}
+
+/** The colors of one title for something that lies beside others, and not for the page. */
+export function useColorsOf(item: Pictured): PageColors | null {
+  const { uid } = useLibrary();
+  const key = keyOf([item]);
+  const [found, setFound] = useState<{ key: string; colors: PageColors | null } | null>(null);
+  useEffect(() => {
+    if (known.has(key)) return;
+    let gone = false;
+    colorsOf([item], uid).then(
+      (colors) => gone || setFound({ key, colors }),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+    // The key stands for the item.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
+  }, [key, uid]);
+  return known.get(key) ?? (found?.key === key ? found.colors : null);
+}
+
 function show(name: "--glow" | "--poster-hue" | "--page-hue", value: string | null): void {
   const { style } = document.documentElement;
   if (value === null) style.removeProperty(name);
@@ -105,7 +142,7 @@ export function usePosterColors(shown: readonly Shown[], whole = false): void {
 export function usePictureColors(pictures: readonly Pictured[], whole = false): void {
   const { uid } = useLibrary();
   const items = useMemo(() => pictures.slice(0, MOST_POSTERS), [pictures]);
-  const key = items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");
+  const key = keyOf(items);
   useLayoutEffect(() => {
     if (items.length === 0) return;
     let gone = false;
@@ -117,12 +154,9 @@ export function usePictureColors(pictures: readonly Pictured[], whole = false): 
     const found = known.get(key);
     if (found) apply(found);
     else
-      mix(items, uid).then(
+      colorsOf(items, uid).then(
         (colors) => {
-          if (!colors) return;
-          known.set(key, colors);
-          if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
-          if (!gone) apply(colors);
+          if (colors && !gone) apply(colors);
         },
         (error: unknown) => console.warn("The colors of a poster could not be read", error),
       );

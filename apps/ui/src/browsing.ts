@@ -67,6 +67,17 @@ export const isSection = (page: string): page is SectionId => Object.hasOwn(SECT
 
 export const isBrowsing = (page: string): boolean => page === "search" || isSection(page);
 
+/**
+ * Whether an address shows its section in full screen, one title at a time. A plain address does. One
+ * with filters or a sort shows the wall of posters, unless it says otherwise.
+ */
+export const isFront = ({ page, query }: Route): boolean =>
+  isSection(page) && (query.size === 0 || query.get("show") === "front");
+
+/** The values of the filters in an address, to name what it shows. */
+export const filtersIn = ({ query }: Route, facets: Facet[]): string[] =>
+  facets.flatMap(({ id }) => query.getAll(id).filter((value) => value !== ANY));
+
 /** In the address, for a filter that was emptied although it starts with a value. */
 const ANY = "any";
 
@@ -94,8 +105,13 @@ export interface Browsing {
   facets: Facet[];
 }
 
-/** `facets` are the filters there are, those of the profile included. */
-export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS): Browsing {
+/** `facets` are the filters there are, those of the profile included. `colors` is for sorting. */
+export function browse(
+  catalog: Catalog,
+  { page, query }: Route,
+  facets = FACETS,
+  colors?: ReadonlyMap<string, number>,
+): Browsing {
   const chosenView = query.get("view");
   const view = page !== "music" ? null : isMusicView(chosenView) ? chosenView : "performers";
   const pool = isSection(page)
@@ -132,14 +148,14 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
     : null;
   return {
     pool,
-    items: sort === null ? base : sortItems(base, sort, descending),
+    items: sort === null ? base : sortItems(base, sort, descending, colors),
     shown: music
       ? [...music.groups, ...music.others]
       : sort === null
         ? base
-        : page === "movies"
+        : page === "movies" && sort !== "color"
           ? gather(catalog, base, sort, descending)
-          : sortItems(base, sort, descending),
+          : sortItems(base, sort, descending, colors),
     view,
     groups: music?.groups.length ?? 0,
     selection,

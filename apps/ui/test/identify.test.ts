@@ -319,7 +319,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
       { a: file("Lost.S01E01.mkv") },
       {
         old: title("Old", { kind: "series", tmdb: { type: "tv", id: 7, posterPath: "/p.jpg", fetchedAt: 1 } }),
-        film: title("Film", { filmSeries: {}, people: {}, tmdb: { type: "movie", id: 8, posterPath: "/p.jpg", fetchedAt: 1 } }),
+        film: title("Film", { filmSeries: {}, people: {}, art: {}, tmdb: { type: "movie", id: 8, posterPath: "/p.jpg", fetchedAt: 1 } }),
       }, // prettier-ignore
     ),
     false,
@@ -602,7 +602,7 @@ test("lists of film series are fetched when missing or old, and removed when not
   expect(films).toHaveBeenCalledTimes(2);
 });
 
-test("titles that an older version saved are looked up once more for what is missing and for people", async () => {
+test("titles that an older version saved are looked up once more for what is missing, for people and for wide pictures", async () => {
   const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
   const gone = () => Promise.resolve(null);
   const { backend } = fakeBackend({
@@ -617,8 +617,8 @@ test("titles that an older version saved are looked up once more for what is mis
       }),
     saveRefreshed,
   });
-  const show = (id: number, outline: string[] | null, people: object | null = {}) =>
-    title("Show", { kind: "series", tvmaze: { id }, outline, people });
+  const show = (id: number, outline: string[] | null, more = {}) =>
+    title("Show", { kind: "series", tvmaze: { id }, outline, people: {}, art: {}, ...more });
   // As version 0.7.7 packed a movie of a film series.
   const old = {
     ...title("Movie", { tmdb: { type: "movie", id: 5, fetchedAt: 1 } }),
@@ -626,11 +626,12 @@ test("titles that an older version saved are looked up once more for what is mis
   };
   const runner = new Runner();
   runner.connect(backend);
-  runner.update(library({}, { a: show(1, null), b: show(2, []), c: show(3, [], null), old }), false); // prettier-ignore
+  runner.update(library({}, { a: show(1, null), b: show(2, []), c: show(3, [], { people: null }), d: show(4, [], { art: null }), old }), false); // prettier-ignore
   await runner.start();
   expect(saveRefreshed.mock.calls.flatMap(([fresh]) => fresh.map(({ id }) => id))).toEqual([
     "a",
     "c",
+    "d",
     "old",
   ]);
 });

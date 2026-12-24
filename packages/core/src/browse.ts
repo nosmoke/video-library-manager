@@ -190,6 +190,7 @@ export const SORTS = {
   year: { label: "Year", descending: true },
   length: { label: "Length", descending: true },
   performer: { label: "Performer", descending: false },
+  color: { label: "Color", descending: false },
 } as const;
 export type SortId = keyof typeof SORTS;
 
@@ -199,18 +200,26 @@ const SORT_VALUES: Record<SortId, (item: Item) => number | string | null> = {
   year: (item) => item.year,
   length: (item) => item.durationSeconds,
   performer: (item) => item.performer,
+  color: () => null, // only the interface sees the posters
 };
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 /**
  * Sorts items that are in catalog order. Items without a value come last in
- * both directions, and equal ones stay alphabetical.
+ * both directions, and equal ones stay alphabetical. `colors` has a number for
+ * each poster, by the key of its item.
  */
-export function sortItems(items: Item[], sort: SortId, descending: boolean): Item[] {
+export function sortItems(
+  items: Item[],
+  sort: SortId,
+  descending: boolean,
+  colors?: ReadonlyMap<string, number>,
+): Item[] {
   if (sort === "name") return descending ? items.toReversed() : items;
   const direction = descending ? -1 : 1;
-  const valueOf = SORT_VALUES[sort];
+  const valueOf =
+    sort === "color" ? (item: Item) => colors?.get(item.key) ?? null : SORT_VALUES[sort];
   return items
     .map((item) => ({ item, value: valueOf(item) }))
     .toSorted((a, b) => {

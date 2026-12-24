@@ -65,6 +65,7 @@ const candidateSchema = z.object({
   first_air_date: maybeText,
   vote_count: z.number().nullish(),
   poster_path: maybeText,
+  backdrop_path: maybeText,
   overview: maybeText,
 });
 
@@ -150,6 +151,8 @@ export type TitleDetails = Pick<
   ref: TmdbRef | null;
   /** TMDB's own. */
   posterPath: string | null;
+  /** A wide picture without words. */
+  artPath?: string | null;
   /** Only for a show that is in TVmaze. */
   tvmaze?: { id: number; posterPath: string | null } | null;
   /** The film series of a movie; null or missing when TMDB has none. */
@@ -283,6 +286,7 @@ export function createTmdb(
       overview: found.overview,
       ...ratingFor(labels, country),
       posterPath: found.poster_path,
+      artPath: found.backdrop_path,
       filmSeries: filmSeriesFrom(found.belongs_to_collection),
       people: peopleFrom(found, type),
       external: {
