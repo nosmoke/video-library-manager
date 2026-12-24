@@ -191,6 +191,15 @@ export function isWatched(library: LibraryIndex, items: ProfileItems, target: It
   return files.length > 0 && files.every((file) => watchedAt(items, file) !== null);
 }
 
+/** Whether any of it is watched. Counts episodes that are no longer here, but not its extras. */
+export function isStarted(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
+  const marks = Object.keys(items.get(targetKey(target))?.watched ?? {});
+  return (
+    marks.some((key) => key === "main" || /^s\d/.test(key)) ||
+    filesOf(library, target).some((file) => !isExtra(file.role) && watchedAt(items, file) !== null)
+  );
+}
+
 const NOT_SAVED = "This change could not be saved. Try again in a moment.";
 
 /** Everything a person can do with an item in the current profile. */

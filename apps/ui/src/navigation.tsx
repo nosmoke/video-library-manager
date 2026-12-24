@@ -16,6 +16,7 @@ import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
 import { AlbumPage, PerformerPage } from "./music-pages.tsx";
+import { PickPage } from "./pick-page.tsx";
 import { can } from "./platform.ts";
 import { MissingPage } from "./releases.tsx";
 import type { Route } from "./route.ts";
@@ -68,6 +69,14 @@ const ALL_PAGES: Page[] = [
     icon: "M3 11 12 4l9 7v9h-6v-6H9v6H3z",
     goKey: "o",
     render: () => <HomePage />,
+  },
+  {
+    id: "pick",
+    hue: 10,
+    label: "Pick for me",
+    icon: ICONS.pick,
+    goKey: "k",
+    render: ({ route }) => <PickPage route={route} />,
   },
   section(
     "movies",

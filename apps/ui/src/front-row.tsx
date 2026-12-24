@@ -26,7 +26,7 @@ import { formatDuration, formatNumber, plural } from "./text.ts";
 import { ItemActions } from "./watching-parts.tsx";
 import { hereOn } from "./here.ts";
 
-type Direction = "left" | "right" | "up" | "down";
+export type Direction = "left" | "right" | "up" | "down";
 
 interface Place {
   row: string;
@@ -157,12 +157,6 @@ export function FrontRow({
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [flick, openRow, rowAt, row.id, items, item]);
 
-  const words = item.name.split(/\s+/).filter(Boolean);
-  const name = {
-    "--long": Math.max(6, ...words.map((word) => word.length)),
-    "--chars": item.name.length,
-  } as CSSProperties;
-
   return (
     <section
       ref={stage.ref}
@@ -188,13 +182,7 @@ export function FrontRow({
         <LibraryStatus />
         <div className="now" key={item.key}>
           <div aria-live="polite">
-            <h2 dir="auto" style={name}>
-              {words.map((word, i) => (
-                <span key={i}>
-                  <b style={{ "--i": i } as CSSProperties}>{word}</b>{" "}
-                </span>
-              ))}
-            </h2>
+            <BigName name={item.name} />
             <Facts
               facts={[
                 ...(row.notes?.get(item.key) ?? []).map((text) => ({ text, isStrong: true })),
@@ -222,6 +210,24 @@ export function FrontRow({
   );
 }
 
+/** As large as fits, and its words rise one after the other. */
+export function BigName({ name }: { name: string }) {
+  const words = name.split(/\s+/).filter(Boolean);
+  const lengths = {
+    "--long": Math.max(6, ...words.map((word) => word.length)),
+    "--chars": name.length,
+  } as CSSProperties;
+  return (
+    <h2 dir="auto" style={lengths}>
+      {words.map((word, i) => (
+        <span key={i}>
+          <b style={{ "--i": i } as CSSProperties}>{word}</b>{" "}
+        </span>
+      ))}
+    </h2>
+  );
+}
+
 /** What to know about a title before watching it. */
 export const factsOf = (item: Item) => {
   const resolution = quality(item.height);
@@ -238,7 +244,7 @@ export const factsOf = (item: Item) => {
 };
 
 /** The artwork. The next one slides over the last. */
-function Backdrop({ item, direction }: { item: Item; direction: Direction }) {
+export function Backdrop({ item, direction }: { item: Item; direction: Direction }) {
   const [layers, setLayers] = useState([{ n: 0, item, direction }]);
   const top = layers.at(-1)!;
   if (top.item !== item)
