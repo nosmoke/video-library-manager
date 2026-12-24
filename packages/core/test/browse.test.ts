@@ -41,6 +41,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   outline: null,
   people: null,
   album: null,
+  isWeb: false,
   addedAt: 1,
   ...change,
 });
@@ -297,4 +298,27 @@ test("movies of one film series share a poster in Movies, in release order insid
     "Return of the Lantern",
   ]);
   expect(buildCatalog(titles, files, new Set(["l1", "l3"])).filmSeries.size).toBe(0);
+});
+
+test("web series are apart from TV series, and videos without numbers are counted", () => {
+  const { byKey } = buildCatalog(
+    new Map([
+      ["tv", title({ kind: "series", name: "Harbor" })],
+      ["web", title({ kind: "series", name: "Lantern Reviews", isWeb: true })],
+      // Only a series can be one.
+      ["odd", title({ kind: "short", isWeb: true })],
+    ]),
+    new Map([
+      ["a", file("web", "a.mp4", { type: "episode" })],
+      ["b", file("web", "b.mp4", { type: "episode", season: 1, episode: 1 })],
+      ["c", file("web", "c.mp4", { type: "episode" })],
+    ]),
+  );
+  const [tv, web, odd] = ["tv", "web", "odd"].map((id) => byKey.get(`title_${id}`)!);
+  expect([tv, web, odd].map((item) => SECTIONS.series(item!))).toEqual([true, false, false]);
+  expect([tv, web, odd].map((item) => SECTIONS["web-series"](item!))).toEqual([false, true, false]);
+  expect(web).toMatchObject({ seasons: 1, episodes: 1, unnumbered: 2 });
+  expect(filterItems([tv!, web!], FACETS, new Map([["type", new Set(["Web series"])]]))).toEqual([
+    web,
+  ]);
 });

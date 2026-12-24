@@ -9,6 +9,7 @@ import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
+import { episodesOf } from "./viewing.ts";
 
 export interface CatalogFile extends FileEntry {
   id: string;
@@ -23,6 +24,8 @@ export interface Item {
   otherNames: string[];
   /** Null for a file that has not been identified yet. */
   kind: TitleKind | null;
+  /** A series made for the internet. */
+  isWeb: boolean;
   performer: string | null;
   /** The album of a song. */
   album: string | null;
@@ -63,6 +66,8 @@ export interface Item {
   subtitles: string[] | null;
   episodes: number;
   seasons: number;
+  /** Those of a series whose episode is not known. */
+  unnumbered: number;
   trailers: number;
   /** Trailers included. */
   extras: number;
@@ -107,6 +112,7 @@ function fileItem(file: CatalogFile): Item {
     name: fileTitle(file.path),
     otherNames: [],
     kind: null,
+    isWeb: false,
     performer: null,
     album: null,
     year: null,
@@ -128,6 +134,7 @@ function fileItem(file: CatalogFile): Item {
     subtitles: file.subtitles,
     episodes: 0,
     seasons: 0,
+    unnumbered: 0,
     trailers: 0,
     extras: 0,
   };
@@ -144,6 +151,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     name: title.name,
     otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
     kind: title.kind,
+    isWeb: title.kind === "series" && title.isWeb,
     performer: title.performer,
     album: title.album || null,
     year: title.year,
@@ -179,6 +187,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
       ),
     ).size,
     seasons: new Set(placed.map((file) => file.season)).size,
+    unnumbered: isSeries ? main.filter((file) => episodesOf(file).length === 0).length : 0,
     trailers: files.filter((file) => file.role === "trailer").length,
     extras: files.length - main.length,
   };

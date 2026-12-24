@@ -3,6 +3,8 @@ import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
+import { fileSchema, titleSchema } from "@vlm/core";
+import { fill, openLibrary, write } from "./library.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
 /** Scans, identifies and corrects, with stand-ins for Claude Code, TVmaze and TMDB. */
@@ -19,10 +21,19 @@ let played: string[];
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
 
-function claude({ question }: { question: string }) {
+function claude({ question, schema }: { question: string; schema: string }) {
   const entries = JSON.parse(question) as Entry[];
+  if (schema.includes('"videos"')) {
+    const videos = entries.flatMap(({ n, path }) => (path.includes("Otters") ? [n] : []));
+    const series = [{ title: "Told by Otters", videos, confidence: 0.9 }];
+    return JSON.stringify({ is_error: false, structured_output: { series } });
+  }
   questions.push(entries);
   const items = entries.map(({ n, path, episodes, choices }) => {
+    if (path.includes("Otters"))
+      return {
+        n, kind: "series", role: "main", title: "Told by Otters", choice: "none", confidence: 0.9,
+      }; // prettier-ignore
     if (episodes)
       return {
         n,
@@ -273,4 +284,40 @@ test("a video plays from the review list, and does not get into the history", as
   await page.goto("/#/history");
   await expect(page.getByRole("heading", { name: "History", exact: true })).toBeVisible();
   await expect(page.locator(".rows li")).toHaveCount(0);
+});
+
+test("shorts that were identified before are grouped into their web series", async ({ page }) => {
+  const library = await openLibrary(page);
+  const names = ["Castle - Told by Otters", "Meadow - Told by Otters", "Lamp"];
+  const stamps = { createdAt: 1, updatedAt: 1 };
+  const titles = new Map(
+    names.map((name) => [
+      name,
+      titleSchema.parse({ kind: "short", name, source: "claude", ...stamps }),
+    ]),
+  );
+  const files = new Map(
+    names.map((name) => [
+      `file ${name}`,
+      fileSchema.parse({
+        rootId: "r", path: `Shorts/${name}.mp4`, titleId: name, type: "short", size: 1, modifiedAt: 1,
+        fingerprint: name, addedAt: 1, identifiedBy: "claude", hasThumbnail: true, ...stamps,
+      }),
+    ]),
+  ); // prettier-ignore
+  await write({
+    ...Object.fromEntries([...files].map(([id, file]) => [`${library}/files/${id}`, file])),
+    [`${library}/settings/shared`]: { tmdbKey: "0".repeat(32) },
+  });
+  await fill(library, { titles, files, episodes: new Map() }, names);
+  await page.goto("/#/identification");
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.goto("/#/web-series");
+  await expect(page.locator("main .card")).toContainText("Told by Otters", { timeout: 30_000 });
+  await expect(page.locator("main .card-more")).toHaveText("2 videos");
+  await page.goto("/#/shorts");
+  await expect(page.locator("main .card-name")).toHaveText(["Lamp"]);
+  await expect
+    .poll(async () => JSON.stringify(await list(`${library}/settings`)))
+    .toContain("webSeriesCheckedAt");
 });

@@ -58,6 +58,7 @@ const tracks = {
 test("a title survives packing", () => {
   expect(unpackTitle(packTitle(title))).toEqual({
     album: null,
+    isWeb: false,
     kind: "series",
     name: "שטיסל",
     originalName: null, // same as the shown name
@@ -164,4 +165,9 @@ test("20,000 videos fit in 32 records, well below 1 MiB each", () => {
 
   expect(sizes.size).toBe(INDEX_SHARDS);
   expect(Math.max(...sizes.values())).toBeLessThan(350_000);
+});
+
+test("a web series is marked in the index, and costs nothing for other titles", () => {
+  expect(unpackTitle(packTitle({ ...title, isWeb: true })).isWeb).toBe(true);
+  expect(packTitle({ ...title, isWeb: false })).toBe(packTitle(title));
 });

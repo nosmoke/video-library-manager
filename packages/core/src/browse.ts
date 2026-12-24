@@ -5,7 +5,8 @@ import { languageName, trackLanguages } from "./tracks.ts";
 
 export const SECTIONS = {
   movies: (item: Item) => item.kind === "movie",
-  series: (item: Item) => item.kind === "series",
+  series: (item: Item) => item.kind === "series" && !item.isWeb,
+  "web-series": (item: Item) => item.isWeb,
   shorts: (item: Item) => item.kind === "short",
   /** The titles that have trailers, so that a trailer leads to its movie. */
   trailers: (item: Item) => item.trailers > 0,
@@ -25,6 +26,11 @@ export const KIND_LABELS: Record<TitleKind, string> = {
   "home-video": "Home video",
   other: "Other",
 };
+export const WEB_SERIES_LABEL = "Web series";
+
+/** What an item is, for people. */
+export const kindLabel = ({ kind, isWeb }: Pick<Item, "kind" | "isWeb">): string | null =>
+  isWeb ? WEB_SERIES_LABEL : kind && KIND_LABELS[kind];
 
 /**
  * What the height says about the quality. Wide movies are cut at the top and
@@ -68,7 +74,7 @@ export const FACETS: Facet[] = [
   {
     id: "type",
     label: "Type",
-    values: (item) => [item.kind === null ? "Not identified" : KIND_LABELS[item.kind]],
+    values: (item) => [kindLabel(item) ?? "Not identified"],
   },
   { id: "genre", label: "Genre", values: (item) => item.genres },
   {

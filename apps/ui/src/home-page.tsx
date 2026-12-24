@@ -17,6 +17,7 @@ import { ContinueWatching } from "./watching-parts.tsx";
 const ROWS: SectionId[] = [
   "movies",
   "series",
+  "web-series",
   "stand-up",
   "music",
   "shorts",

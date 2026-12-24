@@ -152,8 +152,9 @@ function History({ profile }: { profile: ProfileRef }) {
           <h2>{describeDay(viewings[0]!.startedAt)}</h2>
           <ul className="rows">
             {viewings.map((entry) => {
-              const target = targetOf(entry);
               const file = entry.fileId ? library.files.get(entry.fileId) : undefined;
+              // It may have moved to another title since.
+              const target = targetOf({ ...entry, titleId: file?.titleId ?? entry.titleId });
               const name =
                 file && entry.fileId
                   ? fileName(library, { ...file, id: entry.fileId })

@@ -48,7 +48,7 @@ const TYPES: Partial<Record<TitleKind, TmdbType>> = {
 
 /** Everything else is often missing from the sources, so not finding it means nothing. */
 export const mustMatch = (answer: Answer): boolean =>
-  answer.kind === "movie" || answer.kind === "series";
+  answer.kind === "movie" || (answer.kind === "series" && !answer.web);
 
 /** A copy that is one part of several is naturally shorter. */
 const PART = /(?:^|[^a-z])(?:cd|dis[ck]|dvd|part|pt)[ ._-]?\d(?!\d)/i;

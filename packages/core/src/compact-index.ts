@@ -74,6 +74,8 @@ export interface TitleEntry {
   people: Pick<People, "directors" | "writers" | "actors"> | null;
   /** Of a song: the name, "" when none is known, or null when nobody looked. */
   album: string | null;
+  /** A series made for the internet. */
+  isWeb: boolean;
 }
 
 export interface FileEntry {
@@ -147,6 +149,7 @@ export function packTitle(title: Title): string {
     title.people?.writers.length ? title.people.writers : null,
     title.people?.actors.length ? title.people.actors : null,
     title.song && (title.song.album?.name ?? ""),
+    title.isWeb ? 1 : null,
   ]);
 }
 
@@ -177,6 +180,7 @@ export function unpackTitle(packed: string): TitleEntry {
       actors: names(at(19)),
     },
     album: text(at(20)),
+    isWeb: at(21) === 1,
   };
 }
 

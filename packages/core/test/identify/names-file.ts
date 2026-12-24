@@ -42,7 +42,8 @@ export function judge(expected: Case, answer: Answer, link: FileLink): Verdict {
   if (expected.kind === "?") return asks ? "right" : "wrong";
   const given = [answer.title, answer.originalTitle ?? ""].map(normalizeName);
   const right =
-    answer.kind === expected.kind &&
+    answer.kind === (expected.kind === "web" ? "series" : expected.kind) &&
+    (answer.web === true) === (expected.kind === "web") &&
     (expected.role === "*" ? answer.role !== "main" : answer.role === expected.role) &&
     (expected.titles[0] === "*" ||
       expected.titles.some((title) => given.includes(normalizeName(title)))) &&

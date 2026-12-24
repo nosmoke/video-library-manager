@@ -1,5 +1,5 @@
 # path	kind	role	accepted titles, separated by |	year	season	episode	last episode
-# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked.
+# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked, and "web" is a web series.
 Movies/The.Matrix.1999.1080p.BluRay.x264-GRP.mkv	movie	main	The Matrix	1999
 Movies/The Matrix (1999)/The Matrix - 4K HDR.mkv	movie	main	The Matrix	1999
 Movies/2001.A.Space.Odyssey.1968.REMASTERED.mkv	movie	main	2001: A Space Odyssey	1968
@@ -223,3 +223,9 @@ Shows/Fargo/Season 2/Episode 3/video.mkv	series	main	Fargo	2014	2	3
 Shows/Chernobyl/4/movie.mkv	series	main	Chernobyl	2019	1	4
 Shows/Breaking Bad/Season 1/extras/making of/video.mkv	series	*	Breaking Bad	2008	1
 סדרות/הבורגנים/עונה 2/פרק 5/video.avi	series	main	The Bourgeois|הבורגנים|HaBurganim|Ha-Burganim|The Bourgeoisie	2000	2	5
+Clips/Epic Rap Battles of History/Einstein vs Stephen Hawking.mp4	web	main	Epic Rap Battles of History	2010
+Clips/How It Should Have Ended/How Jaws Should Have Ended.mp4	web	main	How It Should Have Ended	2005|2007
+Shorts/How Alien Should Have Ended - HISHE.mp4	web	main	How It Should Have Ended	2005|2007
+Clips/Red vs Blue/Season 1/Red.vs.Blue.S01E02.mp4	web	main	Red vs. Blue	2003	1	2
+Shorts/Everything Wrong With Jurassic Park - CinemaSins.mp4	web	main	CinemaSins|Everything Wrong With|Everything Wrong With...	2012
+Shorts/Pixar/Geri's Game (1997).avi	short	main	Geri's Game	1997

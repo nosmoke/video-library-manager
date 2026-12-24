@@ -1,4 +1,4 @@
-import { posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
+import { WEB_SERIES_LABEL, posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { ICONS } from "../icons.ts";
@@ -6,7 +6,7 @@ import { setIgnored } from "../ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { can } from "../platform.ts";
 import { Icon } from "../shell.tsx";
-import { formatDuration } from "../text.ts";
+import { formatDuration, plural } from "../text.ts";
 import { useCommands } from "../watching-parts.tsx";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { asIdentifyError } from "./problem.ts";
@@ -25,6 +25,7 @@ const REASONS: Record<ReviewReason, string> = {
   "second-guess": "The first idea did not fit, so this is a second guess.",
   "no-number": "The episode number is not known.",
   disagreed: "Claude doubts that this is the right title.",
+  grouped: "Claude is not sure that these videos are one web series.",
 };
 
 export function ReviewPage() {
@@ -97,12 +98,12 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
   const [, file] = item.files[0]!;
   const title = library.titles.get(item.titleId);
   const about = title && [
-    KIND_NAMES[title.kind],
+    title.isWeb ? WEB_SERIES_LABEL : KIND_NAMES[title.kind],
     title.performer,
     title.year,
     file.role === "main" ? null : ROLE_NAMES[file.role],
     ...(item.files.length > 1
-      ? [`${item.files.length} episodes`]
+      ? [plural(item.files.length, title.isWeb ? "video" : "episode")]
       : [episodeText(file), lengthText(file)]),
   ];
   return (

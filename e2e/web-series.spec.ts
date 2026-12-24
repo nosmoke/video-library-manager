@@ -1,0 +1,102 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fileSchema, titleSchema } from "@vlm/core";
+import { clearDatabase, list } from "./emulator.ts";
+import { fill, openLibrary, write } from "./library.ts";
+
+/** A web series with and without numbers, a television series, and shorts that belong together. */
+const title = (kind: string, name: string, fields: object = {}) =>
+  titleSchema.parse({ kind, name, source: "claude", createdAt: 1, updatedAt: 1, ...fields });
+const file = (path: string, titleId: string, type: string, fields: object = {}) =>
+  fileSchema.parse({
+    rootId: "root", path, titleId, type, size: 1, modifiedAt: 1, fingerprint: path, addedAt: 1,
+    updatedAt: 1, identifiedBy: "claude", confidence: 1, durationSeconds: 95, ...fields,
+  }); // prettier-ignore
+
+const titles = new Map([
+  ["reviews", title("series", "Lantern Reviews", { isWeb: true })],
+  ["harbor", title("series", "Harbor")],
+  ["o1", title("short", "Meadow, Told by Otters")],
+  ["o2", title("short", "Castle, Told by Otters")],
+  ["lamp", title("short", "Lamp")],
+]);
+const files = new Map([
+  ["r1", file("Clips/Lantern Reviews - The Mill.mp4", "reviews", "episode")],
+  ["r2", file("Clips/2015-03-24 Lantern Reviews - The Ferry.mp4", "reviews", "episode")],
+  ["r3", file("Clips/2014-01-02 Lantern Reviews - The Tower.mp4", "reviews", "episode")],
+  ["h1", file("TV/Harbor.S01E01.mkv", "harbor", "episode", { season: 1, episode: 1 })],
+  ["f1", file("Shorts/Meadow - Told by Otters.mp4", "o1", "short")],
+  ["f2", file("Shorts/Castle - Told by Otters.mp4", "o2", "short")],
+  ["f3", file("Shorts/Lamp.mp4", "lamp", "short")],
+]);
+
+let library: string;
+test.beforeEach(async ({ page }) => {
+  await clearDatabase();
+  library = await openLibrary(page);
+  await write(Object.fromEntries([...files].map(([id, f]) => [`${library}/files/${id}`, f])));
+  await fill(library, { titles, files, episodes: new Map() }, titles.keys());
+});
+const cards = (page: Page) => page.locator("main .card-name");
+const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
+const shot = async (page: Page, name: string, isMobile: boolean) => {
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({
+      path: `${process.env.VLM_SCREENSHOTS}/${name}-${isMobile ? "phone" : "desktop"}.png`,
+    });
+};
+
+test("web series have a section, and list their videos by date and name", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/#/web-series");
+  await expect(cards(page)).toHaveText(["Lantern Reviews"]);
+  await expect(page.locator("main .card-more")).toHaveText("3 videos");
+  await page.locator("main .card").click();
+  await expect(page.locator(".facts").first()).toContainText("Web series");
+  await expect(page.locator(".file-list .file-name")).toHaveText([
+    "The Tower",
+    "The Ferry",
+    "The Mill",
+  ]);
+  await expect(page.getByText("Episode not known")).toBeHidden();
+  await shot(page, "page", isMobile);
+  await page.goto("/#/series");
+  await expect(cards(page)).toHaveText(["Harbor"]);
+});
+
+test("a person moves a series to the web and back", async ({ page }) => {
+  await page.goto("/#/title/harbor");
+  await page.getByRole("button", { name: "Move to Web series" }).click();
+  await expect(page.locator(".facts").first()).toContainText("Web series");
+  await page.goto("/#/web-series");
+  await expect(cards(page)).toHaveText(["Harbor", "Lantern Reviews"]);
+  const saved = (await list(`${library}/titles`)).find(({ name }) => name.endsWith("/harbor"))!;
+  expect(JSON.stringify(saved.fields.userFields)).toContain("isWeb");
+  await page.goto("/#/title/harbor");
+  await page.getByRole("button", { name: "Move to TV series" }).click();
+  await expect(page.locator(".facts").first()).toContainText("TV series");
+});
+
+test("a person groups shorts into a new web series", async ({ page, isMobile }) => {
+  await page.goto("/#/shorts");
+  await page.getByRole("button", { name: "Choose titles to group into a series" }).click();
+  const group = page.getByRole("button", { name: "Group into a series…" });
+  await expect(group).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Meadow/ }).click();
+  await page.getByRole("checkbox", { name: /Castle/ }).click();
+  await expect(page.getByText("2 titles chosen")).toBeVisible();
+  await shot(page, "choose", isMobile);
+  await group.click();
+  const dialog = page.getByRole("dialog", { name: "Group into a series" });
+  await expect(dialog.getByLabel("Kind")).toHaveValue("web-series");
+  await dialog.getByLabel("Title").fill("Told by Otters");
+  await dialog.getByRole("radio", { name: "Use “Told by Otters” as typed" }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+
+  await expect(heading(page, "Told by Otters")).toBeVisible();
+  await expect(page.locator(".file-list .file-name")).toHaveText(["Castle", "Meadow"]);
+  await page.goto("/#/shorts");
+  await expect(cards(page)).toHaveText(["Lamp"]);
+  await expect.poll(async () => (await list(`${library}/titles`)).length).toBe(4);
+});

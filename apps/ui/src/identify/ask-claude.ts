@@ -3,12 +3,19 @@ import {
   INSTRUCTIONS,
   RETRY_INSTRUCTIONS,
   RETRY_JSON_SCHEMA,
+  WEB_SERIES_JSON_SCHEMA,
   questionFor,
   retryQuestionFor,
   readAnswers,
+  readWebSeries,
+  webSeriesInstructions,
+  webSeriesQuestion,
+  withKnownWebSeries,
   type Answer,
   type QuestionItem,
   type Retry,
+  type WebEntry,
+  type WebGroup,
 } from "@vlm/core";
 import { getLocalSettings } from "../local-settings.ts";
 import { native } from "../platform.ts";
@@ -40,24 +47,42 @@ export function readClaudeOutput(output: string): unknown {
   throw new IdentifyError("failed", message);
 }
 
-export const askClaude = (items: QuestionItem[]) =>
-  ask(INSTRUCTIONS, ANSWER_JSON_SCHEMA, questionFor(items), items);
+/** `webSeries` are the names of those in the library. */
+export const askClaude = (items: QuestionItem[], webSeries: string[]) =>
+  askItems(
+    withKnownWebSeries(INSTRUCTIONS, webSeries),
+    ANSWER_JSON_SCHEMA,
+    questionFor(items),
+    items,
+  );
 
 /** Asks to check the titles that were found, and to read names again that were not. */
 export const askClaudeAgain = (retries: Retry[]) =>
-  ask(
+  askItems(
     RETRY_INSTRUCTIONS,
     RETRY_JSON_SCHEMA,
     retryQuestionFor(retries),
     retries.map(({ item }) => item),
   );
 
-async function ask(
+const askItems = async (
   instructions: string,
   schema: object,
   question: string,
   items: QuestionItem[],
-): Promise<(Answer | null)[]> {
+): Promise<(Answer | null)[]> => readAnswers(await ask(instructions, schema, question), items);
+
+/** Asks which of these videos and series are web series. */
+export async function askWebSeries(entries: WebEntry[], webSeries: string[]): Promise<WebGroup[]> {
+  const question = webSeriesQuestion(entries);
+  const instructions = webSeriesInstructions(webSeries);
+  const output = await ask(instructions, WEB_SERIES_JSON_SCHEMA, question);
+  const groups = readWebSeries(output, entries.length);
+  if (!groups) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
+  return groups;
+}
+
+async function ask(instructions: string, schema: object, question: string): Promise<unknown> {
   let output: string;
   try {
     output = await native.askClaude({
@@ -72,5 +97,5 @@ async function ask(
       throw new IdentifyError("not-installed", "Claude Code was not found on this PC.");
     throw new IdentifyError("failed", message);
   }
-  return readAnswers(readClaudeOutput(output), items);
+  return readClaudeOutput(output);
 }

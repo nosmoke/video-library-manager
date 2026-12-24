@@ -530,6 +530,25 @@ select {
   background: rgb(10 12 18 / 0.85);
   border-radius: 4px;
 }
+.tick {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: #fff;
+  background: rgb(10 12 18 / 0.6);
+  border: 2px solid #fff;
+  border-radius: 6px;
+}
+.chosen .tick {
+  background: oklch(0.45 0.14 var(--hue));
+}
+.chosen .poster {
+  outline: 4px solid var(--link);
+}
 .card-name,
 .card-more {
   display: block;
