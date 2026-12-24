@@ -45,13 +45,15 @@ export function PerformerPage({ route }: { route: Route }) {
   const performer = music.performers.get(route.id ?? "");
   const found = useMemo(() => performer && discography(music, performer), [music, performer]);
   if (!performer || !found) return <Gone what="performer" />;
-  const { albums, others } = found;
+  const { albums, others, concerts } = found;
+  const songs = performer.videos.length - concerts.length;
   return (
     <Page
       group={performer}
       facts={[
         "Performer",
-        plural(performer.videos.length, "music video"),
+        songs > 0 && plural(songs, "music video"),
+        concerts.length > 0 && plural(concerts.length, "concert"),
         albums.length > 0 && plural(albums.length, "album"),
       ]}
       aboutIn={(song) => song.artist}
@@ -80,6 +82,12 @@ export function PerformerPage({ route }: { route: Route }) {
           <Grid items={others} shape="square" />
         </section>
       )}
+      {concerts.length > 0 && (
+        <section>
+          <h2>Concerts</h2>
+          <Grid items={concerts} />
+        </section>
+      )}
     </Page>
   );
 }
@@ -98,7 +106,10 @@ function Page({
   children: ReactNode;
 }) {
   // The record of one of its videos has the texts about the performer and the album.
-  const { target } = group.videos.find(({ album }) => album) ?? group.videos[0]!;
+  const { target } =
+    group.videos.find(({ album }) => album) ??
+    group.videos.find(({ isConcert }) => !isConcert) ??
+    group.videos[0]!;
   const song = useRecord("titles", target.id, titleSchema)?.song;
   const about = song && aboutIn(song);
   usePosterColors(

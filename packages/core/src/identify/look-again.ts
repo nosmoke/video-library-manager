@@ -45,6 +45,10 @@ export async function lookAgain(
     const { item, found } = first;
     // It was asked about the title, and may leave this out.
     if (first.answer.web && answer.kind === "series") answer.web ??= true;
+    if (first.answer.concert && answer.kind === "movie") {
+      answer.concert ??= true;
+      answer.performer ??= first.answer.performer;
+    }
     const chosen = found.choices?.find(({ key }) => key === answer.choice);
     if (chosen) {
       const isSame = found.details !== null && choiceKeysOf(found.details).includes(chosen.key);

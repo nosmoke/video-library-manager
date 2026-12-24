@@ -72,6 +72,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         country: "US",
         groupWebSeries: false,
         findCovers: false,
+        findConcerts: false,
         youtube: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
@@ -88,6 +89,9 @@ function fakeBackend(change: Partial<Backend> = {}) {
     askWebSeries: () => Promise.resolve([]),
     setWebSeries: () => Promise.resolve(),
     saveGrouped: () => Promise.resolve(),
+    askConcerts: () => Promise.resolve([]),
+    setConcerts: () => Promise.resolve(),
+    concertsChecked: () => Promise.resolve(),
     webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
@@ -220,6 +224,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         country: "US",
         groupWebSeries: false,
         findCovers: false,
+        findConcerts: false,
         youtube: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
@@ -291,6 +296,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         country: "US",
         groupWebSeries: false,
         findCovers: false,
+        findConcerts: false,
         youtube: null,
         sources,
       }),
@@ -489,6 +495,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         country: "US",
         groupWebSeries: false,
         findCovers: false,
+        findConcerts: false,
         youtube: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
@@ -530,6 +537,7 @@ test("titles that an older version saved are looked up once more for what is mis
         country: "US",
         groupWebSeries: false,
         findCovers: false,
+        findConcerts: false,
         youtube: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
@@ -764,6 +772,55 @@ test("the search for web series is repeated when it did not finish, and not when
   runner.update(mixed(), false);
   await runner.start();
   expect(ask).not.toHaveBeenCalled();
+});
+
+test("concerts are found among the movies once, and only the certain ones are moved", async () => {
+  const askConcerts = vi.fn<Backend["askConcerts"]>(() =>
+    Promise.resolve([
+      { n: 1, performer: "The Lanterns", confidence: 0.95 },
+      { n: 2, performer: null, confidence: 0.4 },
+    ]),
+  );
+  const setConcerts = vi.fn<Backend["setConcerts"]>(() => Promise.resolve());
+  const concertsChecked = vi.fn<Backend["concertsChecked"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({ askConcerts, setConcerts, concertsChecked });
+  const { settings } = backend;
+  backend.settings = async () => ({ ...(await settings()), findConcerts: true });
+  askConcerts.mockRejectedValueOnce(new IdentifyError("claude-limit", "wait"));
+  const runner = new Runner();
+  runner.connect(backend);
+  const movies = library(
+    {
+      film: file("Harbor.mkv", { titleId: "h" }),
+      two: file("Lanterns Live/cd2.mkv", { titleId: "l" }),
+      one: file("Lanterns Live/cd1.mkv", { titleId: "l" }),
+      story: file("The Lanterns Story.mkv", { titleId: "s" }),
+      known: file("Known.mkv", { titleId: "k" }),
+      short: file("Lamp.mkv", { titleId: "lamp" }),
+      junk: file("Junk.mkv", { titleId: "j" }),
+      trailer: file("T-trailer.mkv", { titleId: "t", role: "trailer" }),
+    },
+    {
+      h: title("Harbor"),
+      l: title("Live"),
+      s: title("Story"),
+      k: title("Known", { isConcert: true }),
+      lamp: title("Lamp", { kind: "short" }),
+      j: title("Junk"),
+      t: title("T"),
+    },
+    ["junk"],
+  );
+  runner.update(movies, false);
+  await runner.start();
+  expect(setConcerts).not.toHaveBeenCalled();
+  expect(concertsChecked).not.toHaveBeenCalled();
+  await runner.start();
+  expect(askConcerts.mock.lastCall).toEqual([
+    ["Movies/Harbor.mkv", "Movies/Lanterns Live/cd1.mkv", "Movies/The Lanterns Story.mkv"],
+  ]);
+  expect(setConcerts.mock.calls).toEqual([[new Map([["l", "The Lanterns"]])]]);
+  expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 
 test("Claude hears the names of the web series, but none that only TMDB gave", async () => {

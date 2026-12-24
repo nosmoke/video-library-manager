@@ -59,7 +59,8 @@ const nameKey = (title: Named, name: string) =>
         normalizeName(name),
         // Songs are told apart by the artist; their years are unreliable.
         title.kind === "music-video" ? null : title.year,
-        title.performer && normalizeName(title.performer),
+        // Not for a movie, because its trailers do not always say whose concert it is.
+        title.kind === "movie" ? null : title.performer && normalizeName(title.performer),
       ]
   ).join("|");
 
@@ -258,8 +259,6 @@ export async function placeItem(
   now: number,
 ): Promise<Resolution> {
   const first = item.files[0]!;
-  const performer =
-    answer.kind === "stand-up" || answer.kind === "music-video" ? (answer.performer ?? null) : null;
   const required = mustMatch(answer);
   // The sources often lack the newest episodes of a web series, but have the right one.
   const isPartial = answer.web === true && found.doubt === "episodes";
@@ -276,6 +275,9 @@ export async function placeItem(
         : "series"
       : answer.kind;
   const isWeb = kind === "series" && answer.web === true;
+  const isConcert = kind === "movie" && answer.concert === true;
+  const performer =
+    kind === "stand-up" || kind === "music-video" || isConcert ? (answer.performer ?? null) : null;
 
   if (details) {
     titleId = catalog.withRefs(details);
@@ -287,6 +289,7 @@ export async function placeItem(
       newTitle = titleFrom(kind, details, now, filmSeriesOf(answer));
       newTitle.performer = performer;
       newTitle.isWeb = isWeb;
+      newTitle.isConcert = isConcert;
     }
   }
   if (!titleId) {
@@ -294,6 +297,7 @@ export async function placeItem(
     const fields = {
       kind,
       isWeb,
+      isConcert,
       name: (alone && answer.label) || answer.title,
       year: answer.year ?? null,
       performer,

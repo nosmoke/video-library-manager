@@ -12,10 +12,11 @@ import {
   profileLimitsSchema,
   sameTarget,
   targetKey,
-  typeOfKind,
+  typeOfTitle,
   type ItemTarget,
   type ProfileLimits,
   type Target,
+  type TitleKind,
 } from "@vlm/core";
 import { useDeferredValue, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "./dialog.tsx";
@@ -43,6 +44,12 @@ const AGES: [age: number, label: string][] = [
 
 type Filter = NonNullable<ProfileLimits["filter"]>;
 const NO_FILTER: Filter = { types: [], genres: [], languages: [], folders: [] };
+
+/** What a limit cannot tell apart, or what is shown together. */
+const TOGETHER: Partial<Record<TitleKind, string>> = {
+  series: "TV and web series",
+  "music-video": "Music videos and concerts",
+};
 
 const without = <T,>(values: readonly T[], value: T) => values.filter((other) => other !== value);
 
@@ -87,16 +94,11 @@ export function EditLimits({
 
   const choices = useMemo(() => {
     const titles = [...whole.titles.values()];
-    const kinds = new Set(titles.map((title) => title.kind));
+    const types = new Set(titles.map(typeOfTitle));
     return {
-      types: TITLE_KINDS.filter((kind) => kinds.has(kind)).map(
-        (kind) =>
-          [
-            typeOfKind(kind),
-            // A limit cannot tell them apart.
-            kind === "series" ? "TV and web series" : KIND_LABELS[kind],
-          ] as const,
-      ),
+      types: TITLE_KINDS.map((kind) => [typeOfTitle({ kind, isConcert: false }), kind] as const)
+        .filter(([type]) => types.has(type))
+        .map(([type, kind]) => [type, TOGETHER[kind] ?? KIND_LABELS[kind]] as const),
       genres: common(titles.flatMap((title) => title.genres)),
       languages: common(titles.flatMap((title) => title.language ?? [])),
       folders: foldersOf(whole.files.values()),

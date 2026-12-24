@@ -1,6 +1,6 @@
 import { SECTIONS, sortItems, gather, type Shown, type SectionId } from "@vlm/core";
 import { useMemo } from "react";
-import { SECTION_INFO } from "./browsing.ts";
+import { infoFor } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { plural } from "./text.ts";
 import type { GridShape } from "./grid.tsx";
@@ -43,7 +43,8 @@ export function HomePage() {
     return ROWS.map((section) => {
       const items = newest.filter(SECTIONS[section]);
       const shown = section === "movies" ? gather(catalog, items, "added", true) : items;
-      return { section, count: items.length, items: shown.slice(0, ROW_LENGTH) };
+      const info = infoFor(section, section === "music" ? "videos" : null, items)!;
+      return { section, info, count: items.length, items: shown.slice(0, ROW_LENGTH) };
     }).filter(({ count }) => count > 0);
   }, [catalog]);
 
@@ -86,8 +87,8 @@ export function HomePage() {
           )}
         </section>
       )}
-      {rows.map(({ section, count, items }) => {
-        const { label, noun, plural: many, shape } = SECTION_INFO[section];
+      {rows.map(({ section, info, count, items }) => {
+        const { label, noun, plural: many, shape } = info;
         return (
           <PosterRow
             key={section}

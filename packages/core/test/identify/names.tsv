@@ -1,5 +1,5 @@
 # path	kind	role	accepted titles, separated by |	year	season	episode	last episode
-# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked, and "web" is a web series.
+# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked, "web" is a web series, and "concert" a movie that is a concert.
 Movies/The.Matrix.1999.1080p.BluRay.x264-GRP.mkv	movie	main	The Matrix	1999
 Movies/The Matrix (1999)/The Matrix - 4K HDR.mkv	movie	main	The Matrix	1999
 Movies/2001.A.Space.Odyssey.1968.REMASTERED.mkv	movie	main	2001: A Space Odyssey	1968
@@ -229,3 +229,12 @@ Shorts/How Alien Should Have Ended - HISHE.mp4	web	main	How It Should Have Ended
 Clips/Red vs Blue/Season 1/Red.vs.Blue.S01E02.mp4	web	main	Red vs. Blue	2003	1	2
 Shorts/Everything Wrong With Jurassic Park - CinemaSins.mp4	web	main	CinemaSins|Everything Wrong With|Everything Wrong With...	2012
 Shorts/Pixar/Geri's Game (1997).avi	short	main	Geri's Game	1997
+Movies/Talking.Heads.Stop.Making.Sense.1984.1080p.BluRay.mkv	concert	main	Stop Making Sense	1984
+Movies/The Last Waltz (1978).mkv	concert	main	The Last Waltz	1978
+Movies/Queen.Live.at.Wembley.Stadium.1986.DVDRip.avi	concert	main	Queen: Live at Wembley Stadium|Queen Live at Wembley '86|Queen: Live at Wembley '86|Live at Wembley Stadium|Live at Wembley '86|Queen: Live at Wembley|Queen Live at Wembley Stadium
+Music/Concerts/Eagles - Hell Freezes Over (1994).mkv	concert	main	Hell Freezes Over|Eagles: Hell Freezes Over	1994
+Movies/Nirvana.MTV.Unplugged.in.New.York.mkv	concert	main	MTV Unplugged in New York|Nirvana: MTV Unplugged in New York|Nirvana: Unplugged in New York|Nirvana MTV Unplugged in New York
+Movies/Searching.for.Sugar.Man.2012.mkv	movie	main	Searching for Sugar Man	2012
+Movies/Amy.2015.720p.mkv	movie	main	Amy	2015
+Movies/Bohemian.Rhapsody.2018.mkv	movie	main	Bohemian Rhapsody	2018
+Movies/The Blues Brothers 1980.mkv	movie	main	The Blues Brothers	1980

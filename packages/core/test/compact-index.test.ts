@@ -60,6 +60,7 @@ test("a title survives packing", () => {
     album: null,
     albumYear: null,
     isWeb: false,
+    isConcert: false,
     youtube: null,
     kind: "series",
     name: "שטיסל",
@@ -172,6 +173,7 @@ test("20,000 videos fit in 32 records, well below 1 MiB each", () => {
 test("a web series is marked in the index, and costs nothing for other titles", () => {
   expect(unpackTitle(packTitle({ ...title, isWeb: true })).isWeb).toBe(true);
   expect(packTitle({ ...title, isWeb: false })).toBe(packTitle(title));
+  expect(unpackTitle(packTitle({ ...title, isConcert: true })).isConcert).toBe(true);
 });
 
 test("the index says which list in YouTube a web series has, or why it has none", () => {

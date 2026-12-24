@@ -28,7 +28,12 @@ const TYPE_OF_KIND: Record<TitleKind, VideoType> = {
   "home-video": "home-video",
   other: "other",
 };
-export const typeOfKind = (kind: TitleKind): VideoType => TYPE_OF_KIND[kind];
+/** Concerts are music videos here too, because that is where they are shown. */
+export const typeOfTitle = ({
+  kind,
+  isConcert,
+}: Pick<TitleEntry, "kind" | "isConcert">): VideoType =>
+  kind === "movie" && isConcert ? "music-video" : TYPE_OF_KIND[kind];
 
 /** The highest age that may be shown, or null for no age limit. */
 export const maximumAgeOf = ({ maximumAge, kidFriendly }: ProfileLimits): number | null =>
@@ -97,7 +102,7 @@ export function limitLibrary<T extends LibraryEntries>(
 
   /** The filter and the age limit, apart from the folders. */
   const passes = (title: TitleEntry | null): boolean => {
-    if (!allows(types, title && typeOfKind(title.kind))) return false;
+    if (!allows(types, title && typeOfTitle(title))) return false;
     if (genres.length > 0 && !title?.genres.some((genre) => genres.includes(genre))) return false;
     if (!allows(languages, title?.language ?? null)) return false;
     const age = title?.minimumAge ?? null;

@@ -3,6 +3,7 @@ import {
   MUSIC_SORTS,
   MUSIC_VIEWS,
   SORTS,
+  isGroupView,
   isMusicGroup,
   searchable,
   type Facet,
@@ -14,15 +15,7 @@ import {
 } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActions } from "./actions.ts";
-import {
-  BEST_MATCH,
-  SECTION_INFO,
-  browse,
-  cleared,
-  isSection,
-  optionsFor,
-  toggled,
-} from "./browsing.ts";
+import { BEST_MATCH, browse, cleared, infoFor, optionsFor, toggled } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
 import { Dialog } from "./dialog.tsx";
@@ -51,9 +44,9 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   const catalog = useCatalog();
   const facets = useFacets();
   const { page, query } = route;
-  const info = isSection(page) ? SECTION_INFO[page] : null;
   const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
   const { items, shown, pool, selection, sort, descending, view, groups } = browsing;
+  const info = useMemo(() => infoFor(page, view, pool), [page, view, pool]);
   usePosterColors(shown);
   const overlay = useOverlay();
   const filtersOpen = overlay === "filters";
@@ -103,13 +96,13 @@ export function BrowsePage({ route: opened }: { route: Route }) {
     change(next);
   };
   const performers = useMemo(() => pool.some((item) => item.performer !== null), [pool]);
-  const sorts =
-    view && view !== "videos"
-      ? MUSIC_SORTS[view]
-      : (Object.keys(SORTS) as SortId[]).filter((id) => id !== "performer" || performers);
+  const sorts = isGroupView(view)
+    ? MUSIC_SORTS[view]
+    : (Object.keys(SORTS) as SortId[]).filter((id) => id !== "performer" || performers);
   const groupOf =
-    view === null || view === "videos"
-      ? sort === "performer"
+    // Few performers have more than one concert, and the name is below each.
+    !isGroupView(view)
+      ? sort === "performer" && view !== "concerts"
         ? byPerformer
         : null
       : groups === shown.length
@@ -261,7 +254,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
             // Each movie of a film series, or video of an album, can be chosen by itself.
             items={choosing ? items : shown}
             shape={info?.shape}
-            groupOf={choosing && view !== "videos" && view ? null : groupOf}
+            groupOf={choosing && isGroupView(view) ? null : groupOf}
           />
           {choosing && (
             <Chosen

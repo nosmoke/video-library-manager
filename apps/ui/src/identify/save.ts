@@ -313,13 +313,15 @@ export async function setFilmSeries(
   });
 }
 
-/** Moves series between TV series and Web series. What a person chose stays, unless a person asks. */
-export async function setWebSeries(
+/** Moves titles to another section. What a person chose stays, unless a person asks. */
+async function moveTitles(
   store: Store,
   titleIds: string[],
-  isWeb: boolean,
+  field: "isWeb" | "isConcert",
+  kind: Title["kind"],
   by: "user" | "claude",
-  now = Date.now(),
+  changeOf: (title: Title, id: string) => Partial<Title>,
+  now: number,
 ): Promise<void> {
   if (titleIds.length === 0) return;
   await runTransaction(store.db, async (transaction) => {
@@ -329,18 +331,52 @@ export async function setWebSeries(
     const index = new IndexChanges();
     for (const record of records) {
       const title = titleSchema.safeParse(record.data()).data;
-      if (title?.kind !== "series") continue;
-      if (by === "claude" && (title.isWeb === isWeb || title.userFields.includes("isWeb")))
+      if (title?.kind !== kind) continue;
+      const wanted = changeOf(title, record.id);
+      if (by === "claude" && (title[field] === wanted[field] || title.userFields.includes(field)))
         continue;
       const userFields =
-        by === "user" ? [...new Set([...title.userFields, "isWeb"])] : title.userFields;
-      const change = { isWeb, userFields, updatedAt: now };
+        by === "user" ? [...new Set([...title.userFields, field])] : title.userFields;
+      const change = { ...wanted, userFields, updatedAt: now };
       transaction.update(record.ref, change);
       index.title(record.id, { ...title, ...change });
     }
     index.write(transaction, store);
   });
 }
+
+/** Moves series between TV series and Web series. */
+export const setWebSeries = (
+  store: Store,
+  titleIds: string[],
+  isWeb: boolean,
+  by: "user" | "claude",
+  now = Date.now(),
+): Promise<void> => moveTitles(store, titleIds, "isWeb", "series", by, () => ({ isWeb }), now);
+
+/**
+ * Moves movies between Movies and the concerts in Music videos, by title with the performer. Null
+ * keeps the performer that is known, and so does everything that Claude says about one.
+ */
+export const setConcerts = (
+  store: Store,
+  concerts: ReadonlyMap<string, string | null>,
+  isConcert: boolean,
+  by: "user" | "claude",
+  now = Date.now(),
+): Promise<void> =>
+  moveTitles(
+    store,
+    [...concerts.keys()],
+    "isConcert",
+    "movie",
+    by,
+    ({ performer }, id) => {
+      const named = concerts.get(id) ?? null;
+      return { isConcert, performer: by === "user" ? (named ?? performer) : (performer ?? named) };
+    },
+    now,
+  );
 
 /** A video that leaves the page it had to itself, and gets a place in a series. */
 interface Move {

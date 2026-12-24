@@ -47,7 +47,7 @@ import { SeriesNote } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
-import { setWebSeries } from "./identify/save.ts";
+import { setConcerts, setWebSeries } from "./identify/save.ts";
 import { services } from "./firebase.ts";
 import { notify, reportFailure } from "./notices.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
@@ -167,7 +167,13 @@ function Details({ item, route }: { item: Item; route: Route }) {
     true,
   );
 
-  const section = item.isWeb ? "web-series" : item.kind && SECTION_OF[item.kind];
+  const section = item.isWeb
+    ? "web-series"
+    : item.isConcert
+      ? "music"
+      : item.kind && SECTION_OF[item.kind];
+  const inSection = (genre: string) =>
+    new URLSearchParams({ genre, ...(item.isConcert ? { view: "concerts" } : {}) });
   const resolution = quality(item.height);
   // The record can arrive after the list.
   const age =
@@ -222,7 +228,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 )}
                 {section &&
                   item.genres.map((genre) => (
-                    <a key={genre} href={href(section, null, new URLSearchParams({ genre }))}>
+                    <a key={genre} href={href(section, null, inSection(genre))}>
                       {genre}
                     </a>
                   ))}
@@ -242,7 +248,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
         )}
         <CorrectButtons target={item.target}>
           <FilmSeriesButton item={item} />
-          <WebSeriesButton item={item} />
+          <MoveButton item={item} />
           <YoutubeButton item={item} files={files} />
         </CorrectButtons>
         {isSeries ? (
@@ -265,25 +271,28 @@ function Details({ item, route }: { item: Item; route: Route }) {
   );
 }
 
-/** Moves a series between the two sections. Identification leaves it there. */
-function WebSeriesButton({ item }: { item: Item }) {
+/** Moves a series to the web and back, or a movie to the concerts. Identification leaves it there. */
+function MoveButton({ item }: { item: Item }) {
   const { uid } = useLibrary();
-  if (item.kind !== "series") return null;
-  const move = (isWeb: boolean) => {
+  const isSeries = item.kind === "series";
+  if (!isSeries && item.kind !== "movie") return null;
+  const isMarked = isSeries ? item.isWeb : item.isConcert;
+  const nameOf = (marked: boolean) =>
+    isSeries ? (marked ? "Web series" : "TV series") : marked ? "Concerts" : "Movies";
+  const move = (marked: boolean) => {
     if (!services || !uid) return;
-    setWebSeries({ db: services.db, uid }, [item.target.id], isWeb, "user").catch(
-      reportFailure("This change could not be saved. Try again in a moment."),
-    );
+    const { id } = item.target;
+    const store = { db: services.db, uid };
+    (isSeries
+      ? setWebSeries(store, [id], marked, "user")
+      : setConcerts(store, new Map([[id, null]]), marked, "user")
+    ).catch(reportFailure("This change could not be saved. Try again in a moment."));
     notify({
-      text: `Moved ${item.name} to ${isWeb ? "Web series" : "TV series"}`,
-      actions: [{ label: "Undo", run: () => move(!isWeb) }],
+      text: `Moved ${item.name} to ${nameOf(marked)}`,
+      actions: [{ label: "Undo", run: () => move(!marked) }],
     });
   };
-  return (
-    <button onClick={() => move(!item.isWeb)}>
-      Move to {item.isWeb ? "TV series" : "Web series"}
-    </button>
-  );
+  return <button onClick={() => move(!isMarked)}>Move to {nameOf(!isMarked)}</button>;
 }
 
 /** When a song came out, and on which album. */

@@ -79,6 +79,8 @@ export interface TitleEntry {
   albumYear: number | null;
   /** A series made for the internet. */
   isWeb: boolean;
+  /** A movie that is a recorded concert. */
+  isConcert: boolean;
   /**
    * The playlist or channel in YouTube, or "" when a person wants none. A number says how many of its
    * videos there were when none was found, and null that nobody looked.
@@ -167,6 +169,7 @@ export function packTitle(title: Title): string {
     title.isWeb ? 1 : null,
     youtubeOf(title),
     title.song?.album?.released ? Number(title.song.album.released.slice(0, 4)) : null,
+    title.isConcert ? 1 : null,
   ]);
 }
 
@@ -199,6 +202,7 @@ export function unpackTitle(packed: string): TitleEntry {
     album: text(at(20)),
     albumYear: number(at(23)),
     isWeb: at(21) === 1,
+    isConcert: at(24) === 1,
     youtube: text(at(22)) ?? number(at(22)),
   };
 }

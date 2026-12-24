@@ -20,13 +20,13 @@ export default defineConfig({
     {
       name: "desktop",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series)\.spec\.ts/,
+        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series)\.spec\.ts/,
+        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {

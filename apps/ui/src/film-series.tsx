@@ -90,7 +90,7 @@ export function PartOf({ item }: { item: Item }) {
 /** Corrects the film series of one movie. */
 export function FilmSeriesButton({ item }: { item: Item }) {
   const [isOpen, setOpen] = useState(false);
-  if (item.kind !== "movie") return null;
+  if (item.kind !== "movie" || item.isConcert) return null;
   return (
     <>
       <button onClick={() => setOpen(true)}>Film series…</button>

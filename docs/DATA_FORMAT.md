@@ -66,6 +66,12 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
   own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
+- `isConcert` of a movie puts it in Music videos instead of Movies, and is a mark for the same reason.
+  `performer` says whose concert it is. The limits of a profile count it as a music video. When a person
+  chose, `isConcert` is in `userFields`.
+- `concertsCheckedAt` in `settings/shared` is null until the runner has looked for concerts among the
+  movies that were identified before 0.8.16. Only the concerts are written, and a doubtful one stays in
+  Movies.
 - The videos of a web series rarely have numbers, and need no review for that. They are listed by the
   date in the file name, or else by name, and are watched under `f:{fileId}`. The ID of a web series
   that no source has follows from its name alone, without the year.

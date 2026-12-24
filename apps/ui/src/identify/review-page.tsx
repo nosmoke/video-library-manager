@@ -1,4 +1,10 @@
-import { WEB_SERIES_LABEL, posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
+import {
+  CONCERT_LABEL,
+  WEB_SERIES_LABEL,
+  posterAddress,
+  type FileEntry,
+  type ReviewReason,
+} from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { ICONS } from "../icons.ts";
@@ -98,7 +104,7 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
   const [, file] = item.files[0]!;
   const title = library.titles.get(item.titleId);
   const about = title && [
-    title.isWeb ? WEB_SERIES_LABEL : KIND_NAMES[title.kind],
+    title.isWeb ? WEB_SERIES_LABEL : title.isConcert ? CONCERT_LABEL : KIND_NAMES[title.kind],
     title.performer,
     title.year,
     file.role === "main" ? null : ROLE_NAMES[file.role],

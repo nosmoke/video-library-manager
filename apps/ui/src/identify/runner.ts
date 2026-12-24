@@ -25,6 +25,7 @@ import {
   type Cover,
   type EpisodeInfo,
   type FileEntry,
+  type FoundConcert,
   type FilmList,
   type Looked,
   type QuestionItem,
@@ -41,6 +42,7 @@ import {
   type WebEntry,
   type WebGroup,
   type Youtube,
+  CONCERTS_PER_QUESTION,
   WEB_ENTRIES_PER_QUESTION,
   REVIEW_BELOW,
   namedPath,
@@ -68,6 +70,8 @@ export interface Backend {
     groupWebSeries: boolean;
     /** Whether songs that were looked up before may have covers. */
     findCovers: boolean;
+    /** Whether movies that were identified before may be concerts. */
+    findConcerts: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load"> | null;
   }>;
@@ -83,6 +87,12 @@ export interface Backend {
   saveGrouped(group: Grouped): Promise<void>;
   /** Remembers, for every device, that the whole library was looked through. */
   webSeriesChecked(): Promise<void>;
+  /** Which of these movies are concerts, by their paths. */
+  askConcerts(paths: string[]): Promise<FoundConcert[]>;
+  /** Moves movies to the concerts, by title with the performer. */
+  setConcerts(concerts: ReadonlyMap<string, string | null>): Promise<void>;
+  /** Remembers, for every device, that all movies were looked through. */
+  concertsChecked(): Promise<void>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
@@ -260,6 +270,21 @@ export function webCandidates(library: LibraryIndex): WebCandidate[] {
   return [...series.values(), ...single];
 }
 
+/** The movies that could be concerts, with the first video of each. */
+export function concertCandidates(library: LibraryIndex): [string, FileEntry][] {
+  const found = new Map<string, FileEntry>();
+  for (const [id, file] of library.files) {
+    const { titleId } = file;
+    if (titleId === null || file.role !== "main" || file.missing || library.ignored.has(id))
+      continue;
+    const title = library.titles.get(titleId);
+    if (title?.kind !== "movie" || title.isConcert) continue;
+    const known = found.get(titleId);
+    if (!known || file.path < known.path) found.set(titleId, file);
+  }
+  return [...found].toSorted(([, a], [, b]) => (a.path < b.path ? -1 : 1));
+}
+
 const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
 
 export class Runner {
@@ -433,6 +458,7 @@ export class Runner {
     this.#hasYoutube = settings.youtube !== null;
     await this.#numberByTitle(backend, active);
     if (active() && settings.groupWebSeries) await this.#groupWebSeries(backend, settings, active);
+    if (active() && settings.findConcerts) await this.#findConcerts(backend, active);
     if (active() && settings.findCovers) await this.#findCovers(backend, active);
     if (active()) await this.#identify(backend, settings, active);
     if (active()) await this.#listFilms(backend, settings, active);
@@ -577,6 +603,37 @@ export class Runner {
       this.#set({ done: Math.min(i + part.length, candidates.length) });
     }
     await backend.webSeriesChecked();
+  }
+
+  /**
+   * Finds the concerts among the movies that were identified before the app told them apart, once.
+   * Only those are written. A doubtful one stays in Movies, where nothing about it is wrong.
+   */
+  async #findConcerts(backend: Backend, active: () => boolean): Promise<void> {
+    const candidates = concertCandidates(this.#library!);
+    if (candidates.length === 0) return;
+    this.#set({ working: "grouping", done: 0, total: candidates.length });
+    const roots = await backend.rootNames();
+    for (let i = 0; i < candidates.length; i += CONCERTS_PER_QUESTION) {
+      if (!active()) return;
+      const part = candidates.slice(i, i + CONCERTS_PER_QUESTION);
+      this.#needRoom(part.length + 32, part.length);
+      const found = await backend.askConcerts(
+        part.map(([, { rootId, path }]) =>
+          [roots.get(rootId) ?? "Library", namedPath(path)].filter(Boolean).join("/"),
+        ),
+      );
+      if (this.#backend !== backend || !active()) return;
+      await backend.setConcerts(
+        new Map(
+          found.flatMap(({ n, performer, confidence }): [string, string | null][] =>
+            confidence >= REVIEW_BELOW ? [[part[n]![0], performer]] : [],
+          ),
+        ),
+      );
+      this.#set({ done: i + part.length });
+    }
+    await backend.concertsChecked();
   }
 
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
