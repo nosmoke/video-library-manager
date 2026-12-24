@@ -70,6 +70,33 @@ test("a section shows its titles, and back returns to the same poster", async ({
   await expect.poll(place).toBe(before);
 });
 
+test("the buttons go back and forward", async ({ page }, info) => {
+  await open(page, "movies");
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const forward = page.getByRole("button", { name: "Forward", exact: true });
+  const nothingForward = () =>
+    info.project.name === "phone" ? expect(forward).toBeHidden() : expect(forward).toBeDisabled();
+  await cards(page).first().click();
+  await expect(page.locator(".title-page")).toBeVisible();
+  await expect(back).toBeEnabled();
+  await nothingForward();
+
+  await back.click();
+  await expect(heading(page, "Movies")).toBeVisible();
+  await page.reload();
+  await expect(heading(page, "Movies")).toBeVisible();
+  await forward.click();
+  await expect(page.locator(".title-page")).toBeVisible();
+  await nothingForward();
+
+  // Another way from here leaves nothing to go forward to.
+  await back.click();
+  await expect(forward).toBeEnabled();
+  await page.getByRole("link", { name: "TV series", exact: true }).click();
+  await expect(heading(page, "TV series")).toBeVisible();
+  await nothingForward();
+});
+
 test("filters and sorting change the address and what is shown", async ({ page }) => {
   await open(page, "movies");
   await page.getByRole("button", { name: "Filters", exact: true }).click();
