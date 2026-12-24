@@ -1,3 +1,4 @@
+export * from "./backup.ts";
 export * from "./browse.ts";
 export * from "./capabilities.ts";
 export * from "./catalog.ts";
@@ -16,6 +17,7 @@ export * from "./rating.ts";
 export * from "./music.ts";
 export * from "./next-episode.ts";
 export * from "./paths.ts";
+export * from "./pick.ts";
 export * from "./posters.ts";
 export * from "./quota.ts";
 export * from "./releases.ts";

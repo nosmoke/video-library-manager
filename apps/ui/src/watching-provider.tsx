@@ -190,6 +190,10 @@ function Shortcuts({ watching }: { watching: Watching }) {
   const available = watching.ready;
 
   function surprise() {
+    if (route.page === "pick") {
+      document.querySelector<HTMLElement>(".spin")?.click();
+      return;
+    }
     // From what is on screen, or from all movies and series.
     const shown = isBrowsing(route.page) ? browse(catalog, route, facets).items : [];
     const { movies, series } = SECTIONS;

@@ -118,7 +118,7 @@ test("the website shows no Windows-only features", async ({ page }) => {
   await signIn(page, OWNER);
   await page.getByRole("button", { name: /^Menu/ }).click();
   const pages =
-    "Home,Movies,TV series,Web series,Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Missing,Discs,Favorites,Wishlist,History,Files,Ignored,Review,Usage,Settings,About".split(
+    "Home,Pick for me,Movies,TV series,Web series,Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Missing,Discs,Favorites,Wishlist,History,Files,Ignored,Review,Backup,Usage,Settings,About".split(
       ",",
     );
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(pages);
