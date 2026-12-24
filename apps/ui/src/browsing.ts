@@ -3,6 +3,7 @@ import {
   FACETS,
   SECTIONS,
   SORTS,
+  WEB_SERIES_LABEL,
   facetOptions,
   filterItems,
   gather,
@@ -31,6 +32,13 @@ export interface SectionInfo {
 export const SECTION_INFO: Record<SectionId, SectionInfo> = {
   movies: { label: "Movies", noun: "movie", sort: "name", shape: "poster" },
   series: { label: "TV series", noun: "series", plural: "series", sort: "name", shape: "poster" },
+  "web-series": {
+    label: WEB_SERIES_LABEL,
+    noun: "web series",
+    plural: "web series",
+    sort: "name",
+    shape: "poster",
+  },
   shorts: { label: "Shorts", noun: "short", sort: "name", shape: "poster" },
   trailers: { label: "Trailers", noun: "title", sort: "name", shape: "poster" },
   music: { label: "Music videos", noun: "music video", sort: "performer", shape: "wide" },

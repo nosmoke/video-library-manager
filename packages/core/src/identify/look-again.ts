@@ -43,6 +43,8 @@ export async function lookAgain(
     const answer = answers.flat()[n];
     if (!answer) continue;
     const { item, found } = first;
+    // It was asked about the title, and may leave this out.
+    if (first.answer.web && answer.kind === "series") answer.web ??= true;
     const chosen = found.choices?.find(({ key }) => key === answer.choice);
     if (chosen) {
       const isSame = found.details !== null && choiceKeysOf(found.details).includes(chosen.key);

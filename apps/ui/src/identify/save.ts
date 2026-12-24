@@ -5,9 +5,12 @@ import {
   fileSchema,
   isRatedByHand,
   libraryPath,
+  marksOf,
   packFile,
   packFilms,
   packTitle,
+  profileItemSchema,
+  profileSchema,
   refreshTitle,
   shardOf,
   TITLE_CONFIDENCE,
@@ -18,6 +21,7 @@ import {
   type EpisodeNumber,
   type FileLink,
   type FilmList,
+  type ProfileItem,
   type Rating,
   type Resolution,
   type SongDetails,
@@ -304,17 +308,256 @@ export async function setFilmSeries(
   });
 }
 
+/** Moves series between TV series and Web series. What a person chose stays, unless a person asks. */
+export async function setWebSeries(
+  store: Store,
+  titleIds: string[],
+  isWeb: boolean,
+  by: "user" | "claude",
+  now = Date.now(),
+): Promise<void> {
+  if (titleIds.length === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      titleIds.map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const record of records) {
+      const title = titleSchema.safeParse(record.data()).data;
+      if (title?.kind !== "series") continue;
+      if (by === "claude" && (title.isWeb === isWeb || title.userFields.includes("isWeb")))
+        continue;
+      const userFields =
+        by === "user" ? [...new Set([...title.userFields, "isWeb"])] : title.userFields;
+      const change = { isWeb, userFields, updatedAt: now };
+      transaction.update(record.ref, change);
+      index.title(record.id, { ...title, ...change });
+    }
+    index.write(transaction, store);
+  });
+}
+
+/** A video that leaves the page it had to itself, and gets a place in a series. */
+interface Move {
+  fileId: string;
+  from: string;
+  to: string;
+  /** How it is marked in the series; see marksOf. */
+  keys: string[];
+}
+
+interface Marks {
+  profileId: string;
+  titleId: string;
+  item: ProfileItem;
+}
+
+const itemAt = (store: Store, profileId: string, titleId: string) =>
+  doc(store.db, libraryPath(store.uid, "profiles", profileId, "items", `title_${titleId}`));
+
+const isMarked = ({ favoriteAt, wishlistAt, rating, watched }: ProfileItem) =>
+  favoriteAt !== null || wishlistAt !== null || rating !== null || Object.keys(watched).length > 0;
+
+async function readProfiles({ db, uid }: Store) {
+  return (await getDocs(collection(db, libraryPath(uid, "profiles")))).docs;
+}
+
+async function readMarks(
+  transaction: Transaction,
+  store: Store,
+  profileIds: string[],
+  titleIds: Iterable<string>,
+): Promise<Marks[]> {
+  const pairs = [...new Set(titleIds)].flatMap((titleId) =>
+    profileIds.map((profileId) => ({ profileId, titleId })),
+  );
+  const records = await Promise.all(
+    pairs.map(({ profileId, titleId }) => transaction.get(itemAt(store, profileId, titleId))),
+  );
+  return records.flatMap((record, i) => {
+    const item = profileItemSchema.safeParse(record.data()).data;
+    return item && isMarked(item) ? [{ ...pairs[i]!, item }] : [];
+  });
+}
+
+/**
+ * Takes what was watched along to the series. A favorite makes the series one. The old records are
+ * emptied and not deleted, so that other devices notice.
+ */
+function moveMarks(
+  transaction: Transaction,
+  store: Store,
+  marks: Marks[],
+  moves: Move[],
+  now: number,
+): void {
+  const stamp = { updatedAt: now, syncedAt: serverTimestamp() };
+  const added = new Map<
+    string,
+    { profileId: string; to: string; watched: Record<string, number>; favoriteAt: number | null }
+  >();
+  for (const { profileId, titleId, item } of marks) {
+    const own = moves.filter(({ from }) => from === titleId);
+    if (own.length === 0) continue;
+    const { to } = own[0]!;
+    const key = `${profileId} ${to}`;
+    const sum = added.get(key) ?? { profileId, to, watched: {}, favoriteAt: null };
+    added.set(key, sum);
+    const watchedAt = item.watched.main;
+    if (watchedAt !== undefined)
+      for (const { keys } of own) for (const each of keys) sum.watched[each] = watchedAt;
+    if (item.favoriteAt !== null) sum.favoriteAt = Math.max(sum.favoriteAt ?? 0, item.favoriteAt);
+    transaction.update(itemAt(store, profileId, titleId), {
+      favoriteAt: null,
+      wishlistAt: null,
+      rating: null,
+      watched: {},
+      ...stamp,
+    });
+  }
+  for (const { profileId, to, watched, favoriteAt } of added.values())
+    transaction.set(
+      itemAt(store, profileId, to),
+      { watched, ...(favoriteAt === null ? {} : { favoriteAt }), ...stamp },
+      { merge: true },
+    );
+}
+
+/** After a person put videos into a series: their marks follow. */
+export async function takeMarksAlong(
+  store: Store,
+  fileIds: string[],
+  from: ReadonlyMap<string, string>,
+  now = Date.now(),
+): Promise<void> {
+  const profileIds = (await readProfiles(store)).map(({ id }) => id);
+  for (let start = 0; start < fileIds.length; start += MOVES_AT_ONCE) {
+    const part = fileIds.slice(start, start + MOVES_AT_ONCE);
+    await runTransaction(store.db, async (transaction) => {
+      const files = await readFiles(transaction, store, part);
+      const moves = [...files].flatMap(([fileId, file]): Move[] => {
+        const old = from.get(fileId);
+        if (!old || !file.titleId || old === file.titleId || file.role !== "main") return [];
+        const { keys } = marksOf({ ...file, id: fileId });
+        return [{ fileId, from: old, to: file.titleId, keys }];
+      });
+      const marks = await readMarks(
+        transaction,
+        store,
+        profileIds,
+        moves.map((move) => move.from),
+      );
+      moveMarks(transaction, store, marks, moves, now);
+    });
+  }
+}
+
+/** Each can also change marks and remove a title. */
+const MOVES_AT_ONCE = 50;
+
+/** Writes needed for one call of saveGrouped, at most, without the marks of the profiles. */
+export const writesForGroups = (files: number): number =>
+  files + 2 + 32 * Math.ceil(files / MOVES_AT_ONCE);
+
+export type Grouped = Omit<Identified, "films"> & {
+  /** The titles that these files had, by file. */
+  from: ReadonlyMap<string, string>;
+  /** Those of them that have no other files. */
+  emptied: ReadonlySet<string>;
+};
+
+/**
+ * Moves videos that had a page each into their web series. A video stays where it is when a person
+ * chose its title, changed anything about that title, or decided who may see it.
+ */
+export async function saveGrouped(
+  store: Store,
+  { titleId, newTitle, episodes, links, from, emptied }: Grouped,
+  now = Date.now(),
+): Promise<void> {
+  const profiles = await readProfiles(store);
+  const listed = new Set(
+    profiles.flatMap((record) => {
+      const limits = profileSchema.safeParse(record.data()).data?.limits;
+      return [...(limits?.alwaysHide ?? []), ...(limits?.alwaysShow ?? [])].flatMap((target) =>
+        target.type === "title" ? [target.id] : [],
+      );
+    }),
+  );
+  const profileIds = profiles.map(({ id }) => id);
+  for (let start = 0; start < links.length; start += MOVES_AT_ONCE) {
+    const part = links.slice(start, start + MOVES_AT_ONCE);
+    const oldIds = [...new Set(part.flatMap(({ fileId }) => from.get(fileId) ?? []))];
+    await runTransaction(store.db, async (transaction) => {
+      const [files, known, oldTitles, marks] = await Promise.all([
+        readFiles(
+          transaction,
+          store,
+          part.map(({ fileId }) => fileId),
+        ),
+        transaction.get(at(store, "titles", titleId)),
+        Promise.all(oldIds.map((id) => transaction.get(at(store, "titles", id)))),
+        readMarks(transaction, store, profileIds, oldIds),
+      ]);
+      // It was in the library, but a person has removed it meanwhile.
+      if (!newTitle && !known.exists()) return;
+      const free = new Set(
+        oldTitles.flatMap((record) => {
+          const title = titleSchema.safeParse(record.data()).data;
+          const isTouched = !title || title.source === "user" || title.userFields.length > 0;
+          return isTouched || listed.has(record.id) ? [] : [record.id];
+        }),
+      );
+      const index = new IndexChanges();
+      const moves: Move[] = [];
+      const kept = new Set<string>();
+      for (const { fileId, link } of part) {
+        const file = files.get(fileId);
+        const old = from.get(fileId);
+        if (!file || !old) continue;
+        if (file.titleId !== old || file.identifiedBy === "user" || !free.has(old)) {
+          kept.add(old);
+          continue;
+        }
+        const change = { ...link, titleId, updatedAt: now };
+        const next = { ...file, ...change };
+        transaction.set(at(store, "files", fileId), change, { merge: true });
+        index.file(fileId, next);
+        moves.push({ fileId, from: old, to: titleId, keys: marksOf({ ...next, id: fileId }).keys });
+      }
+      if (moves.length === 0) return;
+      if (newTitle && !known.exists()) {
+        const title = withOutline(newTitle, episodes, now);
+        transaction.set(at(store, "titles", titleId), title);
+        index.title(titleId, title);
+        if (episodes) writeEpisodes(transaction, store, titleId, episodes, now);
+      }
+      for (const id of new Set(moves.map((move) => move.from))) {
+        // Its other copies may be in the next part, and then it is removed there.
+        const isLast = links
+          .slice(start + MOVES_AT_ONCE)
+          .every((one) => from.get(one.fileId) !== id);
+        if (!emptied.has(id) || kept.has(id) || !isLast) continue;
+        transaction.delete(at(store, "titles", id));
+        index.title(id, null);
+      }
+      moveMarks(transaction, store, marks, moves, now);
+      index.write(transaction, store);
+    });
+  }
+}
+
 /** Removes a title that lost its last file, unless a profile has marked it. */
 export async function removeIfUnused(store: Store, titleId: string): Promise<void> {
-  const { db, uid } = store;
-  const profiles = await getDocs(collection(db, libraryPath(uid, "profiles")));
-  const marks = await Promise.all(
-    profiles.docs.map((profile) =>
-      getDoc(doc(db, libraryPath(uid, "profiles", profile.id, "items", `title_${titleId}`))),
-    ),
-  );
-  if (marks.some((mark) => mark.exists())) return;
-  await runTransaction(db, async (transaction) => {
+  const profiles = await readProfiles(store);
+  const marks = await Promise.all(profiles.map(({ id }) => getDoc(itemAt(store, id, titleId))));
+  const isKept = marks.some((mark) => {
+    if (!mark.exists()) return false;
+    const item = profileItemSchema.safeParse(mark.data()).data;
+    return !item || isMarked(item);
+  });
+  if (isKept) return;
+  await runTransaction(store.db, async (transaction) => {
     transaction.delete(at(store, "titles", titleId));
     transaction.delete(at(store, "episodes", titleId));
     const index = new IndexChanges();

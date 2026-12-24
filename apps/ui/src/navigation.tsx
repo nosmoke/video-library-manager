@@ -84,6 +84,12 @@ const ALL_PAGES: Page[] = [
     true,
   ),
   section("series", "s", 260, "M3 7h18v12H3zM8 3l4 4 4-4", true),
+  section(
+    "web-series",
+    "w",
+    175,
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 9h17M3.5 15h17M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18",
+  ),
   section("shorts", "c", 200, "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l2.5 2.5"),
   section("trailers", "t", 295, "M4 10h16v10H4zM4 10l1-5 15-1v3zM9 5l2 4M14 4.5l2 4"),
   section(

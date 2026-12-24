@@ -1,6 +1,8 @@
 import { isFilmSeries, posterAddress, type FilmSeries, type Item, type Shown } from "@vlm/core";
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import { useStill } from "./catalog.ts";
+import { ICONS } from "./icons.ts";
+import { Icon } from "./shell.tsx";
 import { plural } from "./text.ts";
 import { href } from "./route.ts";
 import { FilmSeriesMark, ItemMarks } from "./watching-parts.tsx";
@@ -57,6 +59,7 @@ export function subtitle(item: Item): string {
     item.performer,
     item.year,
     item.kind === "series" && item.seasons > 0 && plural(item.seasons, "season"),
+    item.isWeb && item.seasons === 0 && item.unnumbered > 0 && plural(item.unnumbered, "video"),
     item.kind === null && "Not identified",
   ]
     .filter(Boolean)
@@ -103,12 +106,42 @@ function FilmSeriesCard({ series }: { series: FilmSeries }) {
 export const ShownCard = ({ item }: { item: Shown }) =>
   isFilmSeries(item) ? <FilmSeriesCard series={item} /> : <Card item={item} />;
 
+/** While posters are being chosen, a click chooses one and does not open it. */
+export const ChoosingPosters = createContext<{
+  chosen: ReadonlySet<string>;
+  toggle: (key: string) => void;
+} | null>(null);
+
 /** `more` replaces the line under the name. */
 export function Card({ item, more = subtitle(item) }: { item: Item; more?: string }) {
+  const choosing = use(ChoosingPosters);
+  const isChosen = choosing?.chosen.has(item.key) ?? false;
   return (
-    <a className="card" href={itemHref(item)} data-target={item.key}>
+    <a
+      className={isChosen ? "card chosen" : "card"}
+      href={itemHref(item)}
+      data-target={item.key}
+      {...(choosing && {
+        role: "checkbox",
+        "aria-checked": isChosen,
+        onClick: (event) => {
+          event.preventDefault();
+          choosing.toggle(item.key);
+        },
+        onKeyDown: (event) => {
+          if (event.key !== " ") return;
+          event.preventDefault();
+          choosing.toggle(item.key);
+        },
+      })}
+    >
       <span className="card-image">
         <Poster item={item} />
+        {choosing && (
+          <span className="tick" aria-hidden="true">
+            {isChosen && <Icon path={ICONS.watched} />}
+          </span>
+        )}
         {!item.owned && <span className="badge">Not in library</span>}
         <ItemMarks target={item.target} />
       </span>

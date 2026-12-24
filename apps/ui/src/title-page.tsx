@@ -1,12 +1,13 @@
 /** The page of one title with everything that belongs to it, or of one unidentified file. */
 import {
-  KIND_LABELS,
   describeAge,
   episodeKey,
   episodeListSchema,
   fileTitle,
   heldEpisodes,
+  inListOrder,
   isExtra,
+  kindLabel,
   isOut as isReleased,
   preferredCopy,
   readOutline,
@@ -14,6 +15,8 @@ import {
   seriesView,
   targetKey,
   trackNames,
+  videoName,
+  dateInName,
   titleSchema,
   type CatalogFile,
   type EpisodeInfo,
@@ -36,6 +39,9 @@ import { SeriesNote } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
+import { setWebSeries } from "./identify/save.ts";
+import { services } from "./firebase.ts";
+import { notify, reportFailure } from "./notices.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
@@ -143,7 +149,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
     true,
   );
 
-  const section = item.kind && SECTION_OF[item.kind];
+  const section = item.isWeb ? "web-series" : item.kind && SECTION_OF[item.kind];
   const resolution = quality(item.height);
   // The record can arrive after the list.
   const age =
@@ -151,12 +157,13 @@ function Details({ item, route }: { item: Item; route: Route }) {
       ? record.ratingLabel
       : item.minimumAge !== null && describeAge(item.minimumAge);
   const facts = [
-    item.kind ? KIND_LABELS[item.kind] : "Not identified yet",
+    kindLabel(item) ?? "Not identified yet",
     item.year,
     item.durationSeconds && formatDuration(item.durationSeconds),
     item.kind === "series" &&
       item.episodes > 0 &&
       `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
+    item.isWeb && item.unnumbered > 0 && plural(item.unnumbered, "video"),
     resolution && ({ text: resolution, isStrong: true } satisfies Fact),
     age && ({ text: age, isStrong: true } satisfies Fact),
   ];
@@ -211,9 +218,10 @@ function Details({ item, route }: { item: Item; route: Route }) {
         )}
         <CorrectButtons target={item.target}>
           <FilmSeriesButton item={item} />
+          <WebSeriesButton item={item} />
         </CorrectButtons>
         {isSeries ? (
-          <Series files={files} known={list?.episodes} titleId={item.target.id} route={route} />
+          <Series files={files} known={list?.episodes} item={item} route={route} />
         ) : (
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
@@ -223,6 +231,27 @@ function Details({ item, route }: { item: Item; route: Route }) {
         )}
       </article>
     </CorrectionArea>
+  );
+}
+
+/** Moves a series between the two sections. Identification leaves it there. */
+function WebSeriesButton({ item }: { item: Item }) {
+  const { uid } = useLibrary();
+  if (item.kind !== "series") return null;
+  const move = (isWeb: boolean) => {
+    if (!services || !uid) return;
+    setWebSeries({ db: services.db, uid }, [item.target.id], isWeb, "user").catch(
+      reportFailure("This change could not be saved. Try again in a moment."),
+    );
+    notify({
+      text: `Moved ${item.name} to ${isWeb ? "Web series" : "TV series"}`,
+      actions: [{ label: "Undo", run: () => move(!isWeb) }],
+    });
+  };
+  return (
+    <button onClick={() => move(!item.isWeb)}>
+      Move to {item.isWeb ? "TV series" : "Web series"}
+    </button>
   );
 }
 
@@ -388,8 +417,17 @@ function Tracks({ file }: { file: CatalogFile }) {
   );
 }
 
-function FileRow({ file, name }: { file: CatalogFile; name: string }) {
+function FileRow({
+  file,
+  name,
+  date = null,
+}: {
+  file: CatalogFile;
+  name: string;
+  date?: string | null;
+}) {
   const facts = [
+    date && formatDay(date),
     file.durationSeconds && formatDuration(file.durationSeconds),
     quality(file.height),
   ];
@@ -415,14 +453,19 @@ const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${se
 function Series({
   files,
   known,
-  titleId,
+  item,
   route,
 }: {
   files: CatalogFile[];
   known: EpisodeInfo[] | undefined;
-  titleId: string;
+  item: Item;
   route: Route;
 }) {
+  const {
+    target: { id: titleId },
+    isWeb,
+  } = item;
+  const names = [item.name, ...item.otherNames];
   const view = useMemo(() => seriesView(files, known), [files, known]);
   const library = useLibrary();
   const notOut = useMemo(() => {
@@ -482,9 +525,16 @@ function Series({
       )}
       {season && <Season season={season} notOut={notOut} ignored={ignored} onlyOwned={onlyOwned} />}
       {view.unplaced.length > 0 && (
-        <FileList title="Episode not known">
-          {view.unplaced.map((file) => (
-            <FileRow key={file.id} file={file} name={fileTitle(file.path)} />
+        <FileList
+          title={!isWeb ? "Episode not known" : view.seasons.length > 0 ? "Other videos" : "Videos"}
+        >
+          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map((file) => (
+            <FileRow
+              key={file.id}
+              file={file}
+              name={isWeb ? videoName(file.path, names) : fileTitle(file.path)}
+              date={isWeb ? dateInName(file.path) : null}
+            />
           ))}
         </FileList>
       )}

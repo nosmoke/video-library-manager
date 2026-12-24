@@ -68,6 +68,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     settings: () =>
       Promise.resolve({
         country: "US",
+        groupWebSeries: false,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
           tvmaze: { search: () => Promise.resolve([]) },
@@ -80,6 +81,10 @@ function fakeBackend(change: Partial<Backend> = {}) {
     },
     tracks: () => Promise.resolve(new Map()),
     askAgain: (retries) => Promise.resolve(retries.map(() => null)),
+    askWebSeries: () => Promise.resolve([]),
+    setWebSeries: () => Promise.resolve(),
+    saveGrouped: () => Promise.resolve(),
+    webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
       return Promise.resolve();
@@ -204,6 +209,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
     settings: () =>
       Promise.resolve({
         country: "US",
+        groupWebSeries: false,
         sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
@@ -269,7 +275,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
   } as unknown as Sources;
   const found: unknown[] = [];
   const { backend } = fakeBackend({
-    settings: () => Promise.resolve({ country: "US", sources }),
+    settings: () => Promise.resolve({ country: "US", groupWebSeries: false, sources }),
     ask: (items) =>
       Promise.resolve(
         items.map((): Answer => ({ kind: "series", role: "main", title: "Lost", confidence: 0.9 })),
@@ -347,9 +353,9 @@ test("stopping saves what Claude already answered, and asks nothing more", async
   const { backend, saved, asked } = fakeBackend();
   const runner = new Runner();
   const { ask } = backend;
-  backend.ask = (items) => {
+  backend.ask = (items, names) => {
     queueMicrotask(() => runner.stop());
-    return ask(items);
+    return ask(items, names);
   };
   runner.connect(backend);
   runner.update(library(many), false);
@@ -461,7 +467,11 @@ test("lists of film series are fetched when missing or old, and removed when not
   const saved: [number, boolean][] = [];
   const { backend } = fakeBackend({
     settings: () =>
-      Promise.resolve({ country: "US", sources: { tmdb: { films } } as unknown as Sources }),
+      Promise.resolve({
+        country: "US",
+        groupWebSeries: false,
+        sources: { tmdb: { films } } as unknown as Sources,
+      }),
     saveFilms: (lists) => {
       saved.push(...[...lists].map(([id, list]) => [id, list !== null] as [number, boolean]));
       return Promise.resolve();
@@ -498,6 +508,7 @@ test("titles that an older version saved are looked up once more for what is mis
     settings: () =>
       Promise.resolve({
         country: "US",
+        groupWebSeries: false,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
     saveRefreshed,
@@ -613,4 +624,145 @@ test("without Wikipedia, videos are still identified and the songs are tried aga
   expect(saved).toEqual(["a"]);
   expect(runner.getState()).toMatchObject({ problem: { reason: "offline" } });
   expect(runner.getState().retryAt).not.toBeNull();
+});
+
+const otters = (n: number) => `Shorts/Film ${n} - Told by Otters.mp4`;
+const mixed = () =>
+  library(
+    {
+      r1: file("Clips/Lantern Reviews S01E01.mp4", { titleId: "reviews", type: "episode", season: 1, episode: 1 }),
+      l1: file("TV/Lost.S01E01.mkv", { titleId: "lost", type: "episode", season: 1, episode: 1 }),
+      o1: file(otters(1), { titleId: "s1", type: "short" }),
+      o2: file(otters(2), { titleId: "s2", type: "other" }),
+      o2b: file("Shorts/copy.mp4", { titleId: "s2", type: "trailer", role: "trailer" }),
+      alone: file("Shorts/Lamp.mp4", { titleId: "lamp", type: "short" }),
+      junk: file(otters(3), { titleId: "s3", type: "short" }),
+      movie: file("Movies/A.mkv", { titleId: "a", type: "movie" }),
+    },
+    {
+      reviews: title("Lantern Reviews", { kind: "series" }),
+      lost: title("Lost", { kind: "series" }),
+      s1: title("Film 1", { kind: "short" }),
+      s2: title("Film 2", { kind: "other" }),
+      s3: title("Film 3", { kind: "short" }),
+      lamp: title("Lamp", { kind: "short" }),
+      a: title("A"),
+    },
+    ["junk"],
+  ); // prettier-ignore
+
+function groupingBackend(confidence: number, change: Partial<Backend> = {}) {
+  const { backend } = fakeBackend(change);
+  const { settings } = backend;
+  const checked = vi.fn<Backend["webSeriesChecked"]>(() => Promise.resolve());
+  const setWebSeries = vi.fn<Backend["setWebSeries"]>(() => Promise.resolve());
+  const saveGrouped = vi.fn<Backend["saveGrouped"]>(() => Promise.resolve());
+  const askWebSeries = vi.fn<Backend["askWebSeries"]>((entries) => {
+    const having = (text: string) =>
+      entries.flatMap(({ path }, n) => (path.includes(text) ? [n] : []));
+    return Promise.resolve([
+      { title: "Lantern Reviews", year: null, confidence: 0.9, entries: having("Lantern") },
+      { title: "Told by Otters", year: null, confidence, entries: having("Otters") },
+    ]);
+  });
+  return Object.assign(backend, {
+    settings: async () => ({ ...(await settings()), groupWebSeries: true }),
+    webSeriesChecked: checked,
+    setWebSeries,
+    saveGrouped,
+    askWebSeries,
+  });
+}
+
+test("web series are found among what is identified, and only those are changed", async () => {
+  const backend = groupingBackend(0.9);
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(mixed(), false);
+  await runner.start();
+  expect(runner.getState().problem).toBeNull();
+  expect(backend.askWebSeries.mock.calls).toEqual([
+    [
+      [
+        { path: "Movies/Clips/Lantern Reviews S01E01.mp4", episodes: 1 },
+        { path: "Movies/TV/Lost.S01E01.mkv", episodes: 1 },
+        { path: `Movies/${otters(1)}` },
+        { path: `Movies/${otters(2)}` },
+        { path: "Movies/Shorts/Lamp.mp4" },
+      ],
+      [],
+    ],
+  ]);
+  expect(backend.setWebSeries).toHaveBeenCalledWith(["reviews"]);
+  expect(backend.saveGrouped).toHaveBeenCalledTimes(1);
+  const [group] = backend.saveGrouped.mock.calls[0]!;
+  expect(group.newTitle).toMatchObject({ name: "Told by Otters", kind: "series", isWeb: true });
+  expect(group.links.map(({ fileId, link }) => [fileId, link.type, link.needsReview])).toEqual([
+    ["o1", "episode", false],
+    ["o2", "episode", false],
+  ]);
+  expect([...group.from]).toEqual([["o1", "s1"], ["o2", "s2"]]); // prettier-ignore
+  // The other title still has a trailer.
+  expect([...group.emptied]).toEqual(["s1"]);
+  expect(backend.webSeriesChecked).toHaveBeenCalledTimes(1);
+});
+
+test("a group that Claude doubts goes to Review together", async () => {
+  const backend = groupingBackend(0.5);
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(mixed(), false);
+  await runner.start();
+  const [group] = backend.saveGrouped.mock.calls[0]!;
+  expect(group.links.map(({ link }) => link.reviewReason)).toEqual(["grouped", "grouped"]);
+  const fields = { titleId: "w", type: "episode", needsReview: true, reviewReason: "grouped" };
+  const items = reviewItems(
+    library(
+      { a: file(otters(1), fields), b: file(otters(2), fields) },
+      { w: title("Told by Otters", { kind: "series", isWeb: true }) },
+    ),
+  );
+  expect(items.map(({ files }) => files.length)).toEqual([2]);
+});
+
+test("the search for web series is repeated when it did not finish, and not when it did", async () => {
+  const backend = groupingBackend(0.9);
+  backend.askWebSeries.mockRejectedValueOnce(new IdentifyError("claude-limit", "wait"));
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(mixed(), false);
+  await runner.start();
+  expect(backend.webSeriesChecked).not.toHaveBeenCalled();
+  await runner.start();
+  expect(backend.webSeriesChecked).toHaveBeenCalledTimes(1);
+
+  const { backend: done } = fakeBackend();
+  const ask = vi.spyOn(done, "askWebSeries");
+  runner.connect(done);
+  runner.update(mixed(), false);
+  await runner.start();
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("Claude hears the names of the web series, but none that only TMDB gave", async () => {
+  const ask = vi.fn<Backend["ask"]>((items) => Promise.resolve(items.map(() => movie("A"))));
+  const { backend } = fakeBackend({ ask });
+  const runner = new Runner();
+  runner.connect(backend);
+  const tmdb = { type: "tv", id: 5, fetchedAt: 1 };
+  const web = { kind: "series", isWeb: true };
+  runner.update(
+    library(
+      { a: file("A.mkv") },
+      {
+        w: title("Told by Otters", web),
+        both: title("Lantern Reviews", { ...web, tmdb, tvmaze: { id: 7 } }),
+        t: title("Only TMDB", { ...web, tmdb }),
+        lost: title("Lost", { kind: "series" }),
+      },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews"]);
 });

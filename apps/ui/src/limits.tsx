@@ -90,7 +90,12 @@ export function EditLimits({
     const kinds = new Set(titles.map((title) => title.kind));
     return {
       types: TITLE_KINDS.filter((kind) => kinds.has(kind)).map(
-        (kind) => [typeOfKind(kind), KIND_LABELS[kind]] as const,
+        (kind) =>
+          [
+            typeOfKind(kind),
+            // A limit cannot tell them apart.
+            kind === "series" ? "TV and web series" : KIND_LABELS[kind],
+          ] as const,
       ),
       genres: common(titles.flatMap((title) => title.genres)),
       languages: common(titles.flatMap((title) => title.language ?? [])),

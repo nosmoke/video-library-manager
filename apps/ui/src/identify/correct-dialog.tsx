@@ -3,6 +3,7 @@ import {
   TitleFinder,
   FILE_ROLES,
   TITLE_KINDS,
+  WEB_SERIES_LABEL,
   createTmdb,
   createTvmaze,
   episodesFor,
@@ -29,12 +30,19 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { asIdentifyError } from "./problem.ts";
-import { correctFiles, removeIfUnused, type Store, type Target } from "./save.ts";
+import {
+  correctFiles,
+  removeIfUnused,
+  setWebSeries,
+  takeMarksAlong,
+  type Store,
+  type Target,
+} from "./save.ts";
 import { useSharedSettings } from "../shared-settings.ts";
 
 export const KIND_NAMES: Record<TitleKind, string> = {
   movie: "Movie",
-  series: "Series",
+  series: "TV series",
   short: "Short film",
   "music-video": "Music video",
   "stand-up": "Stand-up",
@@ -56,18 +64,26 @@ const TMDB_TYPE: Partial<Record<TitleKind, TmdbType>> = {
   series: "tv",
 };
 
+/** Web series are stored as series, but a person chooses between the two. */
+const WEB = "web-series";
+type KindChoice = TitleKind | typeof WEB;
+const KIND_CHOICES = TITLE_KINDS.flatMap((kind): KindChoice[] =>
+  kind === "series" ? [kind, WEB] : [kind],
+);
+
 type Choice =
   | { from: "library"; id: string; title: TitleEntry }
   | { from: "tmdb" | "tvmaze"; candidate: Candidate }
   | { from: "typed" };
 
-function inLibrary(library: LibraryIndex, kind: TitleKind, text: string): Choice[] {
+function inLibrary(library: LibraryIndex, kind: TitleKind, isWeb: boolean, text: string): Choice[] {
   const wanted = normalizeName(text);
   if (!wanted) return [];
   return [...library.titles]
     .filter(
       ([, title]) =>
         title.kind === kind &&
+        title.isWeb === isWeb &&
         [title.name, title.originalName, title.englishName, title.performer].some(
           (name) => name && normalizeName(name).includes(wanted),
         ),
@@ -118,7 +134,13 @@ async function searchOnline(
 
 async function targetFor(
   choice: Choice,
-  typed: { kind: TitleKind; name: string; year: number | null; performer: string | null },
+  typed: {
+    kind: TitleKind;
+    isWeb: boolean;
+    name: string;
+    year: number | null;
+    performer: string | null;
+  },
   role: FileRole,
   fileId: string,
   library: LibraryIndex,
@@ -129,7 +151,7 @@ async function targetFor(
   for (const [id, title] of library.titles) catalog.add(id, title);
   const now = Date.now();
   if (choice.from === "typed") {
-    const userFields = ["name", "year", "performer"];
+    const userFields = ["name", "year", "performer", ...(typed.kind === "series" ? ["isWeb"] : [])];
     const fields = { ...typed, source: "user" as const, userFields };
     return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
   }
@@ -149,6 +171,10 @@ async function targetFor(
   if (known) return { titleId: known, newTitle: null, episodes: null };
   const newTitle = titleFrom(typed.kind, details, now);
   newTitle.performer = typed.performer;
+  if (typed.kind === "series") {
+    newTitle.isWeb = typed.isWeb;
+    newTitle.userFields = ["isWeb"];
+  }
   return {
     titleId: await titleIdFor(details),
     newTitle,
@@ -161,10 +187,13 @@ const numberOrNull = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text)
 
 export function CorrectDialog({
   fileIds,
+  asSeries = false,
   onSaved,
   onClose,
 }: {
   fileIds: string[];
+  /** To group videos into one web series, so nothing that they are now is filled in. */
+  asSeries?: boolean;
   /** Called with the title that the files have now, before onClose. */
   onSaved?: (titleId: string) => void;
   onClose: () => void;
@@ -184,13 +213,17 @@ export function CorrectDialog({
 
   const first = library.files.get(fileIds[0]!);
   const current = first?.titleId ? library.titles.get(first.titleId) : undefined;
-  const [kind, setKind] = useState<TitleKind>(current?.kind ?? "movie");
+  const [kindChoice, setKind] = useState<KindChoice>(
+    asSeries || current?.isWeb ? WEB : (current?.kind ?? "movie"),
+  );
+  const isWeb = kindChoice === WEB;
+  const kind = kindChoice === WEB ? "series" : kindChoice;
   const roles = new Set(fileIds.map((id) => library.files.get(id)?.role ?? "main"));
   // A series with its trailers, for example: each file stays what it is.
   const isMixed = roles.size > 1;
   const [role, setRole] = useState<FileRole | null>(isMixed ? null : (first?.role ?? "main"));
-  const [name, setName] = useState(current?.name ?? "");
-  const [year, setYear] = useState(current?.year?.toString() ?? "");
+  const [name, setName] = useState(asSeries ? "" : (current?.name ?? ""));
+  const [year, setYear] = useState(asSeries ? "" : (current?.year?.toString() ?? ""));
   const [performer, setPerformer] = useState(current?.performer ?? "");
   const [season, setSeason] = useState(first?.season?.toString() ?? "");
   const [episode, setEpisode] = useState(first?.episode?.toString() ?? "");
@@ -220,7 +253,7 @@ export function CorrectDialog({
   }, [type, settings, tmdbKey, name, year, search]);
 
   const choices = useMemo(() => {
-    const own = inLibrary(library, kind, name);
+    const own = inLibrary(library, kind, isWeb, name);
     const ownKeys = new Set(
       own.flatMap((choice) =>
         choice.from === "library" ? [choice.title.tmdb, `tvmaze${choice.title.tvmaze}`] : [],
@@ -228,7 +261,7 @@ export function CorrectDialog({
     );
     const others = found.filter((choice) => !ownKeys.has(keyOf(choice)));
     return [...own, ...others, ...(name.trim() ? [{ from: "typed" } as const] : [])];
-  }, [library, kind, name, found]);
+  }, [library, kind, isWeb, name, found]);
   const selected = choices.find((choice) => keyOf(choice) === chosen);
 
   const save = async (event: FormEvent) => {
@@ -239,6 +272,7 @@ export function CorrectDialog({
     try {
       const typed = {
         kind,
+        isWeb,
         name: name.trim(),
         year: numberOrNull(year),
         performer: performer.trim() || null,
@@ -266,6 +300,22 @@ export function CorrectDialog({
           : { season: null, episode: null, episodeEnd: null }),
         ...(single ? { label: label.trim() || null, edition: edition.trim() || null } : {}),
       }));
+      const known = target.newTitle ? undefined : whole.titles.get(target.titleId);
+      if (known?.kind === "series" && known.isWeb !== isWeb)
+        await setWebSeries(store, [target.titleId], isWeb, "user");
+      if (kind === "series") {
+        // Of videos that had a page each; a series that was wrong keeps its marks by episode.
+        const from = fileIds.flatMap((id): [string, string][] => {
+          const old = whole.files.get(id)?.titleId;
+          return old && whole.titles.get(old)?.kind !== "series" ? [[id, old]] : [];
+        });
+        if (from.length > 0)
+          await takeMarksAlong(
+            store,
+            from.map(([id]) => id),
+            new Map(from),
+          );
+      }
       const moved = new Set(fileIds);
       const left = new Set(fileIds.map((id) => whole.files.get(id)?.titleId));
       for (const id of left) {
@@ -284,7 +334,7 @@ export function CorrectDialog({
   return (
     <dialog ref={dialog} className="correct" aria-labelledby={heading} onClose={onClose}>
       <form onSubmit={(event) => void save(event)}>
-        <h2 id={heading}>What is this?</h2>
+        <h2 id={heading}>{asSeries ? "Group into a series" : "What is this?"}</h2>
         <p className="path">
           <bdi>{first?.path}</bdi>
           {fileIds.length > 1 && ` and ${fileIds.length - 1} more`}
@@ -292,10 +342,10 @@ export function CorrectDialog({
         <div className="fields">
           <label>
             Kind
-            <select value={kind} onChange={(e) => setKind(e.target.value as TitleKind)}>
-              {TITLE_KINDS.map((value) => (
+            <select value={kindChoice} onChange={(e) => setKind(e.target.value as KindChoice)}>
+              {KIND_CHOICES.map((value) => (
                 <option key={value} value={value}>
-                  {KIND_NAMES[value]}
+                  {value === WEB ? WEB_SERIES_LABEL : KIND_NAMES[value]}
                 </option>
               ))}
             </select>

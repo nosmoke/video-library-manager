@@ -6,6 +6,7 @@
  *
  * It uses the sign-in and the plan of whoever runs it, so CI does not run it.
  * TVmaze and TMDB are left out, which makes the app itself more careful than this result.
+ * Another question finds the web series among what was identified before, where only a mistake counts.
  * With --look-up, it also takes the second look, with the real TVmaze and a stand-in for TMDB
  * that has only the movies of names.tsv.
  */
@@ -27,7 +28,11 @@ import {
   placeItem,
   questionFor,
   readAnswers,
+  readWebSeries,
   retryQuestionFor,
+  webSeriesInstructions,
+  webSeriesQuestion,
+  WEB_SERIES_JSON_SCHEMA,
   type Found,
   type Looked,
   type QuestionItem,
@@ -212,3 +217,26 @@ console.log(`On the review list: ${share(count.asks)}`);
 console.log(`Wrong, unnoticed:   ${share(count.wrong)} (target: at most ${MOST_UNNOTICED * 100}%)`);
 if (count.right / cases.length < LEAST_RIGHT || count.wrong / cases.length > MOST_UNNOTICED)
   process.exitCode = 1;
+
+/** The search for web series that runs once in a library from before 0.8.10. */
+const single = cases.filter(({ kind }) => ["web", "short", "series", "other"].includes(kind));
+const groups = readWebSeries(
+  await ask(
+    webSeriesQuestion(single.map(({ path }) => ({ path }))),
+    webSeriesInstructions([]),
+    WEB_SERIES_JSON_SCHEMA,
+  ),
+  single.length,
+);
+const groupOf = (n: number) => groups?.find(({ entries }) => entries.includes(n))?.title;
+const mistakes = single.flatMap(({ path, kind, titles }, n) => {
+  const group = groupOf(n);
+  const isRight =
+    kind === "web"
+      ? titles.some((title) => normalizeName(title) === normalizeName(group ?? ""))
+      : group === undefined;
+  return isRight ? [] : [`${path}: ${group ?? "not found"}`];
+});
+console.log(`\nWeb series: ${single.length - mistakes.length} of ${single.length} placed right`);
+for (const mistake of mistakes) console.log(`  ${mistake}`);
+if (mistakes.length > 0) process.exitCode = 1;

@@ -23,6 +23,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
 
 const WORKING = {
   identifying: "Identifying videos",
+  grouping: "Looking for web series",
   stills: "Making still images",
   refreshing: "Updating titles",
 };

@@ -26,6 +26,7 @@ import {
   isWatched,
   itemName,
   nextOf,
+  nextVideo,
   useWatching,
   type LibraryFile,
 } from "./watching.ts";
@@ -84,12 +85,17 @@ export function ItemActions({
   const item = items.get(targetKey(target));
   const series = target.type === "title" && library.titles.get(target.id)?.kind === "series";
   const next = series ? nextOf(library, items, target, episodes) : null;
+  const other = next?.state === "none" ? nextVideo(library, items, target) : null;
   const playLabel =
     next?.state === "play"
       ? `${next.started ? "Play next:" : "Play"} ${episodeLabel(next.episode)}`
-      : next === null
-        ? "Play"
-        : null;
+      : other
+        ? other.started
+          ? "Play the next video"
+          : "Play"
+        : next === null
+          ? "Play"
+          : null;
   const toggles = [
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
     ["Favorite", ICONS.star, item?.favoriteAt != null, act.toggleFavorite],

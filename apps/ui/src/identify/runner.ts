@@ -31,22 +31,43 @@ import {
   type TitleDetails,
   type TmdbType,
   type TitleRefs,
+  type TitleEntry,
   type Tracks,
   type UnidentifiedFile,
+  type WebEntry,
+  type WebGroup,
+  WEB_ENTRIES_PER_QUESTION,
+  REVIEW_BELOW,
+  namedPath,
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
 import { IdentifyError, asIdentifyError } from "./problem.ts";
-import { writesFor, type Identified, type Numbered, type StillImage } from "./save.ts";
+import {
+  writesFor,
+  writesForGroups,
+  type Grouped,
+  type Identified,
+  type Numbered,
+  type StillImage,
+} from "./save.ts";
 
 /** What the runner needs from the rest of the app; replaced in tests. */
 export interface Backend {
-  /** Where to look titles up, and the country for age ratings. */
-  settings(): Promise<{ sources: Sources; country: string }>;
+  /** Where to look titles up, the country for age ratings, and whether to look for web series. */
+  settings(): Promise<{ sources: Sources; country: string; groupWebSeries: boolean }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
-  ask(items: QuestionItem[]): Promise<(Answer | null)[]>;
+  /** With the names of the web series that are in the library. */
+  ask(items: QuestionItem[], webSeries: string[]): Promise<(Answer | null)[]>;
   /** For answers that nothing confirmed, and to check what was found. */
   askAgain(retries: Retry[]): Promise<(Answer | null)[]>;
+  /** Which of these are web series, and which videos belong together. */
+  askWebSeries(entries: WebEntry[], webSeries: string[]): Promise<WebGroup[]>;
+  /** Marks series that are in the library as web series. */
+  setWebSeries(titleIds: string[]): Promise<void>;
+  saveGrouped(group: Grouped): Promise<void>;
+  /** Remembers, for every device, that the whole library was looked through. */
+  webSeriesChecked(): Promise<void>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
@@ -69,8 +90,10 @@ export interface Backend {
   room(): { reads: number; writes: number; resetsAt: Date };
 }
 
+type Settings = Awaited<ReturnType<Backend["settings"]>>;
+
 export interface RunnerState {
-  working: null | "identifying" | "stills" | "refreshing";
+  working: null | "identifying" | "grouping" | "stills" | "refreshing";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -144,6 +167,42 @@ export function numberedByGuess(library: LibraryIndex): Map<string, [string, Fil
     found.set(file.titleId, [...(found.get(file.titleId) ?? []), [id, file]]);
   }
   return found;
+}
+
+/**
+ * The names of the web series in the library, for Claude. A name that only TMDB gave is left out;
+ * see choices.ts.
+ */
+export const webSeriesNames = (titles: Iterable<TitleEntry>): string[] =>
+  [...titles].flatMap(({ isWeb, name, tmdb, tvmaze }) =>
+    isWeb && (tvmaze || !tmdb) ? [name] : [],
+  );
+
+export interface WebCandidate {
+  titleId: string;
+  /** All of a series, or one video that has a page to itself. */
+  files: [string, FileEntry][];
+  isSeries: boolean;
+}
+
+/** What could be a web series or a part of one: first the series, and then the single videos. */
+export function webCandidates(library: LibraryIndex): WebCandidate[] {
+  const series = new Map<string, WebCandidate>();
+  const single: WebCandidate[] = [];
+  const inOrder = [...library.files].toSorted(([, a], [, b]) => (a.path < b.path ? -1 : 1));
+  for (const [id, file] of inOrder) {
+    const { titleId } = file;
+    if (titleId === null || file.role !== "main" || file.missing || library.ignored.has(id))
+      continue;
+    const title = library.titles.get(titleId);
+    if (title?.kind === "short" || title?.kind === "other")
+      single.push({ titleId, files: [[id, file]], isSeries: false });
+    if (title?.kind !== "series" || title.isWeb) continue;
+    const known = series.get(titleId);
+    if (known) known.files.push([id, file]);
+    else series.set(titleId, { titleId, files: [[id, file]], isSeries: true });
+  }
+  return [...series.values(), ...single];
 }
 
 const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
@@ -292,11 +351,141 @@ export class Runner {
   async #work(backend: Backend, active: () => boolean): Promise<void> {
     const settings = await backend.settings();
     await this.#numberByTitle(backend, active);
+    if (active() && settings.groupWebSeries) await this.#groupWebSeries(backend, settings, active);
     if (active()) await this.#identify(backend, settings, active);
     if (active()) await this.#listFilms(backend, settings, active);
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     if (active()) await this.#findSongs(backend, active);
+  }
+
+  /**
+   * Finds the web series in what was identified before the app knew them. Only what belongs to one
+   * is written, and what a person decided stays. It runs once, and starts over when it is stopped.
+   */
+  async #groupWebSeries(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const candidates = webCandidates(library);
+    if (candidates.length === 0) return;
+    this.#set({ working: "grouping", done: 0, total: candidates.length });
+    const roots = await backend.rootNames();
+    const catalog = new TitleFinder();
+    for (const [id, title] of library.titles) catalog.add(id, title);
+    const names = new Set(webSeriesNames(library.titles.values()));
+    const filesOfTitle = new Map<string, string[]>();
+    for (const [id, { titleId }] of library.files)
+      if (titleId) filesOfTitle.set(titleId, [...(filesOfTitle.get(titleId) ?? []), id]);
+
+    // One after the other, so that each question knows the names that were found before.
+    for (let i = 0; i < candidates.length; i += WEB_ENTRIES_PER_QUESTION) {
+      if (!active()) return;
+      const part = candidates.slice(i, i + WEB_ENTRIES_PER_QUESTION);
+      this.#needRoom(writesForGroups(part.length) + 32, 4 * part.length);
+      const groups = await backend.askWebSeries(
+        part.map(({ files, isSeries }) => {
+          const { rootId, path } = files[0]![1];
+          return {
+            path: [roots.get(rootId) ?? "Library", namedPath(path)].filter(Boolean).join("/"),
+            ...(isSeries ? { episodes: files.length } : {}),
+          };
+        }),
+        [...names],
+      );
+      if (!active()) return;
+
+      const webTitles: string[] = [];
+      const looked: Looked[] = [];
+      for (const { title, year, confidence, entries } of groups) {
+        const members = entries.map((n) => part[n]!);
+        const isSure = confidence >= REVIEW_BELOW;
+        const series = isSure ? members.filter(({ isSeries }) => isSeries) : [];
+        webTitles.push(...series.map(({ titleId }) => titleId));
+        const videos = members.filter(({ isSeries }) => !isSeries);
+        const inLibrary = series[0] && library.titles.get(series[0].titleId)!.name;
+        const known =
+          inLibrary !== undefined ||
+          catalog.withName({ kind: "series", isWeb: true, year, performer: null }, title);
+        names.add(title);
+        // One video alone is a series only when there is no doubt about it.
+        if (videos.length === 0 || (videos.length === 1 && !known && !isSure)) continue;
+        const item: QuestionItem = {
+          isSeries: true,
+          files: videos.flatMap(({ files }) =>
+            files.map(([id, { rootId, path, durationSeconds }]) => ({
+              id,
+              rootId,
+              rootName: roots.get(rootId) ?? "Library",
+              path,
+              durationSeconds,
+            })),
+          ),
+        };
+        const answer: Answer = {
+          kind: "series",
+          web: true,
+          role: "main",
+          title: inLibrary ?? title,
+          ...(year === null ? {} : { year }),
+          confidence,
+        };
+        const found = known
+          ? { details: null, doubt: null, confirmed: false }
+          : await findTitle(sources, item, answer, country);
+        looked.push({ item, answer, found });
+      }
+      if (active())
+        await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
+      if (this.#backend !== backend || !active()) return;
+      await backend.setWebSeries(webTitles);
+      for (const { item, answer, found } of looked) {
+        // A second look can end with something else, and then nothing is moved.
+        if (answer.kind !== "series" || !answer.web) continue;
+        const { titleId, newTitle, details, links } = await placeItem(
+          item,
+          answer,
+          found,
+          catalog,
+          Date.now(),
+        );
+        const episodes = details
+          ? await episodesFor(sources, details)
+          : library.titles.get(titleId)?.outline
+            ? await backend.episodes(titleId)
+            : null;
+        const showNames = [answer.title, ...(found.details?.names ?? [])];
+        const moved = new Set(links.map(({ fileId }) => fileId));
+        const from = new Map([...moved].map((id) => [id, library.files.get(id)!.titleId!]));
+        await backend.saveGrouped({
+          titleId,
+          newTitle,
+          episodes: newTitle && episodes,
+          from,
+          emptied: new Set(
+            [...from.values()].filter((id) => filesOfTitle.get(id)!.every((one) => moved.has(one))),
+          ),
+          links: links.map(({ fileId, link }) => {
+            const { path } = library.files.get(fileId)!;
+            const number =
+              link.episode === null && episodes && episodeByTitle(path, showNames, episodes);
+            return {
+              fileId,
+              link: {
+                ...link,
+                ...(number || undefined),
+                ...(link.reviewReason === "unsure" ? { reviewReason: "grouped" as const } : {}),
+              },
+            };
+          }),
+        });
+        for (const id of moved) this.#compared.add(id);
+      }
+      this.#set({ done: Math.min(i + part.length, candidates.length) });
+    }
+    await backend.webSeriesChecked();
   }
 
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
@@ -326,7 +515,7 @@ export class Runner {
 
   async #identify(
     backend: Backend,
-    { sources, country }: Awaited<ReturnType<Backend["settings"]>>,
+    { sources, country }: Settings,
     active: () => boolean,
   ): Promise<void> {
     const library = this.#library!;
@@ -394,6 +583,7 @@ export class Runner {
     }
 
     let canReachSongs = true;
+    const webSeries = new Set(webSeriesNames(library.titles.values()));
     const items = groupItems(ask);
     const perRound = ITEMS_PER_QUESTION * PARALLEL;
     for (let i = 0; i < items.length && active(); i += perRound) {
@@ -409,7 +599,9 @@ export class Runner {
         { length: Math.ceil(part.length / ITEMS_PER_QUESTION) },
         (_, n) => part.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
       );
-      const answers = (await Promise.all(questions.map((q) => askTwice(backend, q)))).flat();
+      const answers = (
+        await Promise.all(questions.map((q) => askTwice(backend, q, [...webSeries])))
+      ).flat();
       const found: Identified[] = [];
       const looked: Looked[] = [];
       for (const [n, item] of part.entries())
@@ -430,6 +622,7 @@ export class Runner {
             ? { id: series, list: await listOf(sources, series) }
             : null;
         const { titleId, newTitle } = result;
+        if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
         if (newTitle?.kind === "music-video" && newTitle.performer && active() && canReachSongs)
           try {
             result.newTitle = withSong(newTitle, await backend.song(newTitle), Date.now());
@@ -452,11 +645,7 @@ export class Runner {
   }
 
   /** Brings the lists of movies up to date, which shows what is missing and what is announced. */
-  async #listFilms(
-    backend: Backend,
-    { sources }: Awaited<ReturnType<Backend["settings"]>>,
-    active: () => boolean,
-  ): Promise<void> {
+  async #listFilms(backend: Backend, { sources }: Settings, active: () => boolean): Promise<void> {
     const library = this.#library!;
     const wanted = this.#wantedFilms(library);
     if (wanted.length === 0) return;
@@ -549,7 +738,7 @@ export class Runner {
 
   async #refresh(
     backend: Backend,
-    { sources, country }: Awaited<ReturnType<Backend["settings"]>>,
+    { sources, country }: Settings,
     active: () => boolean,
   ): Promise<void> {
     while (active()) {
@@ -583,10 +772,14 @@ const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
 });
 
 /** Asks again about items without a usable answer, and then falls back to the file name. */
-async function askTwice(backend: Backend, items: QuestionItem[]): Promise<Answer[]> {
-  const answers = await backend.ask(items);
+async function askTwice(
+  backend: Backend,
+  items: QuestionItem[],
+  webSeries: string[],
+): Promise<Answer[]> {
+  const answers = await backend.ask(items, webSeries);
   const open = items.filter((_, n) => !answers[n]);
-  const second = open.length > 0 ? await backend.ask(open) : [];
+  const second = open.length > 0 ? await backend.ask(open, webSeries) : [];
   return items.map(
     (item, n) => answers[n] ?? second[open.indexOf(item)] ?? answerFromName(item.files[0]!),
   );

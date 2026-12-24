@@ -5,6 +5,8 @@
  */
 import {
   fileTitle,
+  inListOrder,
+  videoName,
   isDisc,
   episodesOf,
   isExtra,
@@ -123,6 +125,34 @@ export function nextOf(
   const watched = watchedEpisodes(items, targetKey(target), files);
   return nextEpisode({ files, watched, today: localDay(), ...(episodes && { episodes }) });
 }
+
+/**
+ * What to play of a series that has no episode numbers: the first unwatched video after the one
+ * that was watched last, in the order of its page.
+ */
+export function nextVideo(
+  library: LibraryIndex,
+  items: ProfileItems,
+  target: ItemTarget,
+): { file: LibraryFile; started: boolean } | null {
+  const files = filesOf(library, target).filter(
+    (file) => !file.missing && !isExtra(file.role) && episodesOf(file).length === 0,
+  );
+  const order = inListOrder(files, namesOf(library, target));
+  let last = { position: -1, time: 0 };
+  for (const [position, file] of order.entries()) {
+    const time = watchedAt(items, file);
+    if (time !== null && time >= last.time) last = { position, time };
+  }
+  const isNew = (file: LibraryFile) => watchedAt(items, file) === null;
+  const file = order.slice(last.position + 1).find(isNew) ?? order.find(isNew);
+  return file ? { file, started: last.position >= 0 } : null;
+}
+
+const namesOf = (library: LibraryIndex, target: ItemTarget): string[] => {
+  const title = target.type === "title" ? library.titles.get(target.id) : undefined;
+  return [title?.name, title?.originalName, title?.englishName].filter((name) => name != null);
+};
 
 export interface InProgress {
   target: ItemTarget;
@@ -287,7 +317,10 @@ export function commands(library: LibraryIndex, watching: Watching) {
     }
     const next = nextOf(library, items, target);
     const file = next.state === "play" ? filesOf(library, target).find(isFile(next.fileId)) : null;
-    if (file) void playFile(file);
+    const other = next.state === "none" ? nextVideo(library, items, target)?.file : null;
+    if (file ?? other) void playFile((file ?? other)!);
+    else if (next.state === "none" && filesOf(library, target).some(({ role }) => !isExtra(role)))
+      notify({ text: `You have watched every video of ${name} in your library` });
     else if (next.state === "none") notify({ text: `${name} has no episodes in your library` });
     else if (next.state === "finished")
       notify({ text: `You have watched every episode of ${name} in your library` });
@@ -327,5 +360,7 @@ export function fileName(library: LibraryIndex, file: LibraryFile): string {
   const title = itemName(library, { type: "title", id: file.titleId });
   const episodes = episodesOf(file);
   if (isExtra(file.role)) return `${title}: ${itemName(library, { type: "file", id: file.id })}`;
-  return episodes.length > 0 ? `${title} ${episodeLabel(episodes[0]!)}` : title;
+  if (episodes.length > 0) return `${title} ${episodeLabel(episodes[0]!)}`;
+  if (file.type !== "episode") return title;
+  return `${title}: ${videoName(file.path, namesOf(library, { type: "title", id: file.titleId }))}`;
 }

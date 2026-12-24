@@ -14,8 +14,11 @@ export function reviewItems(library: LibraryIndex): ReviewItem[] {
     const [id, file] = entry;
     if (library.ignored.has(id)) continue;
     if (!file.needsReview || file.missing || file.titleId === null) continue;
-    const isNumbered = file.type === "episode" && file.episode !== null;
-    const key = isNumbered ? `series ${file.titleId}` : id;
+    // The videos of a web series rarely have a number.
+    const isTogether =
+      file.type === "episode" &&
+      (file.episode !== null || library.titles.get(file.titleId)?.isWeb === true);
+    const key = isTogether ? `series ${file.titleId}` : id;
     const item = items.get(key);
     if (item) item.files.push(entry);
     else items.set(key, { key, titleId: file.titleId, files: [entry] });

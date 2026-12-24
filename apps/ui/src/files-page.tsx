@@ -15,6 +15,7 @@ import {
   stopIgnoringFolder,
   useIgnoreChoice,
 } from "./ignored.ts";
+import { startGrouping } from "./correct-title.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
 import { href, replace, type Route } from "./route.ts";
@@ -282,6 +283,9 @@ function Files({ route, isIgnored }: { route: Route; isIgnored: boolean }) {
         <section className="choosing" aria-label="Chosen files">
           <p role="status">{plural(chosen.length, "file")} chosen</p>
           <button onClick={() => setPicked(new Set())}>Choose none</button>
+          {!isIgnored && (
+            <button onClick={() => startGrouping(chosen)}>Group into a series…</button>
+          )}
           <button className="primary" onClick={changeChosen}>
             {isIgnored ? "Stop ignoring" : "Ignore"}
           </button>

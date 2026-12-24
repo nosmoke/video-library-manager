@@ -5,13 +5,15 @@ import {
   searchable,
   type Facet,
   type FacetOption,
+  type Item,
   type Shown,
   type SortId,
 } from "@vlm/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActions } from "./actions.ts";
 import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
+import { startGrouping } from "./correct-title.tsx";
 import { Dialog } from "./dialog.tsx";
 import { formatNumber, plural } from "./text.ts";
 import { ICONS } from "./icons.ts";
@@ -19,6 +21,9 @@ import { Grid } from "./grid.tsx";
 import { LibraryStatus } from "./library-status.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { usePosterColors } from "./page-colors.ts";
+import { ChoosingPosters } from "./poster.tsx";
+import { useWholeLibrary } from "./library-index.ts";
+import { videosOf } from "./ignored.ts";
 import { RateTitles } from "./rating.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
@@ -39,6 +44,25 @@ export function BrowsePage({ route }: { route: Route }) {
   const filtersOpen = overlay === "filters";
   const canRate = items.some((item) => item.target.type === "title");
   const header = useRef<HTMLElement>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const toggle = useCallback(
+    (key: string) =>
+      setPicked((before) => {
+        const next = new Set(before);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    [],
+  );
+  const choosing = useMemo(
+    () =>
+      picked && {
+        // Only what the filters show, so that nothing is changed unseen.
+        chosen: new Set(items.flatMap(({ key }) => (picked.has(key) ? [key] : []))),
+        toggle,
+      },
+    [picked, items, toggle],
+  );
 
   const search = query.toString();
   const shownSearch = useRef(search);
@@ -76,6 +100,13 @@ export function BrowsePage({ route }: { route: Route }) {
       available: canRate,
       run: () => showOverlay("rate"),
     },
+    {
+      id: "choose",
+      label: "Choose titles to group into a series",
+      group: "Title",
+      available: items.length > 0,
+      run: () => setPicked(new Set()),
+    },
   ]);
 
   const chips = browsing.facets.flatMap((facet) =>
@@ -109,6 +140,16 @@ export function BrowsePage({ route }: { route: Route }) {
             onClick={() => showOverlay("rate")}
           >
             <Icon path={ICONS.rating} />
+          </button>
+          <button
+            className="square"
+            disabled={items.length === 0}
+            aria-pressed={choosing !== null}
+            aria-label="Choose titles to group into a series"
+            title="Choose titles to group into a series"
+            onClick={() => setPicked(choosing ? null : new Set())}
+          >
+            <Icon path={ICONS.choose} />
           </button>
           <label className="select">
             <span>Sort by</span>
@@ -156,11 +197,20 @@ export function BrowsePage({ route }: { route: Route }) {
 
       <LibraryStatus />
       {items.length > 0 ? (
-        <Grid
-          items={shown}
-          shape={info?.shape}
-          groupOf={sort === "performer" ? byPerformer : null}
-        />
+        <ChoosingPosters value={choosing}>
+          <Grid
+            // Each movie of a film series can be chosen by itself.
+            items={choosing ? items : shown}
+            shape={info?.shape}
+            groupOf={sort === "performer" ? byPerformer : null}
+          />
+          {choosing && (
+            <Chosen
+              items={items.filter(({ key }) => choosing.chosen.has(key))}
+              onClose={() => setPicked(null)}
+            />
+          )}
+        </ChoosingPosters>
       ) : (
         <Nothing
           text={
@@ -198,6 +248,27 @@ export function BrowsePage({ route }: { route: Route }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+function Chosen({ items, onClose }: { items: Item[]; onClose: () => void }) {
+  const whole = useWholeLibrary();
+  return (
+    <section className="choosing" aria-label="Chosen titles">
+      <p role="status">
+        {items.length === 0
+          ? "Choose the videos that belong together"
+          : `${plural(items.length, "title")} chosen`}
+      </p>
+      <button onClick={onClose}>Cancel</button>
+      <button
+        className="primary"
+        disabled={!items.some(({ owned }) => owned)}
+        onClick={() => startGrouping(items.flatMap(({ target }) => videosOf(target, whole)))}
+      >
+        Group into a series…
+      </button>
+    </section>
   );
 }
 

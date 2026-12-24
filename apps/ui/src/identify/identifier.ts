@@ -18,21 +18,23 @@ import { can, native } from "../platform.ts";
 import { setIdentificationWaits } from "../scanner.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
-import { askClaude, askClaudeAgain } from "./ask-claude.ts";
+import { askClaude, askClaudeAgain, askWebSeries } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import {
   readEpisodes,
   saveFilms,
+  saveGrouped,
   saveIdentified,
   saveNumbers,
   saveRefreshed,
   saveSongs,
   saveStills,
+  setWebSeries,
   titlesToRefresh,
   type Store,
 } from "./save.ts";
-import { readSharedSettings } from "../shared-settings.ts";
+import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts";
 
 export const identifier = new Runner();
 setIdentificationWaits(() => identifier.waits());
@@ -60,11 +62,13 @@ function backendFor(store: Store): Backend {
   const wikipedia = createWikipedia();
   return {
     async settings() {
-      const { tmdbKey, tmdbForClaude, ratingCountry } = await readSharedSettings(store);
+      const { tmdbKey, tmdbForClaude, ratingCountry, webSeriesCheckedAt } =
+        await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
       return {
         sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tmdbForClaude },
         country: ratingCountry,
+        groupWebSeries: webSeriesCheckedAt === null,
       };
     },
     async rootNames() {
@@ -78,6 +82,10 @@ function backendFor(store: Store): Backend {
     },
     ask: askClaude,
     askAgain: askClaudeAgain,
+    askWebSeries,
+    setWebSeries: (titleIds) => setWebSeries(store, titleIds, true, "claude"),
+    saveGrouped: (group) => saveGrouped(store, group),
+    webSeriesChecked: () => changeSharedSettings(store, { webSeriesCheckedAt: Date.now() }),
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),

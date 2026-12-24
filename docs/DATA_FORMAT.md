@@ -62,6 +62,16 @@ allowed account can read these counts, so the rules refuse any field that is not
   is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
 - `people` is null when nobody looked, and the runner then does so once. A title without known people
   has empty lists. For a series, `writers` are its creators and `directors` is empty.
+- `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
+  own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
+  limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
+- The videos of a web series rarely have numbers, and need no review for that. They are listed by the
+  date in the file name, or else by name, and are watched under `f:{fileId}`. The ID of a web series
+  that no source has follows from its name alone, without the year.
+- `webSeriesCheckedAt` in `settings/shared` is null until the runner has looked for web series among
+  what was identified before 0.8.10. Only what belongs to one is written. Videos stay where they are
+  when a person identified them, changed their title, or has it on a list of a profile's limits. The
+  marks of the others move along, and their old titles are removed.
 - `song` of a music video is null when nobody looked, and the runner then does so once. The index holds
   the name of the album, "" when none is known. `overview` is then a text from Wikipedia, and must be
   shown with the link in `song.page`. With `isCover`, the article is about the original, so `song` has

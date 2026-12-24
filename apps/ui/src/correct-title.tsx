@@ -19,10 +19,14 @@ import { formatNumber, plural } from "./text.ts";
 /** In the address of a title's page while its videos can be chosen. */
 const CHOOSING = "change";
 
-let asked: string[] | null = null;
+interface Asked {
+  fileIds: string[];
+  asSeries?: boolean;
+}
+let asked: Asked | null = null;
 const listeners = new Set<() => void>();
-function ask(fileIds: string[] | null): void {
-  asked = fileIds;
+function ask(next: Asked | null): void {
+  asked = next;
   listeners.forEach((listener) => listener());
 }
 const subscribe = (listener: () => void) => {
@@ -33,24 +37,32 @@ const subscribe = (listener: () => void) => {
 /** Opens the dialog for a single video. Of several, the title's page lets a person choose. */
 export function startCorrecting(target: ItemTarget, library: LibraryIndex): void {
   const videos = videosOf(target, library);
-  if (videos.length === 1) ask(videos);
+  if (videos.length === 1) ask({ fileIds: videos });
   else if (videos.length > 1)
     go(href("title", target.id, new URLSearchParams({ [CHOOSING]: "1" })));
 }
 
+/** Opens the dialog for putting these videos into one series. */
+export const startGrouping = (fileIds: string[]): void => ask({ fileIds, asSeries: true });
+
 /** The dialog, over any page. */
 export function Correction({ route }: { route: Route }) {
-  const fileIds = useSyncExternalStore(subscribe, () => asked);
+  const now = useSyncExternalStore(subscribe, () => asked);
   const library = useLibrary();
-  if (!fileIds) return null;
+  if (!now) return null;
+  const { fileIds } = now;
   const saved = (titleId: string) => {
+    if (now.asSeries) {
+      go(href("title", titleId));
+      return;
+    }
     if (route.page !== "title" && route.page !== "file") return;
     const here: ItemTarget = { type: route.page, id: route.id ?? "" };
     const stay = here.id === titleId || videosOf(here, library).some((id) => !fileIds.includes(id));
     if (!stay) replace(href("title", titleId));
     else if (route.query.has(CHOOSING)) stopChoosing(here.id);
   };
-  return <CorrectDialog fileIds={fileIds} onSaved={saved} onClose={() => ask(null)} />;
+  return <CorrectDialog {...now} onSaved={saved} onClose={() => ask(null)} />;
 }
 
 function stopChoosing(titleId: string): void {
@@ -126,7 +138,11 @@ export function CorrectionArea({
           <button disabled={chosen.size === 0} onClick={ignoreChosen}>
             Ignore
           </button>
-          <button className="primary" disabled={chosen.size === 0} onClick={() => ask([...chosen])}>
+          <button
+            className="primary"
+            disabled={chosen.size === 0}
+            onClick={() => ask({ fileIds: [...chosen] })}
+          >
             Change…
           </button>
         </section>

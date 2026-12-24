@@ -322,3 +322,106 @@ test("songs are added to music videos once, and what another PC found stays", as
   expect(unpackTitle(await titleEntry("b")).album).toBe("First");
   expect(await read("titles", "gone")).toBeUndefined();
 });
+
+const short = (name: string, fields: object = {}) =>
+  titleSchema.parse({
+    kind: "short",
+    name,
+    source: "claude",
+    createdAt: 1,
+    updatedAt: 1,
+    ...fields,
+  });
+const otters = titleSchema.parse({
+  kind: "series", isWeb: true, name: "Told by Otters", source: "claude", createdAt: 1, updatedAt: 1,
+}); // prettier-ignore
+const group = (moves: Record<string, string>) => ({
+  titleId: "otters",
+  newTitle: otters,
+  episodes: null,
+  from: new Map(Object.entries(moves)),
+  emptied: new Set(Object.values(moves)),
+  links: Object.keys(moves).map((fileId) => ({
+    fileId,
+    link: { ...link, titleId: "otters", type: "episode" as const, needsReview: false, reviewReason: null },
+  })),
+}); // prettier-ignore
+
+test("grouped videos leave their pages, and what was watched and starred comes along", async () => {
+  await addFile("a", { titleId: "sa", type: "short", identifiedBy: "claude" });
+  await addFile("b", { titleId: "sb", type: "short", identifiedBy: "claude" });
+  for (const id of ["sa", "sb"]) await setDoc(ref("titles", id), short(id));
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  const old = { favoriteAt: 5, watched: { main: 7 }, updatedAt: 1 };
+  await setDoc(ref("profiles", "p", "items", "title_sa"), old);
+  await save.saveGrouped(store, group({ a: "sa", b: "sb" }), 9);
+
+  expect(await read("files", "a")).toMatchObject({ titleId: "otters", type: "episode" });
+  expect(await fileEntry("b")).toMatchObject({ titleId: "otters" });
+  expect(unpackTitle(await titleEntry("otters"))).toMatchObject({ isWeb: true });
+  expect([await read("titles", "sa"), await titleEntry("sa")]).toEqual([undefined, undefined]);
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({
+    favoriteAt: 5,
+    watched: { "f:a": 7 },
+  });
+  expect(await read("profiles", "p", "items", "title_sa")).toMatchObject({
+    favoriteAt: null,
+    watched: {},
+  });
+});
+
+test("grouping leaves alone what a person decided", async () => {
+  await addFile("mine", { titleId: "s1", type: "short", identifiedBy: "user" });
+  await addFile("rated", { titleId: "s2", type: "short", identifiedBy: "claude" });
+  await addFile("hidden", { titleId: "s3", type: "short", identifiedBy: "claude" });
+  await addFile("elsewhere", { titleId: "s5", type: "short", identifiedBy: "claude" });
+  await setDoc(ref("titles", "s1"), short("1"));
+  await setDoc(ref("titles", "s2"), short("2", { userFields: ["minimumAge"] }));
+  await setDoc(ref("titles", "s3"), short("3"));
+  await setDoc(ref("titles", "s4"), short("4"));
+  const limits = { alwaysHide: [{ type: "title", id: "s3" }] };
+  await setDoc(ref("profiles", "p"), { name: "P", limits, createdAt: 1, updatedAt: 1 });
+  await save.saveGrouped(store, group({ mine: "s1", rated: "s2", hidden: "s3", elsewhere: "s4" }));
+  const titles = ["mine", "rated", "hidden", "elsewhere"].map((id) => read("files", id));
+  expect((await Promise.all(titles)).map((data) => data!.titleId)).toEqual(["s1", "s2", "s3", "s5"]);
+  expect(await read("titles", "otters")).toBeUndefined();
+  expect(await read("titles", "s4")).toBeDefined();
+}); // prettier-ignore
+
+test("a group over several transactions is moved whole", async () => {
+  const ids = Array.from({ length: 70 }, (_, i) => `v${i}`);
+  await Promise.all(
+    ids.flatMap((id) => [
+      addFile(id, { titleId: `s-${id}`, type: "short", identifiedBy: "claude" }),
+      setDoc(ref("titles", `s-${id}`), short(id)),
+    ]),
+  );
+  await save.saveGrouped(store, group(Object.fromEntries(ids.map((id) => [id, `s-${id}`]))));
+  expect(await fileEntry("v69")).toMatchObject({ titleId: "otters" });
+  expect(await read("titles", "s-v69")).toBeUndefined();
+});
+
+test("a person moves a series to the web and back, and Claude cannot undo it", async () => {
+  await setDoc(ref("titles", "s"), titleSchema.parse({ ...title, kind: "series" }));
+  await save.setWebSeries(store, ["s"], true, "claude");
+  expect(unpackTitle(await titleEntry("s"))).toMatchObject({ isWeb: true });
+  await save.setWebSeries(store, ["s"], false, "user");
+  await save.setWebSeries(store, ["s"], true, "claude");
+  expect(await read("titles", "s")).toMatchObject({ isWeb: false, userFields: ["isWeb"] });
+  expect(unpackTitle(await titleEntry("s"))).toMatchObject({ isWeb: false });
+});
+
+test("marks follow a video that a person puts into a series", async () => {
+  await addFile("a", { titleId: "sa", type: "short" });
+  await setDoc(ref("titles", "sa"), short("A"));
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_sa"), { watched: { main: 7 }, updatedAt: 1 });
+  await save.correctFiles(store, ["a"], { titleId: "otters", newTitle: otters, episodes: null }, () => ({
+    type: "episode",
+  }));
+  await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ watched: { "f:a": 7 } });
+  // Emptied, so nothing keeps the old title.
+  await save.removeIfUnused(store, "sa");
+  expect(await read("titles", "sa")).toBeUndefined();
+}); // prettier-ignore

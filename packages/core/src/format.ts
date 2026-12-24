@@ -90,6 +90,8 @@ export const sharedSettingsSchema = z.looseObject({
   tmdbKey: z.string().nullable().default(null),
   /** Whether Claude may see the titles and years that TMDB finds, to choose the right one. */
   tmdbForClaude: z.boolean().default(true),
+  /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
+  webSeriesCheckedAt: timestamp.nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
@@ -135,6 +137,7 @@ export const REVIEW_REASONS = [
   "second-guess",
   "no-number",
   "disagreed",
+  "grouped",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -266,6 +269,11 @@ export type Song = z.infer<typeof songSchema>;
  */
 export const titleSchema = z.looseObject({
   kind: titleKindSchema,
+  /**
+   * For a series: made for the internet, so it is in Web series and not in TV series. It is not a
+   * kind of its own, because older apps could not read that.
+   */
+  isWeb: z.boolean().default(false),
   /** The name to show. */
   name: z.string().min(1),
   originalName: z.string().nullable().default(null),

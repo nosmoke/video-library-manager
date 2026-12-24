@@ -46,17 +46,22 @@ export type FileLink = Pick<
 export type KnownTitle = Pick<
   TitleEntry,
   "kind" | "name" | "originalName" | "englishName" | "year" | "performer" | "tmdb" | "tvmaze"
->;
+> & { isWeb?: boolean };
 
-type Named = Pick<KnownTitle, "kind" | "year" | "performer">;
+type Named = Pick<KnownTitle, "kind" | "year" | "performer" | "isWeb">;
+const isWebSeries = ({ kind, isWeb }: Named) => kind === "series" && isWeb === true;
 const nameKey = (title: Named, name: string) =>
-  [
-    title.kind,
-    normalizeName(name),
-    // Songs are told apart by the artist; their years are unreliable.
-    title.kind === "music-video" ? null : title.year,
-    title.performer && normalizeName(title.performer),
-  ].join("|");
+  // When a web series began is mostly a guess, so the name alone tells which it is.
+  (isWebSeries(title)
+    ? ["web-series", normalizeName(name)]
+    : [
+        title.kind,
+        normalizeName(name),
+        // Songs are told apart by the artist; their years are unreliable.
+        title.kind === "music-video" ? null : title.year,
+        title.performer && normalizeName(title.performer),
+      ]
+  ).join("|");
 
 /** Finds titles that are already in the library, so that everything about one shares a page. */
 export class TitleFinder {
@@ -65,6 +70,8 @@ export class TitleFinder {
   /** Titles that are linked to a show in TVmaze. */
   readonly #linked = new Set<string>();
   readonly #byName = new Map<string, string>();
+  /** Series by name alone, because a person can move one between television and the web. */
+  readonly #series = new Map<string, { id: string; isWeb: boolean }>();
 
   add(id: string, title: KnownTitle): void {
     if (title.tmdb) this.#byTmdb.set(title.tmdb, id);
@@ -75,7 +82,11 @@ export class TitleFinder {
     // These have a page for each file, so a shared name means nothing.
     if (standsAlone(title.kind, "main")) return;
     for (const name of [title.name, title.originalName, title.englishName])
-      if (name) this.#byName.set(nameKey(title, name), id);
+      if (name) {
+        this.#byName.set(nameKey(title, name), id);
+        if (title.kind === "series")
+          this.#series.set(normalizeName(name), { id, isWeb: isWebSeries(title) });
+      }
   }
 
   withRefs({ ref, tvmaze }: Pick<TitleDetails, "ref" | "tvmaze">): string | undefined {
@@ -87,7 +98,10 @@ export class TitleFinder {
   }
 
   withName(title: Named, name: string): string | undefined {
-    return this.#byName.get(nameKey(title, name));
+    const known = this.#byName.get(nameKey(title, name));
+    if (known || title.kind !== "series") return known;
+    const other = this.#series.get(normalizeName(name));
+    return other && (other.isWeb || isWebSeries(title)) ? other.id : undefined;
   }
 }
 
@@ -247,27 +261,39 @@ export async function placeItem(
   const performer =
     answer.kind === "stand-up" || answer.kind === "music-video" ? (answer.performer ?? null) : null;
   const required = mustMatch(answer);
-  // Many specials and shorts are in no source, and a wrong poster is worse than none.
-  const details = required || !found.doubt ? found.details : null;
+  // The sources often lack the newest episodes of a web series, but have the right one.
+  const isPartial = answer.web === true && found.doubt === "episodes";
+  // Many specials, shorts and web series are in no source, and a wrong poster is worse than none.
+  const details = required || !found.doubt || isPartial ? found.details : null;
 
   let titleId: string | undefined;
   let newTitle: Title | null = null;
   // An extra can turn out to belong to a series instead of a movie.
   const kind: TitleKind =
-    details && required ? (details.ref?.type === "movie" ? "movie" : "series") : answer.kind;
+    details && (required || answer.kind === "series")
+      ? details.ref?.type === "movie"
+        ? "movie"
+        : "series"
+      : answer.kind;
+  const isWeb = kind === "series" && answer.web === true;
 
   if (details) {
     titleId = catalog.withRefs(details);
+    // A person may have grouped its first videos before anything was known about it.
+    if (!titleId && isWeb)
+      titleId = catalog.withName({ kind, isWeb, year: null, performer: null }, answer.title);
     if (!titleId) {
       titleId = await titleIdFor(details);
       newTitle = titleFrom(kind, details, now, filmSeriesOf(answer));
       newTitle.performer = performer;
+      newTitle.isWeb = isWeb;
     }
   }
   if (!titleId) {
     const alone = standsAlone(kind, answer.role);
     const fields = {
       kind,
+      isWeb,
       name: (alone && answer.label) || answer.title,
       year: answer.year ?? null,
       performer,
@@ -286,7 +312,8 @@ export async function placeItem(
     });
 
   const reason: ReviewReason | null =
-    (required ? found.doubt : null) ?? (answer.confidence < REVIEW_BELOW ? "unsure" : null);
+    (required || isPartial ? found.doubt : null) ??
+    (answer.confidence < REVIEW_BELOW ? "unsure" : null);
   const id = titleId;
   return {
     titleId: id,
@@ -307,13 +334,16 @@ function linkFor(
   reason: ReviewReason | null,
 ): FileLink {
   const isSeries = answer.kind === "series";
+  const isWeb = isSeries && answer.web === true;
   // The numbers in the name are certain, so they win over Claude's.
   const numbers = isSeries
     ? ((answer.role === "main" ? parseEpisode(file.path) : null) ?? answer)
     : null;
   const isEpisode = isSeries && answer.role === "main";
   const reviewReason =
-    reason ?? (isEpisode && numbers?.episode === undefined ? ("no-number" as const) : null);
+    reason ??
+    // Most web series have no numbers. Their videos are listed by name or date.
+    (isEpisode && !isWeb && numbers?.episode === undefined ? ("no-number" as const) : null);
   return {
     titleId,
     type: videoTypeOf(answer.kind, answer.role),
