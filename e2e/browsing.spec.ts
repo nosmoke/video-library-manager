@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   SECTIONS,
   buildCatalog,
+  musicOf,
   packFile,
   packTitle,
   shardOf,
@@ -15,6 +16,7 @@ import { fill, openLibrary, write } from "./library.ts";
 const sample = sampleLibrary(2000);
 const songs = [...sample.titles].filter(([, title]) => title.kind === "music-video").slice(0, 2);
 const [songId, songTitle] = songs[0]!;
+const COVER = "11111111-1111-4111-8111-111111111111";
 const WIKI = "https://en.wikipedia.org/wiki";
 for (const [, title] of songs)
   title.song = {
@@ -22,6 +24,7 @@ for (const [, title] of songs)
     page: `${WIKI}/Song`,
     album: { name: "Harbor Songs", text: "Harbor Songs is an album.", page: `${WIKI}/Album`, released: "1985-05" },
     artist: { name: title.performer!, text: "A band from nowhere.", page: `${WIKI}/Band` },
+    cover: { of: "album", releaseGroup: COVER },
     isCover: false,
     lookedAt: 1,
   }; // prettier-ignore
@@ -42,12 +45,15 @@ const inFocus = (page: Page) =>
 /** Opens the sample library on a page. */
 async function open(page: Page, address: string) {
   const library = await openLibrary(page);
-  await fill(library, sample, [withExtras.target.id, series.target.id, songId]);
+  await fill(library, sample, [withExtras.target.id, series.target.id, ...songs.map(([id]) => id)]);
   await page.goto(`/#/${address}`);
   return library;
 }
 
 test.beforeEach(clearDatabase);
+test.beforeEach(({ page }) =>
+  page.route("https://coverartarchive.org/**", (route) => route.abort()),
+);
 
 test("a section shows its titles, and back returns to the same poster", async ({ page }) => {
   await open(page, "movies");
@@ -208,9 +214,57 @@ test("a music video tells about its song, performer and album", async ({ page })
   await expect(links.first()).toHaveAttribute("href", `${WIKI}/Song`);
 
   await main.getByRole("link", { name: "Harbor Songs" }).click();
-  await expect(page.getByText("2 results")).toBeVisible();
-  await page.goto("/#/music?album=Harbor+Songs");
+  await expect(heading(page, "Harbor Songs")).toBeVisible();
+  await expect(main.getByText("2 music videos")).toBeVisible();
+  await expect(main.getByText("Harbor Songs is an album.")).toBeVisible();
+  await expect(main.locator(".file-list li > a")).toHaveCount(2);
+  await main.getByRole("link", { name: songTitle.performer!, exact: true }).click();
+  await expect(heading(page, songTitle.performer!)).toBeVisible();
+  await expect(main.getByText("A band from nowhere.")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Harbor Songs 1985" })).toBeVisible();
+  await main.getByRole("link", { name: songTitle.name, exact: true }).first().click();
+  await expect(heading(page, songTitle.name)).toBeVisible();
+  await page.goto("/#/music?album=Harbor+Songs&view=videos");
   await expect(cards(page)).toHaveCount(2);
+});
+
+test("music videos are shown by performer, album or one by one, and the last view stays", async ({
+  page,
+}) => {
+  const cover = `https://coverartarchive.org/release-group/${COVER}`;
+  await page.route(`${cover}/**`, (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>" }),
+  ); // prettier-ignore
+  await open(page, "music");
+  const view = page.getByRole("group", { name: "Show" });
+  const pressed = (name: string) =>
+    expect(view.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+  await pressed("Performers");
+  await expect(page.getByText(/^\d+ performers, \d+ music videos$/)).toBeVisible();
+  const performer = [...musicOf(catalog).performers.values()][0]!;
+  await expect(cards(page).first()).toContainText(performer.name);
+  await cards(page).first().click();
+  await expect(heading(page, performer.name)).toBeVisible();
+  await page.goBack();
+
+  await view.getByRole("button", { name: "Albums" }).click();
+  await expect(page.getByText(/^1 album, \d+ music videos$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unknown album" })).toBeVisible();
+  await expect(cards(page).first()).toContainText("Harbor Songs");
+  await expect(cards(page).first().locator("img")).toHaveAttribute("src", `${cover}/front-500`);
+  await expect(page.getByLabel("Sort by").getByRole("option", { name: "Length" })).toHaveCount(0);
+
+  // As after a restart, which opens the app at its first page.
+  await page.goto("/#/home");
+  await page.reload();
+  await expect(heading(page, "Home")).toBeVisible();
+  await page.goto("/#/music");
+  await pressed("Albums");
+  await view.getByRole("button", { name: "All videos" }).click();
+  await expect(page.getByText(/^\d+ music videos$/)).toBeVisible();
+  await page.goto("/#/home");
+  await page.goto("/#/music");
+  await pressed("All videos");
 });
 
 test("search follows typing, in either language", async ({ page }) => {

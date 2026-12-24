@@ -1,11 +1,14 @@
 /** A section such as Movies, and the search results. */
 import {
+  MUSIC_SORTS,
+  MUSIC_VIEWS,
   SORTS,
-  isFilmSeries,
+  isMusicGroup,
   searchable,
   type Facet,
   type FacetOption,
   type Item,
+  type MusicView,
   type Shown,
   type SortId,
 } from "@vlm/core";
@@ -38,8 +41,10 @@ import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { useFacets } from "./watching-parts.tsx";
 
-const byPerformer = (item: Shown) =>
-  (isFilmSeries(item) ? null : item.performer) ?? "Unknown performer";
+const byPerformer = (item: Shown) => ("performer" in item && item.performer) || "Unknown performer";
+const byAlbum = (item: Shown) => (isMusicGroup(item) ? "Albums" : "Unknown album");
+const byGroup = (item: Shown) => (isMusicGroup(item) ? "Performers" : "Unknown");
+const VIEWS = Object.entries(MUSIC_VIEWS) as [MusicView, string][];
 
 export function BrowsePage({ route: opened }: { route: Route }) {
   const route = useMemo(() => recall(opened), [opened]);
@@ -48,7 +53,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   const { page, query } = route;
   const info = isSection(page) ? SECTION_INFO[page] : null;
   const browsing = useMemo(() => browse(catalog, route, facets), [catalog, route, facets]);
-  const { items, shown, pool, selection, sort, descending } = browsing;
+  const { items, shown, pool, selection, sort, descending, view, groups } = browsing;
   usePosterColors(shown);
   const overlay = useOverlay();
   const filtersOpen = overlay === "filters";
@@ -91,8 +96,27 @@ export function BrowsePage({ route: opened }: { route: Route }) {
     remember(page, next, "sort");
     change(next);
   };
+  const showBy = (id: MusicView) => {
+    const next = new URLSearchParams(query);
+    next.set("view", id);
+    remember(page, next, "view");
+    change(next);
+  };
   const performers = useMemo(() => pool.some((item) => item.performer !== null), [pool]);
-  const sorts = (Object.keys(SORTS) as SortId[]).filter((id) => id !== "performer" || performers);
+  const sorts =
+    view && view !== "videos"
+      ? MUSIC_SORTS[view]
+      : (Object.keys(SORTS) as SortId[]).filter((id) => id !== "performer" || performers);
+  const groupOf =
+    view === null || view === "videos"
+      ? sort === "performer"
+        ? byPerformer
+        : null
+      : groups === shown.length
+        ? null
+        : view === "albums"
+          ? byAlbum
+          : byGroup;
 
   useActions(
     sorts.map((id) => ({
@@ -101,6 +125,16 @@ export function BrowsePage({ route: opened }: { route: Route }) {
       group: "Find",
       run: () => sortBy(id),
     })),
+  );
+  useActions(
+    view === null
+      ? []
+      : VIEWS.map(([id, label]) => ({
+          id: `view-${id}`,
+          label: `Music videos: ${label.toLowerCase()}`,
+          group: "Find",
+          run: () => showBy(id),
+        })),
   );
   useActions([
     {
@@ -133,7 +167,12 @@ export function BrowsePage({ route: opened }: { route: Route }) {
         <h1>{info?.label ?? "Search"}</h1>
         <p role="status">
           {info
-            ? plural(items.length, info.noun, info.plural)
+            ? [
+                groups > 0 && plural(groups, view === "albums" ? "album" : "performer"),
+                plural(items.length, info.noun, info.plural),
+              ]
+                .filter(Boolean)
+                .join(", ")
             : typed && plural(items.length, "result")}
         </p>
         <div className="tools">
@@ -187,6 +226,16 @@ export function BrowsePage({ route: opened }: { route: Route }) {
         </div>
       </header>
 
+      {view && (
+        <div className="chips seasons" role="group" aria-label="Show" data-arrows>
+          {VIEWS.map(([id, label]) => (
+            <button key={id} aria-pressed={id === view} onClick={() => showBy(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {chips.length > 0 && (
         <div className="chips">
           {chips.map(({ facet, value }) => (
@@ -209,10 +258,10 @@ export function BrowsePage({ route: opened }: { route: Route }) {
       {items.length > 0 ? (
         <ChoosingPosters value={choosing}>
           <Grid
-            // Each movie of a film series can be chosen by itself.
+            // Each movie of a film series, or video of an album, can be chosen by itself.
             items={choosing ? items : shown}
             shape={info?.shape}
-            groupOf={sort === "performer" ? byPerformer : null}
+            groupOf={choosing && view !== "videos" && view ? null : groupOf}
           />
           {choosing && (
             <Chosen

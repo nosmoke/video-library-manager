@@ -4,7 +4,7 @@ import type { Route } from "./route.ts";
 const KEY = "vlm.pageChoices";
 
 /** The parts of the address that are remembered. Those of one choice belong together. */
-const CHOICES = { sort: ["sort", "reverse"] };
+const CHOICES = { sort: ["sort", "reverse"], view: ["view"] };
 
 type Choice = keyof typeof CHOICES;
 

@@ -20,7 +20,8 @@ import type { Backend } from "../src/identify/runner.ts";
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("__PLATFORM__", "windows");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
-const { Runner, wantStill } = await import("../src/identify/runner.ts");
+const { coverFinder } = await import("../src/identify/covers.ts");
+const { Runner, coversWanted, wantStill } = await import("../src/identify/runner.ts");
 const { readClaudeOutput } = await import("../src/identify/ask-claude.ts");
 const { reviewItems } = await import("../src/identify/review-items.ts");
 const { IdentifyError } = await import("../src/identify/problem.ts");
@@ -70,6 +71,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        findCovers: false,
         youtube: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
@@ -98,6 +100,9 @@ function fakeBackend(change: Partial<Backend> = {}) {
     noStill: { has: () => false, add: () => {} },
     song: () => Promise.resolve(noSong(1)),
     saveSongs: () => Promise.resolve(),
+    covers: () => Promise.resolve(new Map()),
+    saveCovers: () => Promise.resolve(),
+    coversChecked: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
@@ -214,6 +219,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        findCovers: false,
         youtube: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
@@ -281,7 +287,13 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
   const found: unknown[] = [];
   const { backend } = fakeBackend({
     settings: () =>
-      Promise.resolve({ country: "US", groupWebSeries: false, youtube: null, sources }),
+      Promise.resolve({
+        country: "US",
+        groupWebSeries: false,
+        findCovers: false,
+        youtube: null,
+        sources,
+      }),
     ask: (items) =>
       Promise.resolve(
         items.map((): Answer => ({ kind: "series", role: "main", title: "Lost", confidence: 0.9 })),
@@ -476,6 +488,7 @@ test("lists of film series are fetched when missing or old, and removed when not
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        findCovers: false,
         youtube: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
@@ -516,6 +529,7 @@ test("titles that an older version saved are looked up once more for what is mis
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        findCovers: false,
         youtube: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
@@ -852,4 +866,121 @@ test("videos from YouTube are fetched again in time, or else removed", async () 
   expect(fail).toHaveBeenCalledTimes(1);
   expect(failing.saveYoutube.mock.calls).toEqual([["old", "gone"]]);
   expect(failing.runner.getState()).toMatchObject({ problem: null, youtubeProblem: "Used up." });
+});
+
+const song = (fields: object = {}) =>
+  title("Song", {
+    kind: "music-video",
+    performer: "The Lanterns",
+    song: { lookedAt: 1, ...fields },
+  });
+const COVER = { of: "album", releaseGroup: "11111111-1111-4111-8111-111111111111" } as const;
+
+test("covers come before still images, and are looked for once", async () => {
+  const lib = library(
+    {
+      a: file("a.mp4", { titleId: "found" }),
+      b: file("b.mp4", { titleId: "none" }),
+      c: file("c.mp4", { titleId: "has" }),
+      d: file("d.mp4", { titleId: "waiting" }),
+    },
+    {
+      found: song(),
+      none: song(),
+      has: song({ cover: COVER }),
+      waiting: title("New", { kind: "music-video", performer: "The Lanterns" }),
+    },
+  );
+  expect(coversWanted(lib)).toEqual(["found", "none"]);
+  // A song that was not looked up yet may still get a cover.
+  expect(wantStill(lib, { has: () => false } as never).map(([id]) => id)).toEqual(["a", "b"]);
+
+  const steps: string[] = [];
+  const step = (name: string) => (steps.push(name), Promise.resolve());
+  const { backend } = fakeBackend();
+  const settings = await backend.settings();
+  const runner = new Runner();
+  runner.connect({
+    ...backend,
+    settings: () => Promise.resolve({ ...settings, findCovers: true }),
+    covers: (ids) => Promise.resolve(new Map(ids.slice(0, 1).map((id) => [id, COVER]))),
+    saveCovers: (covers) => {
+      runner.update(
+        { ...lib, titles: new Map(lib.titles).set("found", song({ cover: COVER })) },
+        true,
+      );
+      return step(`covers ${[...covers.keys()].join()}`);
+    },
+    coversChecked: () => step("checked"),
+    saveSongs: (songs) => step(`songs ${[...songs.keys()].join()}`),
+    saveStills: (stills) => step(`stills ${stills.map((still) => still.fileId).join()}`),
+  });
+  runner.update(lib, false);
+  await runner.start();
+  expect(steps).toEqual(["covers found", "checked", "songs waiting", "stills b"]);
+});
+
+test("an archive that is out of reach stops nothing else", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { backend, saved } = fakeBackend();
+  const settings = await backend.settings();
+  const covers = vi.fn(() => Promise.reject(new LookupError("offline", "Away")));
+  const coversChecked = vi.fn(() => Promise.resolve());
+  const runner = new Runner();
+  runner.connect({
+    ...backend, covers, coversChecked,
+    settings: () => Promise.resolve({ ...settings, findCovers: true }),
+  }); // prettier-ignore
+  runner.update(
+    library({ a: file("a.mp4", { titleId: "t" }), b: file("b.mkv") }, { t: song() }),
+    false,
+  );
+  await runner.start();
+  await runner.start();
+  expect(saved).toEqual(["b"]);
+  expect(covers).toHaveBeenCalledTimes(1);
+  expect(coversChecked).not.toHaveBeenCalled();
+  expect(runner.getState().problem).toBeNull();
+});
+
+test("songs that are out of reach do not hold up still images", async () => {
+  const stills = vi.fn(() => Promise.resolve());
+  const { backend } = fakeBackend({
+    song: () => Promise.reject(new LookupError("offline", "Away")),
+    saveStills: stills,
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      { a: file("a.mp4", { titleId: "new" }), b: file("b.mkv", { titleId: "film" }) },
+      { new: title("New", { kind: "music-video", performer: "X" }), film: title("Film") },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(stills).toHaveBeenCalledWith([expect.objectContaining({ fileId: "b" })]);
+  expect(runner.getState().problem?.reason).toBe("offline");
+});
+
+test("a missing cover is told apart from an archive that is out of reach", async () => {
+  const single = { of: "single", releaseGroup: "22222222-2222-4222-8222-222222222222" } as const;
+  const asked: string[] = [];
+  let isUp = true;
+  const find = coverFinder((address) => {
+    asked.push(address);
+    return Promise.resolve(isUp && !address.includes(COVER.releaseGroup));
+  });
+  expect(await find([])).toBeNull();
+  expect(await find([COVER, single])).toEqual(single);
+  expect(await find([COVER])).toBeNull();
+  expect(asked).toHaveLength(3); // the missing one, a known one, and the single
+
+  isUp = false;
+  const other = { ...COVER, releaseGroup: "33333333-3333-4333-8333-333333333333" };
+  await expect(find([other])).rejects.toMatchObject({ reason: "offline" });
+  isUp = true;
+  await expect(find([other])).rejects.toMatchObject({ reason: "offline" }); // left alone for a while
+  vi.advanceTimersByTime(3_600_000);
+  expect(await find([other])).toEqual(other);
 });

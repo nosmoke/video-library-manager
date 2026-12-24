@@ -24,6 +24,7 @@ import {
   type VideoType,
 } from "./format.ts";
 import { tmdbKeyOf } from "./identify/tmdb.ts";
+import { coverPath } from "./posters.ts";
 import { shortAudio, shortSubtitles } from "./tracks.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
@@ -74,6 +75,8 @@ export interface TitleEntry {
   people: Pick<People, "directors" | "writers" | "actors"> | null;
   /** Of a song: the name, "" when none is known, or null when nobody looked. */
   album: string | null;
+  /** The year that the album came out. */
+  albumYear: number | null;
   /** A series made for the internet. */
   isWeb: boolean;
   /**
@@ -147,7 +150,9 @@ export function packTitle(title: Title): string {
     title.performer,
     title.genres.length > 0 ? title.genres : null,
     title.minimumAge,
-    title.tvmaze?.posterPath ?? title.tmdb?.posterPath ?? null,
+    title.song?.cover
+      ? coverPath(title.song.cover)
+      : (title.tvmaze?.posterPath ?? title.tmdb?.posterPath ?? null),
     Math.floor(title.createdAt / 1000),
     title.tmdb && tmdbKeyOf(title.tmdb),
     title.tvmaze && (title.tvmaze.id ?? 0),
@@ -161,6 +166,7 @@ export function packTitle(title: Title): string {
     title.song && (title.song.album?.name ?? ""),
     title.isWeb ? 1 : null,
     youtubeOf(title),
+    title.song?.album?.released ? Number(title.song.album.released.slice(0, 4)) : null,
   ]);
 }
 
@@ -191,6 +197,7 @@ export function unpackTitle(packed: string): TitleEntry {
       actors: names(at(19)),
     },
     album: text(at(20)),
+    albumYear: number(at(23)),
     isWeb: at(21) === 1,
     youtube: text(at(22)) ?? number(at(22)),
   };

@@ -19,6 +19,7 @@ import {
   withSong,
   youtubeListSchema,
   youtubeRecord,
+  type Cover,
   type EpisodeInfo,
   type EpisodeNumber,
   type FileLink,
@@ -26,6 +27,7 @@ import {
   type ProfileItem,
   type Rating,
   type Resolution,
+  type Song,
   type SongDetails,
   type Title,
   type TitleRefs,
@@ -728,6 +730,46 @@ export async function saveSongs(
       if (next !== title) transaction.set(record.ref, next);
       // Another PC may have looked meanwhile, and then only this index is behind.
       index.title(record.id, next);
+    }
+    index.write(transaction, store);
+  });
+}
+
+/** What is saved about the songs of these titles. */
+export async function readSongs(
+  { db, uid }: Store,
+  titleIds: string[],
+): Promise<Map<string, Song>> {
+  const records = await Promise.all(
+    titleIds.map((id) => getDoc(doc(db, libraryPath(uid, "titles", id)))),
+  );
+  return new Map(
+    records.flatMap((record): [string, Song][] => {
+      const song = titleSchema.safeParse(record.data()).data?.song;
+      return song ? [[record.id, song]] : [];
+    }),
+  );
+}
+
+/** Adds covers to songs that were looked up already, and changes nothing else about them. */
+export async function saveCovers(
+  store: Store,
+  covers: ReadonlyMap<string, Cover>,
+  now = Date.now(),
+): Promise<void> {
+  if (covers.size === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      [...covers.keys()].map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const record of records) {
+      const title = titleSchema.safeParse(record.data()).data;
+      if (!title?.song) continue;
+      // Another PC may have found it meanwhile, and then only this index is behind.
+      const song = { ...title.song, cover: title.song.cover ?? covers.get(record.id)! };
+      if (!title.song.cover) transaction.update(record.ref, { song, updatedAt: now });
+      index.title(record.id, { ...title, song });
     }
     index.write(transaction, store);
   });

@@ -1,4 +1,12 @@
-import { isFilmSeries, posterAddress, type FilmSeries, type Item, type Shown } from "@vlm/core";
+import {
+  isFilmSeries,
+  isMusicGroup,
+  posterAddress,
+  type FilmSeries,
+  type Item,
+  type MusicGroup,
+  type Shown,
+} from "@vlm/core";
 import { createContext, use, useState } from "react";
 import { useStill } from "./catalog.ts";
 import { ICONS } from "./icons.ts";
@@ -79,6 +87,17 @@ export function filmSeriesPoster({ key, name, posterPath, movies }: FilmSeries) 
   };
 }
 
+const musicPoster = ({ key, name, pictured }: MusicGroup) => ({
+  key,
+  name,
+  posterPath: pictured.posterPath,
+  stillFrom: pictured.stillFrom,
+});
+
+/** What stands for one item in a list, or for several that are shown as one. */
+export const pictureOf = (shown: Shown) =>
+  isFilmSeries(shown) ? filmSeriesPoster(shown) : isMusicGroup(shown) ? musicPoster(shown) : shown;
+
 /** "1976 to 1982" */
 export function yearsOf({ movies }: FilmSeries): string | null {
   const years = movies.flatMap(({ year }) => year ?? []);
@@ -102,9 +121,39 @@ function FilmSeriesCard({ series }: { series: FilmSeries }) {
   );
 }
 
-/** A poster in a list: of an item, or of a film series. */
+export const musicHref = ({ type, id }: Pick<MusicGroup, "type" | "id">): string => href(type, id);
+
+function MusicCard({ group }: { group: MusicGroup }) {
+  const count = plural(group.videos.length, "video");
+  const isAlbum = group.type === "album";
+  const isStack = group.videos.length > 1;
+  return (
+    <a className="card" href={musicHref(group)} data-target={group.key}>
+      <span className={isStack ? "card-image stacked" : "card-image"}>
+        <Poster item={musicPoster(group)} />
+        {isAlbum && isStack && <span className="badge">{count}</span>}
+      </span>
+      <span className="card-name" dir="auto">
+        {group.name}
+      </span>
+      <span className="card-more" dir="auto">
+        {isAlbum
+          ? [group.year, group.performer ?? "Several performers"].filter(Boolean).join(" · ")
+          : count}
+      </span>
+    </a>
+  );
+}
+
+/** A poster in a list: of an item, a film series, an album or a performer. */
 export const ShownCard = ({ item }: { item: Shown }) =>
-  isFilmSeries(item) ? <FilmSeriesCard series={item} /> : <Card item={item} />;
+  isFilmSeries(item) ? (
+    <FilmSeriesCard series={item} />
+  ) : isMusicGroup(item) ? (
+    <MusicCard group={item} />
+  ) : (
+    <Card item={item} />
+  );
 
 /** While posters are being chosen, a click chooses one and does not open it. */
 export const ChoosingPosters = createContext<{

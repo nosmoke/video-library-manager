@@ -483,6 +483,9 @@ select {
 .shape-wide .poster {
   aspect-ratio: 16 / 9;
 }
+.shape-square .poster {
+  aspect-ratio: 1;
+}
 .no-poster {
   display: grid;
   place-items: end start;
@@ -771,6 +774,20 @@ select {
 }
 .people a:hover {
   text-decoration: underline;
+}
+/* The page of a performer: each album beside its videos. */
+.album {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+  margin-top: 2rem;
+}
+.album h2 {
+  margin-top: 0;
+}
+.album h2 a {
+  color: inherit;
 }
 .about-song {
   max-width: 70ch;
@@ -1606,6 +1623,10 @@ details {
   }
   .page-header h1 {
     font-size: 1.8rem;
+  }
+  .album {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 1rem;
   }
   /* The name is beside the poster, and the rest below both. */
   .title-page > header > div {

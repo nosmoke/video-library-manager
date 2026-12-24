@@ -29,6 +29,7 @@ export interface Item {
   performer: string | null;
   /** The album of a song. */
   album: string | null;
+  albumYear: number | null;
   year: number | null;
   language: string | null;
   genres: string[];
@@ -115,6 +116,7 @@ function fileItem(file: CatalogFile): Item {
     isWeb: false,
     performer: null,
     album: null,
+    albumYear: null,
     year: null,
     language: null,
     genres: [],
@@ -154,6 +156,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     isWeb: title.kind === "series" && title.isWeb,
     performer: title.performer,
     album: title.album || null,
+    albumYear: title.albumYear,
     year: title.year,
     language: title.language,
     genres: title.genres,

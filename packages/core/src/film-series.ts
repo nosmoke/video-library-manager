@@ -2,6 +2,7 @@
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
 import { sortItems, type SortId } from "./browse.ts";
 import { normalizeName } from "./identify/names.ts";
+import { isMusicGroup, type MusicGroup } from "./music.ts";
 import { byDate, type FilmList, type FilmPart, type OtherMovie } from "./releases.ts";
 
 /** One film series: the movies of it that are in the library, at least one, and the others. */
@@ -19,9 +20,10 @@ export interface FilmSeries {
 }
 
 /** What a list of posters shows. */
-export type Shown = Item | FilmSeries;
+export type Shown = Item | FilmSeries | MusicGroup;
 export const isFilmSeries = (shown: Shown): shown is FilmSeries => "movies" in shown;
-export const itemsOf = (shown: Shown): Item[] => (isFilmSeries(shown) ? shown.movies : [shown]);
+export const itemsOf = (shown: Shown): Item[] =>
+  isFilmSeries(shown) ? shown.movies : isMusicGroup(shown) ? shown.videos : [shown];
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
