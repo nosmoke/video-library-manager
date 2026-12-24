@@ -172,11 +172,17 @@ test("the watched threshold is changed for every device", async ({ page }) => {
 test("title pages have the buttons, and what is watched can be filtered", async ({ page }) => {
   await open(page);
   await go(page, "title/series");
-  await page.getByRole("button", { name: "Watched Episode 1" }).click();
-  await expect(page.getByRole("button", { name: "Watched Episode 1" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  const first = page.getByRole("button", { name: "Watched Episode 1" });
+  const second = page.getByRole("button", { name: "Watched Episode 2" });
+  const colors = (button: typeof first) =>
+    button.evaluate((it) => [getComputedStyle(it).backgroundColor, getComputedStyle(it).color]);
+  await expect(first).toBeVisible();
+  const [ground, sign] = await colors(first);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  // The check is filled in, and those of the other episodes are not.
+  await expect.poll(async () => (await colors(first))[0]).not.toBe(ground);
+  expect(await colors(second)).toEqual([ground, sign]);
   const all = page.locator(".item-actions").getByRole("button", { name: "Watched" });
   await expect(all).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
@@ -192,6 +198,63 @@ test("title pages have the buttons, and what is watched can be filtered", async 
   await go(page, "home");
   await page.keyboard.press("r");
   await expect(page.getByRole("heading", { level: 1, name: "Example Series" })).toBeVisible();
+});
+
+test("each file of a movie has its own mark, also when an older version marked the movie", async ({
+  page,
+}) => {
+  const library = await openLibrary(page);
+  const files = Object.fromEntries(
+    ["Director", "Theatrical"].map((name, i) => [
+      `m${i}`,
+      JSON.stringify(["root", `m/${name}.mkv`, 1, "movie", 0]),
+    ]),
+  );
+  await write({
+    [`${library}/index/00`]: {
+      titles: { movie: JSON.stringify([0, "Example Movie"]) },
+      files,
+      updatedAt: new Date(),
+    },
+    [`${library}/profiles/first/items/title_movie`]: {
+      watched: { main: 9 },
+      updatedAt: 9,
+      syncedAt: new Date(),
+    },
+    [`${library}/profiles/first/history/one`]: {
+      fileId: "m1",
+      titleId: "movie",
+      watchKey: "main",
+      startedAt: 9,
+      completed: true,
+    },
+  });
+  await go(page, "title/movie");
+  const movie = page.locator(".item-actions").getByRole("button", { name: "Watched" });
+  const first = page.getByRole("button", { name: "Watched Director" });
+  const second = page.getByRole("button", { name: "Watched Theatrical" });
+  const expectMarks = async (...marks: boolean[]) => {
+    for (const [i, button] of [movie, first, second].entries())
+      await expect(button).toHaveAttribute("aria-pressed", String(marks[i]));
+  };
+  // The history knows which one it was.
+  await expectMarks(true, false, true);
+  await first.click();
+  await expectMarks(true, true, true);
+  await second.click();
+  await expectMarks(true, true, false);
+  await first.click();
+  await expectMarks(false, false, false);
+  await second.click();
+  await expectMarks(true, false, true);
+  await first.click();
+  await movie.click();
+  await expectMarks(false, false, false);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectMarks(true, true, true);
+  await movie.click();
+  await movie.click();
+  await expectMarks(true, true, false);
 });
 
 test("the marks that are on look different in full screen and on the title page", async ({

@@ -52,18 +52,44 @@ export function marksOf(file: ViewableFile): { target: string; keys: string[] } 
   return { target, keys: [watchKey({ type: "main" })] };
 }
 
+/** The key of one file, beside the keys of the video that it may share with other files. */
+export const copyKey = (file: Pick<ViewableFile, "id">): string =>
+  watchKey({ type: "extra", fileId: file.id });
+
+/** Whether no other file can hold the same video: extras, and what is not known for certain. */
+export function hasOwnVideo(file: ViewableFile): boolean {
+  return file.titleId === null || marksOf(file).keys[0] === copyKey(file);
+}
+
+const earlyMark = (items: ProfileItems, file: ViewableFile): number | null =>
+  items.get(targetKey({ type: "file", id: file.id }))?.watched[watchKey({ type: "main" })] ?? null;
+
 /**
- * When a file was watched, or null. A file with several episodes counts once
- * all of them are. Marks made before the file was identified still count.
+ * When the video in a file was watched, in this file or in another copy, or null. A file with
+ * several episodes counts once all of them are. Marks made before the file was identified still
+ * count.
  */
-export function watchedAt(items: ProfileItems, file: ViewableFile): number | null {
+export function videoWatchedAt(items: ProfileItems, file: ViewableFile): number | null {
   const { target, keys } = marksOf(file);
   const watched = items.get(target)?.watched ?? {};
   const times = keys.map((key) => watched[key]);
   if (times.every((time) => time !== undefined)) return Math.max(...times);
-  const early = items.get(targetKey({ type: "file", id: file.id }))?.watched;
-  return early?.[watchKey({ type: "main" })] ?? null;
+  return earlyMark(items, file);
 }
+
+/** When this very file was watched, or null. It needs the marks as markCopies returns them. */
+export function watchedAt(items: ProfileItems, file: ViewableFile): number | null {
+  if (hasOwnVideo(file)) return videoWatchedAt(items, file);
+  const { target, keys } = marksOf(file);
+  const watched = items.get(target)?.watched ?? {};
+  // An app before 0.9.12 only removes the mark of the video.
+  const at = keys.every((key) => watched[key] !== undefined) ? watched[copyKey(file)] : undefined;
+  return at ?? earlyMark(items, file);
+}
+
+/** The key under which a file's stop is kept. */
+export const stopKey = (file: ViewableFile): string =>
+  file.titleId === null ? watchKey({ type: "main" }) : copyKey(file);
 
 /** Where a person stopped in this very file, or null. Watching it later ends that. */
 export function stopOf(items: ProfileItems, file: ViewableFile): Stop | null {
@@ -71,6 +97,8 @@ export function stopOf(items: ProfileItems, file: ViewableFile): Stop | null {
   const { target, keys } = marksOf(file);
   const early = targetKey({ type: "file", id: file.id });
   const [stop] = [
+    items.get(target)?.stopped[stopKey(file)],
+    // Before 0.9.12, all copies of a video shared one place.
     items.get(target)?.stopped[keys[0]!],
     items.get(early)?.stopped[watchKey({ type: "main" })],
   ]

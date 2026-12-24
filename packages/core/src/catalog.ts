@@ -88,7 +88,7 @@ export interface Catalog {
   filesOf: ReadonlyMap<string, CatalogFile[]>;
 }
 
-const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+export const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 /** "The Harbor" is found under H. */
 export const withoutArticle = (name: string): string => name.replace(/^(the|an?)\s+(?=\S)/i, "");

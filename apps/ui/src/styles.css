@@ -780,6 +780,13 @@ select {
 .file-list li > p {
   margin: 0;
 }
+/* One of several files with the same episode. */
+.file-list .copy {
+  flex-basis: 100%;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
 .file-list .path {
   font-size: 0.85rem;
   color: var(--quiet);
@@ -1846,6 +1853,16 @@ button.link {
 }
 .file-actions button {
   padding: 0;
+}
+.file-actions [aria-pressed="false"] {
+  color: var(--quiet);
+}
+.file-actions [aria-pressed="true"] {
+  color: var(--panel);
+  background: var(--link);
+}
+.file-actions [aria-pressed="true"] .icon {
+  stroke-width: 2.6;
 }
 .item-actions button,
 .file-actions button {

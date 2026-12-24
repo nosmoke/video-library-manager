@@ -4,6 +4,7 @@ import {
   discFacet,
   stopOf,
   targetKey,
+  videoWatchedAt,
   watchedAt,
   type EpisodeInfo,
   type Facet,
@@ -235,9 +236,21 @@ export function describeGaps(gaps: readonly Gap[]): string {
 }
 
 /** Play and watched buttons for one file, such as an episode or a trailer. */
-export function FileActions({ file, name }: { file: LibraryFile; name: string }) {
+export function FileActions({
+  file,
+  copies,
+  name,
+}: {
+  /** The one to play. */
+  file: LibraryFile;
+  /** All copies of the video, when the buttons are for the video and not for this file alone. */
+  copies?: readonly LibraryFile[];
+  name: string;
+}) {
   const { watching, act } = useCommands();
-  const watched = watchedAt(watching.items, file) !== null;
+  const watched = copies
+    ? copies.some((copy) => videoWatchedAt(watching.items, copy) !== null)
+    : watchedAt(watching.items, file) !== null;
   const { player } = useLocalSettings();
   const stop = canResume(player) ? stopOf(watching.items, file) : null;
   const play = stop ? "Resume" : "Play";
@@ -268,7 +281,9 @@ export function FileActions({ file, name }: { file: LibraryFile; name: string })
         title="Watched"
         aria-pressed={watched}
         disabled={!watching.ready}
-        onClick={() => act.setWatchedByHand(file, !watched)}
+        onClick={() =>
+          copies ? act.setVideoWatched(copies, !watched) : act.setWatchedByHand(file, !watched)
+        }
       >
         <Icon path={ICONS.watched} />
       </button>

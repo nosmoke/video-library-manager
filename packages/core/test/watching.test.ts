@@ -8,6 +8,7 @@ import {
   preferredCopy,
   profileItemSchema,
   stopOf,
+  videoWatchedAt,
   watchedAt,
   type EpisodeFile,
   type PlaybackReport,
@@ -191,8 +192,8 @@ describe("marks", () => {
     const early = new Map([["file_x", item({ main: 5 })]]);
     expect(watchedAt(early, viewable({}))).toBe(5);
     const both = viewable({ type: "episode", season: 1, episode: 1, episodeEnd: 2 });
-    expect(watchedAt(new Map([["title_t", item({ s1e1: 5 })]]), both)).toBeNull();
-    expect(watchedAt(new Map([["title_t", item({ s1e1: 5, s1e2: 8 })]]), both)).toBe(8);
+    expect(videoWatchedAt(new Map([["title_t", item({ s1e1: 5 })]]), both)).toBeNull();
+    expect(videoWatchedAt(new Map([["title_t", item({ s1e1: 5, s1e2: 8 })]]), both)).toBe(8);
   });
 });
 
@@ -208,9 +209,18 @@ describe("where a video was stopped", () => {
     const movie = viewable({});
     expect(stopOf(new Map([["title_t", item(5)]]), movie)).toMatchObject({ seconds: 100, at: 5 });
     expect(stopOf(new Map([["title_t", item(5, "copy")]]), movie)).toBeNull();
-    expect(stopOf(new Map([["title_t", item(5, "x", "main", { main: 6 })]]), movie)).toBeNull();
+    expect(
+      stopOf(new Map([["title_t", item(5, "x", "main", { main: 6, "f:x": 6 })]]), movie),
+    ).toBeNull();
     // Watching it once more.
-    expect(stopOf(new Map([["title_t", item(5, "x", "main", { main: 4 })]]), movie)).not.toBeNull();
+    expect(
+      stopOf(new Map([["title_t", item(5, "x", "main", { main: 4, "f:x": 4 })]]), movie),
+    ).not.toBeNull();
+    // Finishing another copy does not end it. Each copy has its own place.
+    expect(
+      stopOf(new Map([["title_t", item(5, "x", "main", { main: 6, "f:y": 6 })]]), movie),
+    ).not.toBeNull();
+    expect(stopOf(new Map([["title_t", item(5, "x", "f:x")]]), movie)).not.toBeNull();
     // From before it was identified.
     expect(stopOf(new Map([["file_x", item(5)]]), movie)).not.toBeNull();
     const both = viewable({ type: "episode", season: 1, episode: 1, episodeEnd: 2 });
