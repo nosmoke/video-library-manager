@@ -27,7 +27,7 @@ const PROBLEMS: Record<PlayProblem, string> = {
   "folder-unreachable":
     "The library folder cannot be reached. Check that the drive or the other PC is on.",
   "file-missing": "The file is not there any more. Scan the library to update it.",
-  "player-missing": "The media player was not found. Choose it on the This PC page.",
+  "player-missing": "The media player was not found. Choose it in Settings.",
   "start-failed": "The media player could not be started.",
 };
 
