@@ -41,7 +41,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
-import { DiscFormats, OnDisc } from "./discs-page.tsx";
+import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
 import { Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { SeriesNote } from "./releases.tsx";
@@ -253,6 +253,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
           <MoveButton item={item} />
           <YoutubeButton item={item} files={files} />
         </CorrectButtons>
+        <PhysicalCopies item={item} />
         {isSeries ? (
           <Series
             files={files}
@@ -268,7 +269,6 @@ function Details({ item, route }: { item: Item; route: Route }) {
             {song && <AboutSong song={song} />}
           </>
         )}
-        <OnDisc item={item} />
       </article>
     </CorrectionArea>
   );

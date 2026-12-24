@@ -195,7 +195,7 @@ export function DiscFormats({ item }: { item: Item }) {
   return <Facts facts={[`On ${group.formats.join(" + ") || "disc"}`]} />;
 }
 
-export function OnDisc({ item }: { item: Item }) {
+export function PhysicalCopies({ item }: { item: Item }) {
   const group = useDiscsOf(item);
   return group && <DiscList discs={group.discs} />;
 }
@@ -203,7 +203,7 @@ export function OnDisc({ item }: { item: Item }) {
 function DiscList({ discs, current }: { discs: DiscGroup["discs"]; current?: string }) {
   return (
     <section className="file-list">
-      <h2>On disc</h2>
+      <h2>Physical copy</h2>
       <ul>
         {discs.map((disc) => (
           <li key={disc.id}>
