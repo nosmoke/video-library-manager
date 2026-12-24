@@ -15,7 +15,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
     "Install Claude Code from claude.com/claude-code, sign in to it once, and start again.",
   "signed-out": "Open Claude Code on this PC and sign in, or check your API key, and start again.",
   "claude-limit": "Your Claude plan has reached its limit for now.",
-  "daily-limit": "Identification goes on after the daily reset.",
+  "daily-limit": "It goes on after the daily reset, once any scan has finished.",
   "tmdb-key": "Check your TMDB key below.",
   offline: "Check the internet connection.",
   failed: "",
@@ -23,7 +23,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
 
 const WORKING = {
   identifying: "Identifying videos",
-  grouping: "Looking for web series",
+  grouping: "Looking for web series and concerts",
   stills: "Making still images",
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
@@ -45,7 +45,7 @@ const time = new Intl.DateTimeFormat(undefined, {
 export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
-  const { working, done, total, problem, retryAt, youtubeProblem } = useRunnerState();
+  const { working, done, total, problem, retryAt, waitsForScan, youtubeProblem } = useRunnerState();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
   const settings = useSharedSettings(store);
@@ -82,12 +82,21 @@ export function IdentificationPage() {
               {WORKING[working]}: {done.toLocaleString()} of {total.toLocaleString()}
             </p>
             <progress value={done} max={Math.max(1, total)} aria-label={WORKING[working]} />
+            {working !== "identifying" && waiting > 0 && (
+              <p>{waiting.toLocaleString()} videos are not identified yet. They come after this.</p>
+            )}
           </>
         ) : (
           <p role="status">
             {waiting === 0
               ? "Every video in your library has been identified."
               : `${waiting.toLocaleString()} videos are not identified yet.`}
+          </p>
+        )}
+        {waitsForScan && (
+          <p>
+            It waits until the library is scanned, and then goes on by itself.{" "}
+            <a href={href("this-pc")}>Look at the scan</a>
           </p>
         )}
         {problem && (

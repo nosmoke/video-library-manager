@@ -44,7 +44,6 @@ class World {
   used = { ...NO_COUNTS };
   resetsAt = new Date("2026-12-24T08:00:00Z");
   hold: Promise<void> | null = null;
-  identifying = false;
   /** What the next attempts to save end with. */
   failures: unknown[] = [];
 
@@ -109,7 +108,6 @@ class World {
       locations: () => this.locations,
       forget: (rootId) => void delete this.locations[rootId],
       room: () => ({ ...backgroundRoom(this.used), resetsAt: this.resetsAt }),
-      othersWait: () => this.identifying,
       storage: {
         getItem: (key) => this.storage.get(key) ?? null,
         setItem: (key, value) => void this.storage.set(key, value),
@@ -322,20 +320,45 @@ test("a scan pauses at 90% of the daily writes and continues after the reset", a
   expect(world.opened).toEqual([]);
 });
 
-test("a scan leaves half of the day to identification, and goes on once that has finished", async () => {
-  for (let i = 0; i < 900; i++) world.disks["D:\\V"]![`${i}.mkv`] = `content ${i}`;
-  world.used.writes = 7_500;
-  world.identifying = true;
-  await world.scanner.scan();
-  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
-  expect(world.used.writes).toBeLessThanOrEqual(8_000);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(world.scanner.get()).toMatchObject({ state: "paused", yields: true });
+test("a scan goes first while it runs or is paused, but not when it fails, stops or hangs", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  expect(world.scanner.goesFirst()).toBe(false);
+  world.used.writes = 18_000;
+  await world.scan();
+  expect(world.scanner.get().state).toBe("paused");
+  expect(world.scanner.goesFirst()).toBe(true);
+  world.scanner.stop();
+  expect(world.scanner.goesFirst()).toBe(false);
 
-  world.identifying = false;
-  await vi.advanceTimersByTimeAsync(60_000);
-  await vi.waitFor(() => expect(world.scanner.get().state).toBe("idle"));
-  expect(world.database.size).toBe(900);
+  // A folder that is away does not hold up anything.
+  world.used.writes = 0;
+  world.locations["away"] = "E:\\V";
+  expect((await world.scan())!.problems).toHaveLength(1);
+  expect(world.scanner.goesFirst()).toBe(false);
+
+  world.disks["D:\\V"]!["b.mkv"] = "y";
+  world.failures = [new Error("broken")];
+  await world.scan();
+  expect(world.scanner.get().state).toBe("failed");
+  expect(world.scanner.goesFirst()).toBe(false);
+
+  world.memory.get = () => new Promise(() => {}) as never;
+  void world.scanner.scan();
+  expect(world.scanner.goesFirst()).toBe(true);
+  await vi.advanceTimersByTimeAsync(16 * 60_000);
+  expect(world.scanner.goesFirst()).toBe(false);
+});
+
+test("a scan that was cut off when the app closed goes on when it opens again", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x" };
+  world.hold = new Promise(() => {});
+  void world.scanner.scan();
+  await vi.waitFor(() => expect(world.scanner.get().state).toBe("saving"));
+  world.scanner.connect(null);
+  world.hold = null;
+  world.scanner = world.start();
+  await vi.waitFor(() => expect(world.files).toEqual({ "a.mkv": "present" }));
+  await vi.waitFor(() => expect(world.scanner.goesFirst()).toBe(false));
 });
 
 test("a scan says when the server does not answer, and can be stopped", async () => {
@@ -397,10 +420,10 @@ test("videos that an older version read are looked at once more for Dolby Atmos"
   for (const facts of world.memory.get("u")!.facts.values()) delete facts.atmosRead;
   world.sound["a.mkv"] = world.sound["b.Atmos.mkv"] = { channels: 6, atmos: true };
 
-  // Nothing is looked at while there is no room, and the scan does not wait for it.
+  // Nothing is looked at while there is no room.
   world.used.writes = 20_000;
   await world.scan();
-  expect(world.scanner.get().state).toBe("idle");
+  expect(world.scanner.get()).toMatchObject({ state: "paused", left: 3 });
   expect(world.tracksRead).toEqual([]);
 
   world.used.writes = 0;

@@ -288,6 +288,55 @@ test("a video plays from the review list, and does not get into the history", as
   await expect(page.locator(".rows li")).toHaveCount(0);
 });
 
+test("a scan goes first after an update of the app, also when the daily limit delays it", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await putVideos(folder, ["Movies/The.Matrix.1999.mkv"]);
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "This PC" }).first().click();
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "1 new.");
+  await page.getByRole("link", { name: "Identification" }).click();
+  await page.getByLabel("TMDB key").fill("0".repeat(32));
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+
+  await putVideos(folder, ["Movies/unclear.mkv"]);
+  const restart = async (writes: number, items: Record<string, string>) => {
+    await page.evaluate(
+      ([amount, changes]) => {
+        const usage = JSON.parse(localStorage.getItem("vlm.usage")!) as {
+          days: Record<string, { writes: number }>;
+        };
+        for (const day of Object.values(usage.days)) day.writes = amount;
+        localStorage.setItem("vlm.usage", JSON.stringify(usage));
+        for (const [key, value] of Object.entries(changes)) localStorage.setItem(key, value);
+      },
+      [writes, items] as const,
+    );
+    await page.reload();
+  };
+  await restart(17_990, { "vlm.scannedByVersion": "0.0.1" });
+  const main = page.getByRole("main");
+  await expect(main.getByText("It waits until the library is scanned")).toBeVisible({
+    timeout: 40_000,
+  });
+  await main.getByRole("link", { name: "Look at the scan" }).click();
+  await expect(main.getByText("Paused to stay within today’s free Firebase limit")).toBeVisible();
+  await expect(main.getByText("New videos are identified after the scan.")).toBeVisible();
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/scan-first.png` });
+  expect(Object.keys(await readFiles())).toEqual(["Movies/The.Matrix.1999.mkv"]);
+
+  // The next day.
+  await restart(0, { "vlm.scanContinuesAt": "1" });
+  await expect
+    .poll(async () => (await readFiles())["Movies/unclear.mkv"]?.titleId, { timeout: 40_000 })
+    .toBeTruthy();
+});
+
 test("shorts that were identified before are grouped into their web series", async ({ page }) => {
   const library = await openLibrary(page);
   const names = ["Castle - Told by Otters", "Meadow - Told by Otters", "Lamp"];

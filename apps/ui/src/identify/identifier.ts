@@ -13,12 +13,12 @@ import {
   type Cover,
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
+import { isScanNext } from "../automatic-scans.ts";
 import { services } from "../firebase.ts";
 import type { LibraryIndex } from "../library-index.ts";
 import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { collection, getDocs } from "../metered.ts";
 import { can, native } from "../platform.ts";
-import { setIdentificationWaits } from "../scanner.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { findCover } from "./covers.ts";
@@ -45,8 +45,7 @@ import {
 } from "./save.ts";
 import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts";
 
-export const identifier = new Runner();
-setIdentificationWaits(() => identifier.waits());
+export const identifier = new Runner(isScanNext);
 
 /** The archive is a free service, and slow. */
 const COVERS_TOGETHER = 4;

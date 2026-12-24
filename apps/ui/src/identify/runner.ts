@@ -1,7 +1,8 @@
 /**
- * Identifies everything that is not identified yet, in the background, and
- * then makes still images for titles without a poster. The library itself is
- * the list of work, so stopping at any point loses at most one round.
+ * All work in the background except the scan, which goes first. It brings what is in the library up
+ * to date with the newest features, then identifies everything that is not identified yet, and then
+ * makes still images for titles without a poster. The library itself is the list of work, so
+ * stopping at any point loses at most one round.
  */
 import {
   isInsideDvd,
@@ -132,6 +133,8 @@ export interface RunnerState {
   problem: IdentifyError | null;
   /** When it tries again by itself after a problem, in milliseconds since 1970. */
   retryAt: number | null;
+  /** Whether it lets a scan go first. It goes on by itself after that. */
+  waitsForScan: boolean;
   /** Why YouTube could not be used. Nothing else waits for it. */
   youtubeProblem: string | null;
 }
@@ -153,6 +156,11 @@ const MINUTE = 60_000;
 const FILMS_AFTER = 7 * 24 * 60 * MINUTE;
 /** A scan saves in many steps, so give it a moment. */
 const START_AFTER = 20_000;
+/** How often it looks whether the scan has finished. */
+const LOOK_AGAIN_AFTER = 5_000;
+
+/** Ends a run between two rounds, so that a scan can go first. */
+class ScanFirst extends Error {}
 
 /** Leaves out the separate files of a DVD, which the next scan joins into one video. */
 export function unidentified(library: LibraryIndex): [string, FileEntry][] {
@@ -315,14 +323,21 @@ export class Runner {
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
+  readonly #isScanNext: () => boolean;
   #state: RunnerState = {
     working: null,
     done: 0,
     total: 0,
     problem: null,
     retryAt: null,
+    waitsForScan: false,
     youtubeProblem: null,
   };
+
+  /** `isScanNext`: whether a scan runs or is about to. */
+  constructor(isScanNext: () => boolean = () => false) {
+    this.#isScanNext = isScanNext;
+  }
 
   getState = (): RunnerState => this.#state;
   subscribe = (listener: () => void): (() => void) => {
@@ -373,14 +388,6 @@ export class Runner {
     this.refreshSoon();
   }
 
-  /** Whether videos wait for it, and nothing but the daily limit keeps it from going on. */
-  waits(): boolean {
-    const { problem } = this.#state;
-    if (!this.#on || !this.#library?.ready || !this.#backend) return false;
-    if (problem && problem.reason !== "daily-limit") return false;
-    return unidentified(this.#library).some(([id]) => !this.#handled.has(id));
-  }
-
   #hasWork(): boolean {
     const { library, backend } = { library: this.#library, backend: this.#backend };
     if (!library?.ready || !backend) return false;
@@ -407,7 +414,7 @@ export class Runner {
     this.#round++;
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
-    this.#set({ working: null, problem: null, retryAt: null });
+    this.#set({ working: null, problem: null, retryAt: null, waitsForScan: false });
   }
 
   /** Starts at once, for example after the person fixed a problem. */
@@ -421,6 +428,11 @@ export class Runner {
     this.#run = this.#work(this.#backend, () => round === this.#round)
       .catch((error: unknown) => {
         if (round !== this.#round) return;
+        if (error instanceof ScanFirst) {
+          this.#set({ waitsForScan: true });
+          this.#startAfterScan();
+          return;
+        }
         const problem = asIdentifyError(error);
         const wait = this.#waitAfter(problem);
         this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
@@ -436,6 +448,13 @@ export class Runner {
     await this.#run;
   }
 
+  #startAfterScan(): void {
+    this.#timer = setTimeout(() => {
+      if (this.#isScanNext()) this.#startAfterScan();
+      else void this.start();
+    }, LOOK_AGAIN_AFTER);
+  }
+
   #waitAfter({ reason }: IdentifyError): number | null {
     if (reason === "claude-limit") return 30 * MINUTE;
     if (reason === "offline") return 5 * MINUTE;
@@ -444,7 +463,9 @@ export class Runner {
     return null;
   }
 
+  /** Called before each round of work. */
   #needRoom(writes: number, reads: number): void {
+    if (this.#isScanNext()) throw new ScanFirst();
     const room = this.#backend!.room();
     if (room.writes >= writes && room.reads >= reads) return;
     throw new IdentifyError(
@@ -454,26 +475,41 @@ export class Runner {
   }
 
   async #work(backend: Backend, active: () => boolean): Promise<void> {
+    if (this.#isScanNext()) throw new ScanFirst();
     const settings = await backend.settings();
     this.#hasYoutube = settings.youtube !== null;
-    await this.#numberByTitle(backend, active);
-    if (active() && settings.groupWebSeries) await this.#groupWebSeries(backend, settings, active);
-    if (active() && settings.findConcerts) await this.#findConcerts(backend, active);
-    if (active() && settings.findCovers) await this.#findCovers(backend, active);
+    let skipped: unknown = null;
+    /** One step that cannot be done now, such as while Wikipedia is down, holds up no other. */
+    const update = async (step: () => Promise<void>) => {
+      if (!active()) return;
+      try {
+        await step();
+      } catch (error) {
+        if (error instanceof ScanFirst) throw error;
+        if (!/^(offline|failed)$/.test(asIdentifyError(error).reason)) throw error;
+        console.warn("An update of the library has to wait", error);
+        skipped ??= error;
+      }
+    };
+
+    // First what new features need from the videos that are identified already.
+    await update(() => this.#numberByTitle(backend, active));
+    if (settings.groupWebSeries)
+      await update(() => this.#groupWebSeries(backend, settings, active));
+    if (settings.findConcerts) await update(() => this.#findConcerts(backend, active));
+    if (settings.findCovers) await update(() => this.#findCovers(backend, active));
+    await update(() => this.#findSongs(backend, active));
+    await update(() => this.#renew(backend, settings, active));
+    await update(() => this.#listFilms(backend, settings, active));
+
     if (active()) await this.#identify(backend, settings, active);
-    if (active()) await this.#listFilms(backend, settings, active);
-    // Before the still images, because a song with a cover needs none.
-    let offline: LookupError | null = null;
-    if (active())
-      await this.#findSongs(backend, active).catch((error: unknown) => {
-        if (!(error instanceof LookupError)) throw error;
-        offline = error;
-      });
+    // Those that could not be looked up meanwhile. A song with a cover needs no still image.
+    await update(() => this.#findSongs(backend, active));
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     if (active()) await this.#listVideos(backend, settings, active);
-    // Songs are tried again soon.
-    if (active() && offline) throw offline;
+    // It is tried again soon.
+    if (active() && skipped) throw skipped;
   }
 
   /**
@@ -973,33 +1009,47 @@ export class Runner {
       .slice(0, 50);
   }
 
-  async #refresh(
-    backend: Backend,
-    { sources, country }: Settings,
-    active: () => boolean,
-  ): Promise<void> {
+  /** Adds what newer versions know about titles. */
+  async #renew(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
+    while (active()) {
+      const old = this.#outdated();
+      if (old.length === 0) return;
+      this.#needRoom(200, 200);
+      await this.#fetchAll(backend, settings, old);
+    }
+  }
+
+  /** Keeps what comes from TMDB and TVmaze up to date. */
+  async #refresh(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
     while (active()) {
       this.#needRoom(200, 200);
-      let due = await backend.toRefresh();
-      if (due.length === 0) due = this.#outdated();
+      const due = await backend.toRefresh();
       if (due.length === 0) {
         this.#lastRefresh = Date.now();
         return;
       }
-      this.#set({ working: "refreshing", done: 0, total: due.length });
-      const fresh = [];
-      const files = new Map<string, FileEntry[]>(due.map(({ id }) => [id, []]));
-      for (const file of this.#library!.files.values())
-        if (file.role === "main") files.get(file.titleId ?? "")?.push(file);
-      for (const { id, ...refs } of due) {
-        const details = await fetchAgain(sources, refs, files.get(id)!, country);
-        const episodes = details && (await episodesFor(sources, details));
-        this.#renewed.add(id);
-        fresh.push({ id, details, episodes });
-        this.#set({ done: fresh.length });
-      }
-      await backend.saveRefreshed(fresh);
+      await this.#fetchAll(backend, settings, due);
     }
+  }
+
+  async #fetchAll(
+    backend: Backend,
+    { sources, country }: Settings,
+    titles: ({ id: string } & TitleRefs)[],
+  ): Promise<void> {
+    this.#set({ working: "refreshing", done: 0, total: titles.length });
+    const fresh = [];
+    const files = new Map<string, FileEntry[]>(titles.map(({ id }) => [id, []]));
+    for (const file of this.#library!.files.values())
+      if (file.role === "main") files.get(file.titleId ?? "")?.push(file);
+    for (const { id, ...refs } of titles) {
+      const details = await fetchAgain(sources, refs, files.get(id)!, country);
+      const episodes = details && (await episodesFor(sources, details));
+      this.#renewed.add(id);
+      fresh.push({ id, details, episodes });
+      this.#set({ done: fresh.length });
+    }
+    await backend.saveRefreshed(fresh);
   }
 }
 
