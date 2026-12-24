@@ -94,7 +94,7 @@ December 2026:
   title may be wrong.
 - An extra is never looked up by its own name, only the movie or series it belongs to.
 - Scanning and identification share the free daily limit: while videos wait to be identified, a scan
-  uses at most 40% of the day's writes, and both stop at 80%.
+  uses at most 40% of the day's writes, and both stop at 90%.
 - Of TMDB's results, Claude sees only the title, the original title and the year, to choose the right
   one when the year and the running time do not settle it. Descriptions, reviews and images are never
   sent, and nothing is used to train a model. `choices.ts` is the only place that does this, and a

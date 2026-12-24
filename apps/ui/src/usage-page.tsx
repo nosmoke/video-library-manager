@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_SHARE,
   DAILY_LIMITS,
   MONTHLY_LIMITS,
   STORAGE_LIMIT,
@@ -105,8 +106,8 @@ export function UsagePage() {
       </p>
       <h2>Today</h2>
       <p>
-        {reset(daily)}. Scans and identification pause at 80%, so that everything else keeps
-        working.
+        {reset(daily)}. Scans and identification pause at {percent(BACKGROUND_SHARE)}, so that
+        everything else keeps working.
       </p>
       <div className="limits">
         <Limit

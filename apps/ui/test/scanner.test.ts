@@ -292,15 +292,15 @@ test("a PC without a memory recognises the library without reading its records",
   expect(world.contentReads).toBe(1);
 });
 
-test("a scan pauses at 80% of the daily writes and continues after the reset", async () => {
+test("a scan pauses at 90% of the daily writes and continues after the reset", async () => {
   const names = Array.from({ length: 1000 }, (_, n) => `${n}.mkv`);
   world.disks["D:\\V"] = Object.fromEntries(names.map((name, n) => [name, `content ${n}`]));
-  world.used.writes = 15_500;
+  world.used.writes = 17_500;
   await world.scan();
   const status = world.scanner.get();
   expect(status).toMatchObject({ state: "paused" });
-  expect(world.used.writes).toBeLessThanOrEqual(16_000);
-  expect(world.used.writes).toBeGreaterThan(15_900);
+  expect(world.used.writes).toBeLessThanOrEqual(18_000);
+  expect(world.used.writes).toBeGreaterThan(17_900);
   const savedFirst = world.database.size;
   expect(status).toMatchObject({ left: 1000 - savedFirst });
   world.opened = [];
@@ -550,7 +550,7 @@ test("a folder's files can be taken out of the library", async () => {
   await world.scan();
   expect(await world.scanner.removeFiles("r")).toBe(true);
   expect(world.files).toEqual({ "b.mkv": "present" });
-  world.used.deletes = 16_000;
+  world.used.deletes = 18_000;
   expect(await world.scanner.removeFiles("s")).toBe(false);
   expect(world.scanner.get()).toMatchObject({ state: "failed" });
 });
