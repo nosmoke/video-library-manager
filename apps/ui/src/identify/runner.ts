@@ -22,6 +22,7 @@ import {
   placeItem,
   withEpisodeTitle,
   type Answer,
+  type Cover,
   type EpisodeInfo,
   type FileEntry,
   type FilmList,
@@ -65,6 +66,8 @@ export interface Backend {
     sources: Sources;
     country: string;
     groupWebSeries: boolean;
+    /** Whether songs that were looked up before may have covers. */
+    findCovers: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load"> | null;
   }>;
@@ -94,6 +97,11 @@ export interface Backend {
   /** What is known about the song of a music video. Fails only when it is out of reach. */
   song(title: SongName): Promise<SongDetails>;
   saveSongs(songs: ReadonlyMap<string, SongDetails>): Promise<void>;
+  /** The covers of songs that were looked up already. Fails only when they are out of reach. */
+  covers(titleIds: string[]): Promise<ReadonlyMap<string, Cover>>;
+  saveCovers(covers: ReadonlyMap<string, Cover>): Promise<void>;
+  /** Remembers, for every device, that all songs were searched for covers. */
+  coversChecked(): Promise<void>;
   toRefresh(): Promise<({ id: string } & TitleRefs)[]>;
   saveRefreshed(
     fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
@@ -126,6 +134,10 @@ const STILLS_AT_ONCE = 60;
 const FILMS_AT_ONCE = 50;
 /** Each takes a few seconds, so that a stop does not lose much. */
 const SONGS_AT_ONCE = 20;
+/** Many together, because only those with a cover are written, and their index records once. */
+const COVERS_AT_ONCE = 100;
+/** When covers are out of reach, everything else goes on without them. */
+const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
 /** New movies are announced long before they are out, but dates often move. */
 const FILMS_AFTER = 7 * 24 * 60 * MINUTE;
@@ -140,14 +152,14 @@ export function unidentified(library: LibraryIndex): [string, FileEntry][] {
   );
 }
 
-/** One file for each title that has neither a poster nor a still image. */
+/** One file for each title that has neither a poster nor a still image. A song may still get a cover. */
 export function wantStill(library: LibraryIndex, skip: Backend["noStill"]): [string, FileEntry][] {
   const chosen = new Map<string, [string, FileEntry]>();
   const done = new Set<string>();
   for (const [id, file] of library.files) {
     if (library.ignored.has(id)) continue;
     const title = file.titleId === null ? undefined : library.titles.get(file.titleId);
-    if (!title || title.posterPath) continue;
+    if (!title || title.posterPath || isSongWanted(title)) continue;
     if (file.hasThumbnail) done.add(file.titleId!);
     if (file.missing || skip.has(id)) continue;
     const best = chosen.get(file.titleId!)?.[1];
@@ -168,10 +180,17 @@ export function filmsDue(
   };
 }
 
+const isSongWanted = ({ kind, album, performer }: TitleEntry): boolean =>
+  kind === "music-video" && album === null && Boolean(performer);
+
 /** Music videos whose song was not looked up yet. */
 export const songsWanted = ({ titles }: Pick<LibraryIndex, "titles">): string[] =>
-  [...titles].flatMap(([id, { kind, album, performer }]) =>
-    kind === "music-video" && album === null && performer ? [id] : [],
+  [...titles].flatMap(([id, title]) => (isSongWanted(title) ? [id] : []));
+
+/** Music videos whose song is known, but no cover. */
+export const coversWanted = ({ titles }: Pick<LibraryIndex, "titles">): string[] =>
+  [...titles].flatMap(([id, { kind, album, posterPath }]) =>
+    kind === "music-video" && album !== null && !posterPath ? [id] : [],
   );
 
 /** Episodes without numbers in the file name, by series. Their numbers are missing or a guess. */
@@ -262,6 +281,8 @@ export class Runner {
   readonly #renewed = new Set<string>();
   /** And for the songs of music videos. */
   readonly #sung = new Set<string>();
+  /** When covers were out of reach. */
+  #noCovers = 0;
   /** And for web series in YouTube, with how many videos they had. */
   readonly #sought = new Map<string, number>();
   #lastYoutube = 0;
@@ -296,6 +317,7 @@ export class Runner {
     this.#compared.clear();
     this.#renewed.clear();
     this.#sung.clear();
+    this.#noCovers = 0;
     this.#sought.clear();
     this.#lastYoutube = 0;
     this.#listed.clear();
@@ -411,12 +433,21 @@ export class Runner {
     this.#hasYoutube = settings.youtube !== null;
     await this.#numberByTitle(backend, active);
     if (active() && settings.groupWebSeries) await this.#groupWebSeries(backend, settings, active);
+    if (active() && settings.findCovers) await this.#findCovers(backend, active);
     if (active()) await this.#identify(backend, settings, active);
     if (active()) await this.#listFilms(backend, settings, active);
+    // Before the still images, because a song with a cover needs none.
+    let offline: LookupError | null = null;
+    if (active())
+      await this.#findSongs(backend, active).catch((error: unknown) => {
+        if (!(error instanceof LookupError)) throw error;
+        offline = error;
+      });
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
-    if (active()) await this.#findSongs(backend, active);
     if (active()) await this.#listVideos(backend, settings, active);
+    // Songs are tried again soon.
+    if (active() && offline) throw offline;
   }
 
   /**
@@ -753,6 +784,31 @@ export class Runner {
       if (ready.length === STILLS_AT_ONCE) await save();
     }
     await save();
+  }
+
+  /** Finds covers for the songs that were looked up before the app knew them, once. */
+  async #findCovers(backend: Backend, active: () => boolean): Promise<void> {
+    const wanted = coversWanted(this.#library!);
+    if (wanted.length === 0 || Date.now() - this.#noCovers < COVERS_AGAIN) return;
+    this.#set({ working: "refreshing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length; i += COVERS_AT_ONCE) {
+      if (!active()) return;
+      const part = wanted.slice(i, i + COVERS_AT_ONCE);
+      this.#needRoom(part.length + 32, 2 * part.length);
+      let covers: ReadonlyMap<string, Cover>;
+      try {
+        covers = await backend.covers(part);
+      } catch (error) {
+        if (!(error instanceof LookupError)) throw error;
+        console.warn("Covers cannot be looked up now", error);
+        this.#noCovers = Date.now();
+        return;
+      }
+      if (this.#backend !== backend) return;
+      await backend.saveCovers(covers);
+      this.#set({ done: i + part.length });
+    }
+    if (active()) await backend.coversChecked();
   }
 
   /** Looks up the songs that were identified before the app did so, or while it could not. */

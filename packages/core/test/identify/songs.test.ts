@@ -2,6 +2,9 @@ import { expect, test } from "vitest";
 import {
   buildCatalog,
   createWikipedia,
+  posterAddress,
+  songSchema,
+  withCover,
   noSong,
   packTitle,
   searchCatalog,
@@ -18,10 +21,13 @@ const date = (time: string, precision: number) => ({
   rank: "normal",
   mainsnak: { datavalue: { value: { time: `+${time}T00:00:00Z`, precision } } },
 });
+const group = (id: string) => ({ rank: "normal", mainsnak: { datavalue: { value: id } } });
+const HARBOR = "11111111-1111-4111-8111-111111111111";
+const BOATS = "22222222-2222-4222-8222-222222222222";
 const ENTITIES: Record<string, object> = {
-  Q1: { labels: { en: { value: "Paper Boats" } }, claims: { P31: [item("Q134556")], P175: [item("Q10")], P577: [date("1985-00-00", 9)], P136: [item("Q20")], P676: [item("Q11")], P86: [item("Q11"), item("Q12")] } },
+  Q1: { labels: { en: { value: "Paper Boats" } }, claims: { P31: [item("Q134556")], P175: [item("Q10")], P577: [date("1985-00-00", 9)], P136: [item("Q20")], P676: [item("Q11")], P86: [item("Q11"), item("Q12")], P436: [group(BOATS)] } },
   Q2: { labels: { en: { value: "Paper Boats" } }, claims: { P31: [item("Q482994")], P175: [item("Q10")] } },
-  Q3: { labels: { en: { value: "Glass Rain" } }, claims: { P31: [item("Q134556")], P175: [item("Q11")], P577: [date("1970-02-00", 10)] } },
+  Q3: { labels: { en: { value: "Glass Rain" } }, claims: { P31: [item("Q134556")], P175: [item("Q11")], P577: [date("1970-02-00", 10)], P436: [group(HARBOR)] } },
   Q4: { labels: { he: { value: "גשם" } }, claims: { P175: [item("Q13")], P361: [item("Q30")], P577: [date("2013-05-27", 11)] } },
   Q10: { labels: { mul: { value: "The Lanterns" } }, aliases: { en: [{ value: "Lanterns UK" }] }, sitelinks: { enwiki: { title: "The Lanterns (band)" } } },
   Q11: { labels: { en: { value: "Ada Reed" } }, sitelinks: { enwiki: { title: "Ada Reed" } } },
@@ -29,7 +35,7 @@ const ENTITIES: Record<string, object> = {
   Q13: { labels: { en: { value: "Dana Finch" }, he: { value: "דנה פינץ׳" } }, sitelinks: { hewiki: { title: "דנה" } } },
   Q20: { labels: { en: { value: "synth-pop" } } },
   Q30: { labels: { he: { value: "חורף" } }, sitelinks: {} },
-  Q40: { claims: { P577: [date("1985-05-31", 11), date("1984-01-01", 6)] } },
+  Q40: { claims: { P577: [date("1985-05-31", 11), date("1984-01-01", 6)], P436: [group(HARBOR), group("not a number")] } },
 }; // prettier-ignore
 const page = (title: string, id: string, extract: string, content = "", language = "en") => ({
   title,
@@ -86,7 +92,18 @@ function fake(status: number[] = []) {
         answer = {
           entities: Object.fromEntries(at("ids").split("|").map((id) => [id, ENTITIES[id]])),
         }; // prettier-ignore
-      else if (at("action") === "wbgetclaims") answer = ENTITIES[at("entity")]!;
+      else if (at("prop") === "pageprops")
+        answer = {
+          query: {
+            normalized: [{ from: "boats", to: "Boats" }],
+            redirects: [{ from: "Boats", to: "Paper Boats" }],
+            pages: [
+              { title: "Paper Boats", pageprops: { wikibase_item: "Q1" } },
+              { title: "Harbor (The Lanterns album)", pageprops: { wikibase_item: "Q40" } },
+              { title: "Gone", missing: true },
+            ],
+          },
+        };
       else if (at("list") === "search")
         answer = {
           query: {
@@ -106,7 +123,7 @@ function fake(status: number[] = []) {
   });
   const song = (name: string, performer: string | null, more: Partial<SongName> = {}) =>
     wikipedia.song({ name, performer, originalName: null, language: null, ...more }, 5);
-  return { song, asked, waited };
+  return { song, coversOf: wikipedia.coversOf, asked, waited };
 }
 
 test("a song is found with its performer, album, exact date, genres and writers", async () => {
@@ -126,12 +143,17 @@ test("a song is found with its performer, album, exact date, genres and writers"
         text: "The Lanterns are a band.",
         page: "https://en.wikipedia.org/wiki/The%20Lanterns%20(band)",
       },
+      cover: null,
       isCover: false,
       lookedAt: 5,
     },
     overview: "A song by the Lanterns.\nIt was a hit.",
     genres: ["Synth-pop"],
     writers: ["Ada Reed", "Tom Vale"],
+    covers: [
+      { of: "album", releaseGroup: HARBOR },
+      { of: "single", releaseGroup: BOATS },
+    ],
   });
   expect(asked.every(({ protocol }) => protocol === "https:")).toBe(true);
 });
@@ -140,6 +162,7 @@ test("a cover gets the text about the song, but not the dates of the original", 
   const { song } = fake();
   const found = await song("Glass Rain", "The Lanterns");
   expect(found.overview).toMatch(/covered/);
+  expect(found.covers).toEqual([]);
   expect(found.song).toMatchObject({
     isCover: true,
     released: null,
@@ -202,4 +225,50 @@ test("what a person typed stays, and the album is in the index and in search", a
   const catalog = buildCatalog(new Map([["t", unpackTitle(packTitle(title))]]), new Map());
   expect(searchCatalog(catalog, "harbor")).toHaveLength(1);
   expect(catalog.items[0]).toMatchObject({ album: "Harbor", writers: ["Ada Reed", "Tom Vale"] });
+});
+
+test("the covers of songs that were looked up before are found with few questions", async () => {
+  const { coversOf, asked } = fake();
+  const song = (article: string | null, album: string | null, more = {}) =>
+    songSchema.parse({
+      page: article && `https://en.wikipedia.org/wiki/${article}`,
+      album: album && { name: "An album", page: `https://en.wikipedia.org/wiki/${album}` },
+      lookedAt: 1,
+      ...more,
+    });
+  const album = { of: "album", releaseGroup: HARBOR };
+  const single = { of: "single", releaseGroup: BOATS };
+  const found = await coversOf(
+    new Map([
+      ["both", song("Paper_Boats", "Harbor_(The%20Lanterns%20album)")],
+      ["redirected", song("boats", null)],
+      ["gone", song("Gone", null)],
+      ["nothing", song(null, null)],
+      ["cover", song("Paper_Boats", null, { isCover: true })],
+    ]),
+  );
+  expect(Object.fromEntries(found)).toEqual({
+    both: [album, single],
+    redirected: [single],
+    gone: [],
+    nothing: [],
+  });
+  expect(asked).toHaveLength(2);
+});
+
+test("a cover is the poster, from the album or the single", async () => {
+  const video = titleSchema.parse({
+    kind: "music-video", name: "Paper Boats", source: "claude", createdAt: 1, updatedAt: 1,
+  }); // prettier-ignore
+  const details = await fake().song("Paper Boats", "The Lanterns");
+  const [album, single] = details.covers;
+  const entry = unpackTitle(packTitle(withSong(video, withCover(details, album!), 5)));
+  expect(entry).toMatchObject({ posterPath: `album:${HARBOR}`, albumYear: 1985 });
+  expect(posterAddress(entry.posterPath, "large")).toBe(
+    `https://coverartarchive.org/release-group/${HARBOR}/front-500`,
+  );
+  const other = unpackTitle(packTitle(withSong(video, withCover(details, single!), 5)));
+  expect(posterAddress(other.posterPath, "colors")).toBe(
+    `https://coverartarchive.org/release-group/${BOATS}/front-250`,
+  );
 });

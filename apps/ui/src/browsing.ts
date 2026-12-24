@@ -1,17 +1,22 @@
 /** What a page of posters shows, worked out from its address alone. */
 import {
   FACETS,
+  MUSIC_SORTS,
   SECTIONS,
   SORTS,
   WEB_SERIES_LABEL,
   facetOptions,
   filterItems,
   gather,
+  gatherMusic,
+  isMusicView,
+  musicOf,
   searchCatalog,
   sortItems,
   type Catalog,
   type Facet,
   type Item,
+  type MusicView,
   type SectionId,
   type Shown,
   type Selection,
@@ -41,7 +46,7 @@ export const SECTION_INFO: Record<SectionId, SectionInfo> = {
   },
   shorts: { label: "Shorts", noun: "short", sort: "name", shape: "poster" },
   trailers: { label: "Trailers", noun: "title", sort: "name", shape: "poster" },
-  music: { label: "Music videos", noun: "music video", sort: "performer", shape: "wide" },
+  music: { label: "Music videos", noun: "music video", sort: "performer", shape: "square" },
   "stand-up": { label: "Stand-up", noun: "show", sort: "performer", shape: "poster" },
   "home-videos": { label: "Home videos", noun: "video", sort: "added", shape: "wide" },
   other: { label: "Other", noun: "video", sort: "added", shape: "wide" },
@@ -65,8 +70,12 @@ export interface Browsing {
   pool: Item[];
   /** What the filters leave, in order. */
   items: Item[];
-  /** The same in order, with the movies of a film series together. */
+  /** In order, with the movies of a film series together, or the videos of an album or performer. */
   shown: Shown[];
+  /** What the music videos are shown by. Null in other sections. */
+  view: MusicView | null;
+  /** How many performers or albums are shown before the videos that have none. */
+  groups: number;
   selection: Selection;
   /** Null for search results in order of relevance. */
   sort: SortId | null;
@@ -88,26 +97,39 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
   if (startsWithOwned(page) && !selection.has("library"))
     selection.set("library", new Set(["Yes"]));
 
+  const chosenView = query.get("view");
+  const view = page !== "music" ? null : isMusicView(chosenView) ? chosenView : "performers";
   const wanted = query.get("sort") ?? "";
-  const sort = Object.hasOwn(SORTS, wanted)
+  const chosenSort = Object.hasOwn(SORTS, wanted)
     ? (wanted as SortId)
     : isSection(page)
       ? SECTION_INFO[page].sort
       : null;
+  const sort =
+    chosenSort && view && view !== "videos" && !MUSIC_SORTS[view].includes(chosenSort)
+      ? "name"
+      : chosenSort;
   const descending =
     sort !== null && (query.has("reverse") ? !SORTS[sort].descending : SORTS[sort].descending);
   const filtered = filterItems(pool, facets, selection);
   // Search results by name need the alphabet, not the order of relevance.
   const base = sort !== null && !isSection(page) ? inOrder(catalog, filtered) : filtered;
+  const music =
+    view && view !== "videos"
+      ? gatherMusic(musicOf(catalog), base, view, sort ?? "name", descending)
+      : null;
   return {
     pool,
     items: sort === null ? base : sortItems(base, sort, descending),
-    shown:
-      sort === null
+    shown: music
+      ? [...music.groups, ...music.others]
+      : sort === null
         ? base
         : page === "movies"
           ? gather(catalog, base, sort, descending)
           : sortItems(base, sort, descending),
+    view,
+    groups: music?.groups.length ?? 0,
     selection,
     sort,
     descending,

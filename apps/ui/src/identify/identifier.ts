@@ -7,8 +7,10 @@ import {
   LookupError,
   libraryPath,
   noSong,
+  withCover,
   rootSchema,
   toLocalPath,
+  type Cover,
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { services } from "../firebase.ts";
@@ -19,11 +21,14 @@ import { can, native } from "../platform.ts";
 import { setIdentificationWaits } from "../scanner.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
+import { findCover } from "./covers.ts";
 import { askClaude, askClaudeAgain, askWebSeries } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import {
   readEpisodes,
+  readSongs,
+  saveCovers,
   saveFilms,
   saveGrouped,
   saveIdentified,
@@ -41,6 +46,9 @@ import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts"
 
 export const identifier = new Runner();
 setIdentificationWaits(() => identifier.waits());
+
+/** The archive is a free service, and slow. */
+const COVERS_TOGETHER = 4;
 
 const NO_STILL_KEY = "vlm.noStill";
 
@@ -63,15 +71,23 @@ function noStillList(): Backend["noStill"] {
 function backendFor(store: Store): Backend {
   // Remembers performers and albums, which many songs share.
   const wikipedia = createWikipedia();
+  let hasMissedCovers = false;
   return {
     async settings() {
-      const { tmdbKey, tmdbForClaude, ratingCountry, webSeriesCheckedAt, youtubeKey } =
-        await readSharedSettings(store);
+      const {
+        tmdbKey,
+        tmdbForClaude,
+        ratingCountry,
+        webSeriesCheckedAt,
+        coversCheckedAt,
+        youtubeKey,
+      } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
       return {
         sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tmdbForClaude },
         country: ratingCountry,
         groupWebSeries: webSeriesCheckedAt === null,
+        findCovers: coversCheckedAt === null,
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
       };
     },
@@ -104,7 +120,16 @@ function backendFor(store: Store): Backend {
     noStill: noStillList(),
     async song(title) {
       try {
-        return await wikipedia.song(title);
+        const details = await wikipedia.song(title);
+        try {
+          return withCover(details, await findCover(details.covers));
+        } catch (error) {
+          if (!(error instanceof LookupError)) throw error;
+          // The song itself is known. All songs without a cover get another look later.
+          if (!hasMissedCovers) await changeSharedSettings(store, { coversCheckedAt: null });
+          hasMissedCovers = true;
+          return details;
+        }
       } catch (error) {
         if (error instanceof LookupError) throw error;
         // One odd answer must not keep all other songs waiting.
@@ -113,6 +138,24 @@ function backendFor(store: Store): Backend {
       }
     },
     saveSongs: (songs) => saveSongs(store, songs),
+    async covers(titleIds) {
+      const places = [...(await wikipedia.coversOf(await readSongs(store, titleIds)))];
+      const covers = new Map<string, Cover>();
+      const next = async (): Promise<void> => {
+        const [id, some] = places.pop() ?? [];
+        if (!id || !some) return;
+        const cover = await findCover(some);
+        if (cover) covers.set(id, cover);
+        return next();
+      };
+      await Promise.all(Array.from({ length: COVERS_TOGETHER }, next));
+      return covers;
+    },
+    saveCovers: (covers) => saveCovers(store, covers),
+    async coversChecked() {
+      await changeSharedSettings(store, { coversCheckedAt: Date.now() });
+      hasMissedCovers = false;
+    },
     async toRefresh() {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);

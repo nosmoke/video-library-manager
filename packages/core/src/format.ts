@@ -94,6 +94,11 @@ export const sharedSettingsSchema = z.looseObject({
   youtubeKey: z.string().nullable().default(null),
   /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
   webSeriesCheckedAt: timestamp.nullable().default(null),
+  /**
+   * When the songs that were looked up before 0.8.13 were searched for covers. Null when never, and
+   * again after covers could not be reached, so that those songs get another look.
+   */
+  coversCheckedAt: timestamp.nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
@@ -249,6 +254,13 @@ const aboutSchema = z.looseObject({
   page: z.string().nullable().default(null),
 });
 
+/** A picture in the Cover Art Archive, by the number of the album or single in MusicBrainz. */
+export const coverSchema = z.looseObject({
+  of: z.enum(["album", "single"]),
+  releaseGroup: z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+});
+export type Cover = z.infer<typeof coverSchema>;
+
 /** What Wikipedia and Wikidata know about the song of a music video. Its own text is `overview`. */
 export const songSchema = z.looseObject({
   released: partialDay.nullable().default(null),
@@ -259,6 +271,8 @@ export const songSchema = z.looseObject({
     .nullable()
     .default(null),
   artist: aboutSchema.nullable().default(null),
+  /** Null when there is none, or when nobody has looked yet. */
+  cover: coverSchema.nullable().default(null).catch(null),
   /** The article is about a song that others released, so it says nothing about this version. */
   isCover: z.boolean().default(false),
   lookedAt: timestamp,

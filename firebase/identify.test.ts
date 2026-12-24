@@ -323,6 +323,26 @@ test("songs are added to music videos once, and what another PC found stays", as
   expect(await read("titles", "gone")).toBeUndefined();
 });
 
+test("a cover is added to a song, and nothing else changes", async () => {
+  const cover = { of: "album" as const, releaseGroup: "11111111-1111-4111-8111-111111111111" };
+  const other = { ...cover, releaseGroup: "22222222-2222-4222-8222-222222222222" };
+  const base = { kind: "music-video", name: "Mine", performer: "The Lanterns", year: 1999, userFields: ["name", "year"], source: "user", createdAt: 1, updatedAt: 1, fromNewerApp: "kept" }; // prettier-ignore
+  const song = { lookedAt: 1, album: { name: "Harbor", released: "1985" }, fromNewerApp: "kept" };
+  await setDoc(ref("titles", "a"), { ...base, song });
+  await setDoc(ref("titles", "b"), { ...base, song: { ...song, cover: other } });
+  await setDoc(ref("titles", "c"), base);
+  expect([...(await save.readSongs(store, ["a", "b", "c", "gone"])).keys()]).toEqual(["a", "b"]);
+  await save.saveCovers(store, new Map(["a", "b", "c", "gone"].map((id) => [id, cover])), 5);
+  expect(await read("titles", "a")).toMatchObject({
+    ...base,
+    updatedAt: 5,
+    song: { ...song, cover },
+  });
+  expect(unpackTitle(await titleEntry("a"))).toMatchObject({ name: "Mine", year: 1999, posterPath: `album:${cover.releaseGroup}`, albumYear: 1985 }); // prettier-ignore
+  expect(unpackTitle(await titleEntry("b")).posterPath).toBe(`album:${other.releaseGroup}`);
+  expect((await read("titles", "c"))!.song).toBeUndefined();
+});
+
 const short = (name: string, fields: object = {}) =>
   titleSchema.parse({
     kind: "short",

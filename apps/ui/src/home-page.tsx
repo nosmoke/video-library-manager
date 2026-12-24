@@ -94,7 +94,14 @@ export function HomePage() {
             title={ROW_TITLES[section] ?? `New in ${label.toLowerCase()}`}
             link={{
               label: `All ${plural(count, noun, many)}`,
-              href: href(section, null, new URLSearchParams({ sort: "added" })),
+              href: href(
+                section,
+                null,
+                new URLSearchParams({
+                  sort: "added",
+                  ...(section === "music" ? { view: "videos" } : {}),
+                }),
+              ),
             }}
             items={items}
             shape={shape}

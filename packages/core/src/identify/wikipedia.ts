@@ -4,7 +4,7 @@
  * a song and when it came out, and may be used freely.
  */
 import { z } from "zod";
-import type { Song, Title } from "../format.ts";
+import { coverSchema, type Cover, type Song, type Title } from "../format.ts";
 import { normalizeName } from "./names.ts";
 import { LookupError, list, remembering } from "./tmdb.ts";
 
@@ -14,13 +14,24 @@ export interface SongDetails {
   overview: string | null;
   genres: string[];
   writers: string[];
+  /** Where a cover may be, the best first. Whether there is a picture is not known here. */
+  covers: Cover[];
 }
 
 export const noSong = (now: number): SongDetails => ({
-  song: { released: null, page: null, album: null, artist: null, isCover: false, lookedAt: now },
+  song: {
+    released: null,
+    page: null,
+    album: null,
+    artist: null,
+    cover: null,
+    isCover: false,
+    lookedAt: now,
+  },
   overview: null,
   genres: [],
   writers: [],
+  covers: [],
 });
 
 /** What is known about a song before it is looked up. */
@@ -44,6 +55,8 @@ const P = {
   lyricist: "P676",
   /** Only musicians have a number in MusicBrainz' list of artists. */
   musicBrainzArtist: "P434",
+  /** An album or a single, with all of its editions. */
+  musicBrainzReleaseGroup: "P436",
 } as const;
 
 /** Things that often have the name of a song, and performers too. */
@@ -94,9 +107,13 @@ function formsOf(names: (string | null | undefined)[]): Set<string> {
 const agree = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x) => b.has(x));
 
 const GUESTS = /[\s([]+(?:feat|ft|featuring|with|vs)\b\.?.*$/iu;
+/** "The Lanterns feat. Ada Reed" is a video of The Lanterns. */
+export const withoutGuests = (performer: string): string =>
+  performer.replace(GUESTS, "").trim() || performer;
+
 /** The performer without guests, and then each one of several. */
 function performersOf(performer: string): string[] {
-  const main = performer.replace(GUESTS, "").trim() || performer;
+  const main = withoutGuests(performer);
   return [...new Set([main, performer, ...main.split(/\s*(?:[,;&+]|\band\b|\bx\b)\s*/i)])].filter(
     Boolean,
   );
@@ -118,6 +135,12 @@ const items = (statements?: Statement[]): string[] => [
     values(statements).flatMap((value) => z.object({ id: z.string() }).safeParse(value).data?.id ?? []),
   ),
 ]; // prettier-ignore
+
+/** The covers that an album or a single may have. */
+const coversIn = (of: Cover["of"], claims?: Entity["claims"]): Cover[] =>
+  values(claims?.[P.musicBrainzReleaseGroup]).flatMap(
+    (releaseGroup) => coverSchema.safeParse({ of, releaseGroup }).data ?? [],
+  );
 
 const YEAR = 9;
 /** The earliest date, as exact as it is known: "1985", "1985-04" or "1985-04-05". */
@@ -186,6 +209,25 @@ const aboutFrom = (name: string, page?: Page) => ({
   text: page ? shorten(page.extract) : null,
   page: page ? addressOf(page) : null,
 });
+
+/** The answer about the items of several articles. */
+const linkSchema = z.object({ from: z.string(), to: z.string() });
+const linksSchema = z.object({
+  query: z.object({
+    normalized: list(linkSchema),
+    redirects: list(linkSchema),
+    pages: list(
+      z.object({
+        title: z.string(),
+        pageprops: z.object({ wikibase_item: z.string().optional() }).optional(),
+      }),
+    ),
+  }),
+});
+
+/** Wikipedia and Wikidata answer about 50 pages at a time. */
+const inParts = <T>(all: T[]): T[][] =>
+  Array.from({ length: Math.ceil(all.length / 50) }, (_, n) => all.slice(n * 50, (n + 1) * 50));
 
 const capitalized = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
@@ -290,16 +332,65 @@ export function createWikipedia({
     return undefined;
   }
 
-  const releasedOn = async (item: string | undefined): Promise<string | null> => {
-    if (!item) return null;
-    const found = await request("www.wikidata.org", {
-      action: "wbgetclaims",
-      entity: item,
-      property: P.released,
+  /** When an album came out, and where its cover may be. */
+  const aboutAlbum = (item: string | undefined) =>
+    once(`album ${item}`, async () => {
+      const claims = item && (await entities([item], "claims", "en")).get(item)?.claims;
+      return claims
+        ? { released: dateIn(claims[P.released]), covers: coversIn("album", claims) }
+        : { released: null, covers: [] };
     });
-    const claims = z.object({ claims: entitySchema.shape.claims }).safeParse(found).data?.claims;
-    return dateIn(claims?.[P.released]);
-  };
+
+  /** The number in Wikidata of each of these articles, by their addresses. */
+  async function itemsOf(addresses: Iterable<string>): Promise<Map<string, string>> {
+    const byLanguage = new Map<string, Map<string, string>>();
+    for (const address of addresses) {
+      const { hostname, pathname } = new URL(address);
+      const language = hostname.split(".")[0]!;
+      const title = decodeURIComponent(pathname.replace(/^\/wiki\//, "")).replaceAll("_", " ");
+      byLanguage.set(language, (byLanguage.get(language) ?? new Map()).set(title, address));
+    }
+    const found = new Map<string, string>();
+    for (const [language, titles] of byLanguage)
+      for (const part of inParts([...titles])) {
+        const raw = await request(`${language}.wikipedia.org`, {
+          action: "query",
+          prop: "pageprops",
+          ppprop: "wikibase_item",
+          redirects: "1",
+          titles: part.map(([title]) => title).join("|"),
+        });
+        const { normalized, redirects, pages: all } = linksSchema.parse(raw).query;
+        const next = new Map([...normalized, ...redirects].map(({ from, to }) => [from, to]));
+        const itemOf = new Map(all.map((page) => [page.title, page.pageprops?.wikibase_item]));
+        for (const [title, address] of part) {
+          const normal = next.get(title) ?? title;
+          const item = itemOf.get(next.get(normal) ?? normal);
+          if (item) found.set(address, item);
+        }
+      }
+    return found;
+  }
+
+  /** Where the covers of songs that were looked up before may be, with few questions for many. */
+  async function coversOf(songs: ReadonlyMap<string, Song>): Promise<Map<string, Cover[]>> {
+    // The article about a song that somebody else released says nothing about this version.
+    const own = [...songs].filter(([, { isCover }]) => !isCover);
+    const itemOf = await itemsOf(
+      new Set(own.flatMap(([, { album, page }]) => [album?.page, page].flatMap((a) => a ?? []))),
+    );
+    const about = new Map<string, Entity>();
+    for (const part of inParts([...new Set(itemOf.values())]))
+      for (const [id, entity] of await entities(part, "claims", "en")) about.set(id, entity);
+    const claimsOf = (address: string | null | undefined) =>
+      address ? about.get(itemOf.get(address) ?? "")?.claims : undefined;
+    return new Map(
+      own.map(([id, { album, page }]) => [
+        id,
+        [...coversIn("album", claimsOf(album?.page)), ...coversIn("single", claimsOf(page))],
+      ]),
+    );
+  }
 
   /** The article about a song, and what Wikidata says about it if this performer is one of its own. */
   async function findSong(names: SongName, performers: string[], language: string) {
@@ -409,18 +500,19 @@ export function createWikipedia({
     claims: Entity["claims"];
     linked: ReadonlyMap<string, Entity>;
     language: string;
-  }): Promise<Song["album"]> {
+  }): Promise<{ album: Song["album"]; covers: Cover[] }> {
     const boxed = albumInBox(page.revisions[0]?.slots.main.content ?? "");
-    const [item] = items(claims[P.partOf]).flatMap((id) => linked.get(id) ?? []);
+    const itemId = items(claims[P.partOf]).find((id) => linked.has(id));
+    const item = itemId === undefined ? undefined : linked.get(itemId);
     const name = boxed?.name ?? (item && nameIn(item));
-    if (!name) return null;
+    if (!name) return { album: null, covers: [] };
     const article = boxed?.article
       ? await pageOf(language, boxed.article)
       : item && (await articleOf(item, language));
-    const released = await once(`released ${article?.pageprops.wikibase_item}`, () =>
-      releasedOn(article?.pageprops.wikibase_item),
-    );
-    return { ...aboutFrom(name, article), released };
+    // Without an article, the item is still the album, unless the box names another one.
+    const id = article?.pageprops.wikibase_item ?? (boxed ? undefined : itemId);
+    const { released, covers } = await aboutAlbum(id);
+    return { album: { ...aboutFrom(name, article), released }, covers };
   }
 
   /** Finds what there is about a song. What is not known is null or empty. */
@@ -442,21 +534,26 @@ export function createWikipedia({
           const entity = linked.get(id);
           return (entity && nameIn(entity)) ?? [];
         });
+      const { album, covers } = claims
+        ? await albumOf({ page, claims, linked, language })
+        : { album: null, covers: [] };
       const box = page.revisions[0]?.slots.main.content ?? "";
       return {
         song: {
           released: claims && betterDate(dateIn(claims[P.released]), box),
           page: addressOf(page),
-          album: claims && (await albumOf({ page, claims, linked, language })),
+          album,
           artist:
             performer &&
             aboutFrom(nameIn(performer) ?? names.performer, await articleOf(performer, own)),
+          cover: null,
           isCover: claims === null,
           lookedAt: now,
         },
         overview: shorten(page.extract),
         genres: named(P.genre).map(capitalized).slice(0, 5),
         writers: [...new Set([...named(P.lyricist), ...named(P.composer)])].slice(0, 10),
+        covers: [...covers, ...(claims ? coversIn("single", claims) : [])],
       };
     }
     const performer = await findPerformer(performers, own);
@@ -465,8 +562,13 @@ export function createWikipedia({
     return { ...nothing, song: { ...nothing.song, artist } };
   }
 
-  return { song };
+  return { song, coversOf };
 }
+
+export const withCover = (details: SongDetails, cover: Cover | null): SongDetails => ({
+  ...details,
+  song: { ...details.song, cover },
+});
 
 /** Adds what was found to a title, and keeps whatever the person typed. */
 export function withSong(title: Title, details: SongDetails, now: number): Title {
