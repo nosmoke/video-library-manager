@@ -11,7 +11,15 @@ import {
 } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActions } from "./actions.ts";
-import { SECTION_INFO, browse, cleared, isSection, optionsFor, toggled } from "./browsing.ts";
+import {
+  BEST_MATCH,
+  SECTION_INFO,
+  browse,
+  cleared,
+  isSection,
+  optionsFor,
+  toggled,
+} from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
 import { Dialog } from "./dialog.tsx";
@@ -25,6 +33,7 @@ import { ChoosingPosters } from "./poster.tsx";
 import { useWholeLibrary } from "./library-index.ts";
 import { videosOf } from "./ignored.ts";
 import { RateTitles } from "./rating.tsx";
+import { recall, remember } from "./remembered.ts";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { useFacets } from "./watching-parts.tsx";
@@ -32,7 +41,8 @@ import { useFacets } from "./watching-parts.tsx";
 const byPerformer = (item: Shown) =>
   (isFilmSeries(item) ? null : item.performer) ?? "Unknown performer";
 
-export function BrowsePage({ route }: { route: Route }) {
+export function BrowsePage({ route: opened }: { route: Route }) {
+  const route = useMemo(() => recall(opened), [opened]);
   const catalog = useCatalog();
   const facets = useFacets();
   const { page, query } = route;
@@ -75,10 +85,10 @@ export function BrowsePage({ route }: { route: Route }) {
   const change = (next: URLSearchParams) => replace(href(page, null, next));
   const sortBy = (id: SortId | null, reverse = false) => {
     const next = new URLSearchParams(query);
-    next.delete("sort");
-    next.delete("reverse");
-    if (id !== null && id !== info?.sort) next.set("sort", id);
+    next.set("sort", id ?? BEST_MATCH);
     if (reverse) next.set("reverse", "1");
+    else next.delete("reverse");
+    remember(page, next, "sort");
     change(next);
   };
   const performers = useMemo(() => pool.some((item) => item.performer !== null), [pool]);

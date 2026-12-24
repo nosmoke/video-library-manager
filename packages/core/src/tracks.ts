@@ -68,15 +68,22 @@ function canonical(tag: string): string | null {
 }
 
 const languageNames = new Intl.DisplayNames("en", { type: "language" });
+/** Kept, because filters ask for the same few names for every video. */
+const namesByTag = new Map<string, string>();
 
 /** "he" → "Hebrew". What is not a tag stays as it is. */
 export function languageName(tag: string): string {
   if (tag === UNKNOWN_LANGUAGE) return "Unknown language";
-  try {
-    return languageNames.of(tag) ?? tag;
-  } catch {
-    return tag;
+  let name = namesByTag.get(tag);
+  if (name === undefined) {
+    try {
+      name = languageNames.of(tag) ?? tag;
+    } catch {
+      name = tag;
+    }
+    namesByTag.set(tag, name);
   }
+  return name;
 }
 
 const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u);

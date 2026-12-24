@@ -135,6 +135,42 @@ test("a filter finds Dolby Atmos", async ({ page }) => {
   await expect(page.getByText("English 5.1 Atmos", { exact: true }).first()).toBeVisible();
 });
 
+test("each page opens with the sort last used on it", async ({ page }) => {
+  await open(page, "movies");
+  const sort = page.getByLabel("Sort by");
+  const reverse = page.getByRole("button", { name: "Reverse the order" });
+  const to = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  await sort.selectOption("Year");
+  await reverse.click();
+  await to("TV series");
+  await expect(heading(page, "TV series")).toBeVisible();
+  await expect(sort).toHaveValue("name");
+  await sort.selectOption("Date added");
+
+  // As after a restart, which opens the app at its first page.
+  await page.goto("/#/home");
+  await page.reload();
+  await to("Movies");
+  await expect(sort).toHaveValue("year");
+  await expect(reverse).toHaveAttribute("aria-pressed", "true");
+  const oldest = Math.min(...movies.map((item) => item.year ?? Infinity));
+  await expect(cards(page).first()).toContainText(String(oldest));
+  await to("TV series");
+  await expect(sort).toHaveValue("added");
+
+  // Also when it is the usual one again.
+  await sort.selectOption("Name");
+  await to("Movies");
+  await expect(sort).toHaveValue("year");
+  await to("TV series");
+  await expect(sort).toHaveValue("name");
+
+  await page.goto("/#/search?q=harbor");
+  await sort.selectOption("Year");
+  await sort.selectOption("Best match");
+  await expect(sort).toHaveValue("");
+});
+
 test("filters find audio languages and videos without subtitles", async ({ page }) => {
   await open(page, "movies?audio=Hebrew&subtitles=No+subtitles");
   const wanted = movies.filter((m) => m.audio?.includes("he 5.1") && m.subtitles?.length === 0);
