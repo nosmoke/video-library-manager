@@ -1,6 +1,7 @@
 /**
  * Moves between posters and other choices with the arrow keys, by where they
- * are on screen. Applies inside elements with `data-arrows`.
+ * are on screen. Applies inside elements with `data-arrows`, and in an open dialog only if the
+ * dialog itself has it.
  */
 import { useEffect } from "react";
 import { isTyping } from "./actions.ts";
@@ -43,9 +44,14 @@ export function nearest(from: Box, boxes: Box[], direction: Direction): number {
   return best;
 }
 
-const choices = () => [
-  ...document.querySelectorAll<HTMLElement>("main [data-arrows] :is(a, button, summary)"),
-];
+const CHOICE = ":is(a, button, summary)";
+
+const choices = () => {
+  const area = document.querySelector("dialog:modal")
+    ? "dialog:modal[data-arrows]"
+    : "main [data-arrows]";
+  return [...document.querySelectorAll<HTMLElement>(`${area} ${CHOICE}`)];
+};
 
 export function focus(element: HTMLElement): void {
   element.focus({ preventScroll: true });
@@ -98,7 +104,7 @@ export function useArrowKeys(): void {
       const direction = KEYS[event.key];
       if (!direction || event.defaultPrevented) return;
       if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      if (isTyping(document.activeElement) || document.querySelector("dialog:modal")) return;
+      if (isTyping(document.activeElement)) return;
       // Where there is nothing to move to, the key scrolls the page as usual.
       if (move(direction)) event.preventDefault();
     };

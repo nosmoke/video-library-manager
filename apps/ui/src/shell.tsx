@@ -160,7 +160,7 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
     PAGES.filter(({ hue, manages }) => hue === undefined && (editing || !manages)),
   ];
   return (
-    <Dialog label="Menu" className="menu" onClose={close}>
+    <Dialog label="Menu" className="menu" arrows onClose={close}>
       <button className="square" aria-label="Close" onClick={close}>
         <Icon path="M6 6l12 12M18 6L6 18" />
       </button>

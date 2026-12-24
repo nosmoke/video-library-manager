@@ -134,6 +134,48 @@ test("the website shows where a video was stopped, but does not play it", async 
   await expect(page.getByText("Stopped at")).toHaveCount(0);
 });
 
+test("the arrow keys choose a profile", async ({ page }) => {
+  const library = await open(page);
+  const profile = (name: string, at: number) => ({ name, createdAt: at, updatedAt: at });
+  await write({
+    [`${library}/profiles/first`]: profile("Ann", 1),
+    [`${library}/profiles/second`]: profile("Ben", 2),
+    [`${library}/profiles/third`]: profile("Cleo", 3),
+  });
+  await expect(page.getByRole("button", { name: "Switch profile, now Ann" })).toBeVisible();
+  const choice = (name: string) => page.locator(".profile-choice", { hasText: name });
+  const dialog = page.getByRole("dialog", { name: "Profiles" });
+
+  await page.keyboard.press("u");
+  await expect(page.locator(".profile-choice")).toHaveCount(3);
+  await expect(choice("Ann")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(choice("Ann")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(choice("Ben")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expect(choice("Ben")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Switch profile, now Ben" })).toBeVisible();
+
+  // It opens at the current profile, and the arrows reach the buttons too.
+  await page.keyboard.press("u");
+  await expect(choice("Ben")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Edit Ben" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Edit Cleo" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(choice("Cleo")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Add a profile" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Switch profile, now Ben" })).toBeVisible();
+});
+
 test("a profile is renamed and deleted, but never the last one", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Switch profile" }).click();
