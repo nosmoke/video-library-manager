@@ -661,7 +661,7 @@ main.named h1 {
   margin-top: 0.75rem;
 }
 .wall:has(> .rail) .grid {
-  margin-right: 38px;
+  margin-right: 44px;
 }
 .grid > * {
   top: 0;
@@ -753,7 +753,8 @@ main.named h1 {
   position: fixed;
   z-index: 2;
   top: 200px;
-  right: 14px;
+  /* Beside the scroll bar. */
+  right: 20px;
   bottom: 14px;
   display: flex;
   flex-direction: column;

@@ -22,6 +22,7 @@ import { showOverlay, useOverlay } from "./overlay.ts";
 import { usePageHue } from "./page-colors.ts";
 import { appVersion, platform } from "./platform.ts";
 import { goBack, goForward, useCanGoBack, useCanGoForward } from "./route.ts";
+import { ScrollBar } from "./scroll-bar.tsx";
 import { SearchBox } from "./search-box.tsx";
 import { formatNumber } from "./text.ts";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
@@ -104,6 +105,7 @@ export function Shell({
         <LimitNotice />
         <TopBarPlace value={own}>{children}</TopBarPlace>
       </main>
+      <ScrollBar key={`scroll ${place}`} of={main} />
       {useOverlay() === "menu" && <Menu current={current} databaseVersion={databaseVersion} />}
     </div>
   );
