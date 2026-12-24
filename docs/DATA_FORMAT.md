@@ -147,7 +147,9 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `audio` and `subtitles` are null when nothing is known, and an empty list when there are none. New
   videos get them from the scan. Identification reads them for older ones and saves them in the write
   it makes anyway. The scan does the rest, and follows subtitle files that come and go.
-- The index holds them in short: `"en 5.1"` for each audio track, and the subtitle languages, with
+- `atmos` of an audio track is only told by the audio itself, so false can also mean that an older
+  version read the file. Each PC opens those once more, and writes only where it finds Atmos.
+- The index holds them in short: `"en 5.1"` or `"en 7.1 Atmos"` for each audio track, and the subtitle languages, with
   `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
 - Several PCs may scan one folder at once. A scan plans its changes from the library as it was when it
   began, and `checkChange` compares each with the index again in the transaction that saves it. What

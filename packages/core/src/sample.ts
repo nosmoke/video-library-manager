@@ -147,7 +147,11 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
         updatedAt: at,
         height: pick(HEIGHTS),
         durationSeconds: between(80, 9000),
-        audio: tracks?.[0].map((language, i) => ({ language, channels: i === 0 ? 6 : 2 })),
+        audio: tracks?.[0].map((language, i) => ({
+          language,
+          channels: i === 0 ? 6 : 2,
+          atmos: i === 0 && language === "en" && tracks[0].length > 1,
+        })),
         subtitles: tracks?.[1].map((language) => ({
           language,
           file: tracks[2] ? `${language}.srt` : null,

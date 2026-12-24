@@ -31,6 +31,8 @@ class World {
   /** Remembers files as version 0.2 did. */
   oldVersion = false;
   tracksRead: string[] = [];
+  /** The sound of a video that is not in stereo. */
+  sound: Record<string, { channels: number; atmos: boolean }> = {};
   locked = new Set<string>();
   opened: string[] = [];
 
@@ -163,7 +165,7 @@ class World {
     path.endsWith(".mpg")
       ? null
       : {
-          audio: [{ language: "eng", codec: "AAC", channels: 2, title: null }],
+          audio: [{ language: "eng", codec: "AAC", channels: 2, title: null, ...this.sound[path] }],
           subtitles: [],
         };
   /** Another content also has another time. */
@@ -385,6 +387,39 @@ test("videos from an older version get their tracks after they are identified", 
   // The format that cannot be read is not tried in each scan.
   expect(await world.scan()).toMatchObject({ tracks: 0 });
   expect(world.tracksRead).toHaveLength(2);
+});
+
+test("videos that an older version read are looked at once more for Dolby Atmos", async () => {
+  const surround = { channels: 6, atmos: false };
+  world.sound = { "a.mkv": surround, "b.Atmos.mkv": surround, "c.mkv": surround };
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.Atmos.mkv": "yy", "c.mkv": "zzz", "stereo.mkv": "w" };
+  await world.scan();
+  for (const facts of world.memory.get("u")!.facts.values()) delete facts.atmosRead;
+  world.sound["a.mkv"] = world.sound["b.Atmos.mkv"] = { channels: 6, atmos: true };
+
+  // Nothing is looked at while there is no room, and the scan does not wait for it.
+  world.used.writes = 20_000;
+  await world.scan();
+  expect(world.scanner.get().state).toBe("idle");
+  expect(world.tracksRead).toEqual([]);
+
+  world.used.writes = 0;
+  world.batches = [];
+  expect(await world.scan()).toMatchObject({ tracks: 2 });
+  expect(world.tracksRead[0]).toBe("b.Atmos.mkv");
+  expect(world.tracksRead.toSorted()).toEqual(["a.mkv", "b.Atmos.mkv", "c.mkv"]);
+  // Only those that have it are written.
+  expect(world.batches).toEqual([2]);
+  const audio = [...world.database.values()].map((one) => [one.path, one.audio?.[0]]);
+  expect(Object.fromEntries(audio)).toEqual({
+    "a.mkv": "en 5.1 Atmos",
+    "b.Atmos.mkv": "en 5.1 Atmos",
+    "c.mkv": "en 5.1",
+    "stereo.mkv": "en 2.0",
+  });
+  world.tracksRead = [];
+  await world.scan();
+  expect(world.tracksRead).toEqual([]);
 });
 
 test("the separate files of a disc become one video", async () => {
