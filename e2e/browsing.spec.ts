@@ -134,8 +134,6 @@ test("a filter finds Dolby Atmos", async ({ page }) => {
   // Another copy of the movie may not have it.
   await expect(page.getByText("English 5.1 Atmos", { exact: true }).first()).toBeVisible();
 });
-  await expect(audio).toContainText("English 5.1 Atmos");
-});
 
 test("filters find audio languages and videos without subtitles", async ({ page }) => {
   await open(page, "movies?audio=Hebrew&subtitles=No+subtitles");
