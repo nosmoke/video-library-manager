@@ -19,6 +19,7 @@ import {
   type Profile,
   type ProfileItems,
   type ProfileLimits,
+  type Stop,
   type ViewableFile,
 } from "@vlm/core";
 import {
@@ -293,21 +294,49 @@ export function startViewing(
   return { id: ref.id, saved: setDoc(ref, entry) };
 }
 
-/** Completes the entry when the player closes. */
+/** Forgets where a video was stopped, or says so again. */
+export function setStop(
+  profile: ProfileRef,
+  items: ProfileItems,
+  file: ViewableFile,
+  stop: Stop | null,
+): Promise<void> {
+  const { target, keys } = marksOf(file);
+  const batch = writeBatch(profile.db);
+  mark(batch, profile, target, { stopped: { [keys[0]!]: stop ?? deleteField() } });
+  // One from before the file was identified would come back.
+  const early = targetKey({ type: "file", id: file.id });
+  if (!stop && target !== early && items.get(early)?.stopped[watchKey({ type: "main" })])
+    mark(batch, profile, early, { stopped: { [watchKey({ type: "main" })]: deleteField() } });
+  return batch.commit();
+}
+
+/**
+ * Completes the entry when the player closes. `place` is where to go on another time; without one,
+ * an earlier place stays, because a short look from the beginning should not lose it.
+ */
 export function endViewing(
   profile: ProfileRef,
   id: string,
   file: ViewableFile,
   report: PlaybackReport,
   completed: boolean,
+  place: Pick<Stop, "seconds" | "durationSeconds"> | null = null,
 ): Promise<void> {
   const batch = writeBatch(profile.db);
   const watchedSeconds = Math.round(report.playedSeconds ?? report.openSeconds);
   batch.set(doc(historyOf(profile), id), { watchedSeconds, completed }, { merge: true });
-  if (completed) {
-    const { target, keys } = marksOf(file);
-    mark(batch, profile, target, watchedChange(keys, Date.now()));
-  }
+  const { target, keys } = marksOf(file);
+  const now = Date.now();
+  if (completed)
+    mark(batch, profile, target, {
+      ...watchedChange(keys, now),
+      stopped: { [keys[0]!]: deleteField() },
+    });
+  else if (place)
+    mark(batch, profile, target, {
+      stopped: { [keys[0]!]: { ...place, fileId: file.id, at: now } satisfies Stop },
+    });
   return batch.commit();
 }
 

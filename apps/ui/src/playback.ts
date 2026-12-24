@@ -1,6 +1,9 @@
 /** Plays a video in the player of this PC, and saves what was watched. */
 import {
+  isDisc,
+  isExtra,
   judgeViewing,
+  placeToResume,
   sharedSettingsSchema,
   toLocalPath,
   type FileEntry,
@@ -42,6 +45,17 @@ function asFailure(error: unknown): PlayFailure {
     : new PlayFailure("start-failed", String(error));
 }
 
+/**
+ * Whether the player of this PC can start in the middle. It goes by the program, as Kind::of in
+ * player.rs does.
+ */
+export function canResume(player: LocalSettings["player"]): boolean {
+  const program = player.path.trim().split(/[\\/]/).at(-1)!;
+  return program
+    ? /^(mpc-hc|mpc-be|mplayerc|vlc\.|vlc$)/i.test(program)
+    : player.preset !== "custom";
+}
+
 /** Saving waits for the server, which may be out of reach. The change is safe by then. */
 const SAVING_MS = 5_000;
 
@@ -56,6 +70,8 @@ export async function play(input: {
   file: FileEntry & { id: string };
   local: LocalSettings;
   shared?: SharedSettings;
+  /** In seconds. Null leaves it to the player. */
+  start?: number | null;
 }): Promise<{ ended: Promise<ViewingResult> }> {
   const { profile, file, local } = input;
   const { watchedThreshold } = input.shared ?? sharedSettingsSchema.parse({});
@@ -63,7 +79,7 @@ export async function play(input: {
   if (!folder) throw new PlayFailure("folder-unknown");
 
   const playing = await native
-    .playVideo(folder, toLocalPath(folder, file.path), local.player)
+    .playVideo(folder, toLocalPath(folder, file.path), local.player, input.start ?? null)
     .catch((error: unknown) => {
       throw asFailure(error);
     });
@@ -75,7 +91,11 @@ export async function play(input: {
       const report = await native.playbackReport(playing);
       if (!profile || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
-      const saved = endViewing(profile, viewing.id, file, report, result === "watched");
+      const place =
+        isDisc(file.path) || isExtra(file.role)
+          ? null
+          : placeToResume(report, file.durationSeconds);
+      const saved = endViewing(profile, viewing.id, file, report, result === "watched", place);
       await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
       return result;
     } finally {

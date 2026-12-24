@@ -42,6 +42,7 @@ export default defineConfig({
         "several-pcs.spec.ts",
         "dvd-profiler.spec.ts",
         "forgotten-pin.spec.ts",
+        "resume.spec.ts",
       ],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },

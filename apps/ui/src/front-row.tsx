@@ -16,14 +16,14 @@ import {
 import { isTyping, useOpenItem } from "./actions.ts";
 import { Art, hasArt, prepareArt } from "./art.tsx";
 import { Facts } from "./facts.tsx";
-import type { FrontRowOf } from "./front-rows.ts";
+import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { usePosterColors } from "./page-colors.ts";
 import { Poster, itemHref } from "./poster.tsx";
 import { currentStep, go } from "./route.ts";
 import { Icon, InTopBar, useIsPhone } from "./shell.tsx";
 import { formatDuration, formatNumber, plural } from "./text.ts";
-import { ItemActions } from "./watching-parts.tsx";
+import { ItemActions, StopBar } from "./watching-parts.tsx";
 import { hereOn } from "./here.ts";
 
 type Direction = "left" | "right" | "up" | "down";
@@ -195,6 +195,7 @@ export function FrontRow({
                 </span>
               ))}
             </h2>
+            {row.id !== CONTINUE_ROW && <StopBar target={item.target} />}
             <Facts
               facts={[
                 ...(row.notes?.get(item.key) ?? []).map((text) => ({ text, isStrong: true })),
@@ -203,7 +204,7 @@ export function FrontRow({
             />
           </div>
           <div className="now-buttons">
-            <ItemActions target={item.target} inShort />
+            <ItemActions target={item.target} inShort isNext={row.id === CONTINUE_ROW} />
             <a className="button" href={itemHref(item)}>
               About
             </a>
@@ -214,6 +215,7 @@ export function FrontRow({
           <Strip
             items={items}
             at={at}
+            isNext={row.id === CONTINUE_ROW}
             onChoose={(index) => (index === at ? go(itemHref(item)) : flick(index - at))}
           />
         )}
@@ -318,10 +320,13 @@ const LARGER = 20;
 function Strip({
   items,
   at,
+  isNext,
   onChoose,
 }: {
   items: Item[];
   at: number;
+  /** The row is about what comes next, and not about what was stopped. */
+  isNext: boolean;
   onChoose: (index: number) => void;
 }) {
   const from = Math.max(0, at - 3);
@@ -345,6 +350,7 @@ function Strip({
             onClick={() => onChoose(index)}
           >
             <Poster item={item} />
+            {!isNext && <StopBar target={item.target} />}
           </button>
         );
       })}

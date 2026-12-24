@@ -179,6 +179,7 @@ test("a viewing is in the history from its start, and marks the video when long 
     handedOver: false,
     playedSeconds: 90.4,
     furthestSeconds: 95,
+    stoppedSeconds: 95,
     durationSeconds: 100,
   };
   const seen = follow(db);
@@ -194,6 +195,42 @@ test("a viewing is in the history from its start, and marks the video when long 
   const { entries } = await profiles.readHistory(profile(db));
   expect(entries).toHaveLength(1);
   expect(entries[0]).toMatchObject({ completed: true, watchedSeconds: 90, deviceId: "pc" });
+  seen.stop();
+});
+
+test("where a video was stopped is saved with one write, and forgotten when it is watched", async () => {
+  const [here, elsewhere] = [device(), device()];
+  const report = {
+    openSeconds: 100,
+    handedOver: false,
+    playedSeconds: 90,
+    furthestSeconds: 2590,
+    stoppedSeconds: 2590,
+    durationSeconds: 6000,
+  };
+  const place = { seconds: 2590, durationSeconds: 6000 };
+  const seen = follow(elsewhere);
+  const stopOnAnotherPc = () => seen.get()?.get("title_t")?.stopped.main;
+  const end = (completed: boolean, where: typeof place | null) =>
+    profiles.endViewing(profile(here), "h", file(), report, completed, where);
+
+  await end(false, place);
+  await seen.has(() => stopOnAnotherPc()?.seconds === 2590);
+  expect(stopOnAnotherPc()).toMatchObject({ fileId: "f", ...place });
+  // A short look changes nothing.
+  await end(false, null);
+  await profiles.setMark(profile(here), "title_t", "favoriteAt", true);
+  await seen.has((items) => items.get("title_t")?.favoriteAt != null);
+  expect(stopOnAnotherPc()).toBeDefined();
+  await end(true, null);
+  await seen.has(() => stopOnAnotherPc() === undefined);
+  expect(seen.get()!.get("title_t")!.watched).toHaveProperty("main");
+
+  const stop = { ...place, fileId: "f", at: Date.now() + 1000 };
+  await profiles.setStop(profile(here), seen.get()!, file(), stop);
+  await seen.has(() => stopOnAnotherPc() !== undefined);
+  await profiles.setStop(profile(here), seen.get()!, file(), null);
+  await seen.has(() => stopOnAnotherPc() === undefined);
   seen.stop();
 });
 

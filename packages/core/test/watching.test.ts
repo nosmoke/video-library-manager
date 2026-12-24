@@ -4,8 +4,10 @@ import {
   judgeViewing,
   marksOf,
   nextEpisode,
+  placeToResume,
   preferredCopy,
   profileItemSchema,
+  stopOf,
   watchedAt,
   type EpisodeFile,
   type PlaybackReport,
@@ -26,6 +28,17 @@ const file = (season: number | null, episode: number | null, more: Partial<Episo
 });
 const listed = (season: number, count: number, airDate: string | null = "2020-01-01") =>
   Array.from({ length: count }, (_, index) => ({ season, episode: index + 1, airDate }));
+
+const viewable = (more: Partial<ViewableFile>): ViewableFile => ({
+  id: "x",
+  titleId: "t",
+  type: "movie",
+  role: "main",
+  season: null,
+  episode: null,
+  episodeEnd: null,
+  ...more,
+});
 
 describe("next episode", () => {
   test("a new series starts at the beginning, whatever the order of the files", () => {
@@ -154,17 +167,6 @@ describe("next episode", () => {
 });
 
 describe("marks", () => {
-  const viewable = (more: Partial<ViewableFile>): ViewableFile => ({
-    id: "x",
-    titleId: "t",
-    type: "movie",
-    role: "main",
-    season: null,
-    episode: null,
-    episodeEnd: null,
-    ...more,
-  });
-
   test("each kind of file has its own marks", () => {
     expect(marksOf(viewable({}))).toEqual({ target: "title_t", keys: ["main"] });
     // A trailer never marks its movie or episode.
@@ -194,12 +196,56 @@ describe("marks", () => {
   });
 });
 
+describe("where a video was stopped", () => {
+  const item = (at: number, fileId = "x", key = "main", watched = {}) =>
+    profileItemSchema.parse({
+      watched,
+      stopped: { [key]: { fileId, seconds: 100, at } },
+      updatedAt: 1,
+    });
+
+  test("it counts for that file only, and until it is watched", () => {
+    const movie = viewable({});
+    expect(stopOf(new Map([["title_t", item(5)]]), movie)).toMatchObject({ seconds: 100, at: 5 });
+    expect(stopOf(new Map([["title_t", item(5, "copy")]]), movie)).toBeNull();
+    expect(stopOf(new Map([["title_t", item(5, "x", "main", { main: 6 })]]), movie)).toBeNull();
+    // Watching it once more.
+    expect(stopOf(new Map([["title_t", item(5, "x", "main", { main: 4 })]]), movie)).not.toBeNull();
+    // From before it was identified.
+    expect(stopOf(new Map([["file_x", item(5)]]), movie)).not.toBeNull();
+    const both = viewable({ type: "episode", season: 1, episode: 1, episodeEnd: 2 });
+    expect(stopOf(new Map([["title_t", item(5, "x", "s1e1")]]), both)).not.toBeNull();
+  });
+
+  test("the edges and short videos are not worth it", () => {
+    const place = (stoppedSeconds: number | null, durationSeconds: number | null) =>
+      placeToResume(
+        {
+          openSeconds: 1,
+          handedOver: false,
+          playedSeconds: 1,
+          furthestSeconds: 1,
+          stoppedSeconds,
+          durationSeconds,
+        },
+        5000,
+      );
+    expect(place(2590.7, 6000)).toEqual({ seconds: 2590, durationSeconds: 6000 });
+    expect(place(2590, null)).toEqual({ seconds: 2590, durationSeconds: 5000 });
+    expect(place(null, 6000)).toBeNull();
+    expect(place(59, 6000)).toBeNull();
+    expect(place(5950, 6000)).toBeNull();
+    expect(place(120, 240)).toBeNull();
+  });
+});
+
 describe("the watched threshold", () => {
   const open = (openSeconds: number, handedOver = false): PlaybackReport => ({
     openSeconds,
     handedOver,
     playedSeconds: null,
     furthestSeconds: null,
+    stoppedSeconds: null,
     durationSeconds: null,
   });
   const position = (playedSeconds: number, furthestSeconds: number): PlaybackReport => ({
@@ -207,6 +253,7 @@ describe("the watched threshold", () => {
     handedOver: false,
     playedSeconds,
     furthestSeconds,
+    stoppedSeconds: furthestSeconds,
     durationSeconds: 1000,
   });
 
