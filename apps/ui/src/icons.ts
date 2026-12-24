@@ -7,6 +7,7 @@ export const ICONS = {
   back: "M19 12H5M11 6l-6 6 6 6",
   forward: "M5 12h14M13 6l6 6-6 6",
   play: "M7 4.5v15l12-7.5z",
+  restart: "M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.8M4.5 4v4.8h4.8",
   watched: "M4 12.5l5 5L20 6.5",
   audio: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
   subtitles: "M3 5h18v14H3zM6.5 11h4M13 11h4.5M6.5 15h7M16 15h1.5",

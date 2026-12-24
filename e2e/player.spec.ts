@@ -22,6 +22,7 @@ interface Report {
   handedOver: boolean;
   playedSeconds: number | null;
   furthestSeconds: number | null;
+  stoppedSeconds: number | null;
   durationSeconds: number | null;
 }
 
@@ -69,6 +70,25 @@ for (const [description, path] of Object.entries(NAMES)) {
     await call("playback_saved", { id });
   });
 }
+
+test("MPC starts where a video was stopped, and says where it was closed", async () => {
+  const play = async (start: number | null) => {
+    const file = video("resume.avi");
+    const id = await call<number>("play_video", { folder, file, player: mpc, start });
+    const ended = call<Report>("playback_report", { id });
+    await wait(9000);
+    closeMpc();
+    const report = await ended;
+    await call("playback_saved", { id });
+    return report;
+  };
+  const report = await play(17);
+  expect(report.stoppedSeconds).toBeGreaterThan(17);
+  expect(report.stoppedSeconds).toBeLessThan(28);
+  expect(report.playedSeconds).toBeLessThan(11);
+  // The beginning, also when MPC remembers the place itself.
+  expect((await play(0)).stoppedSeconds).toBeLessThan(12);
+});
 
 /** Unpacks a tiny disc. It has a trailer of 5 seconds, and goes on to a movie of 30 seconds. */
 function disc(name: "dvd" | "blu-ray", ...path: string[]): string {

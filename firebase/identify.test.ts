@@ -458,12 +458,17 @@ test("marks follow a video that a person puts into a series", async () => {
   await addFile("a", { titleId: "sa", type: "short" });
   await setDoc(ref("titles", "sa"), short("A"));
   await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
-  await setDoc(ref("profiles", "p", "items", "title_sa"), { watched: { main: 7 }, updatedAt: 1 });
+  const stop = { fileId: "a", seconds: 900, durationSeconds: 1800, at: 8 };
+  await setDoc(ref("profiles", "p", "items", "title_sa"), { watched: { main: 7 }, stopped: { main: stop }, updatedAt: 1 });
   await save.correctFiles(store, ["a"], { titleId: "otters", newTitle: otters, episodes: null }, () => ({
     type: "episode",
   }));
   await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
-  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ watched: { "f:a": 7 } });
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ watched: { "f:a": 7 }, stopped: { "f:a": stop } });
+  // A favorite alone clears nothing that the series has.
+  await setDoc(ref("profiles", "p", "items", "title_sa"), { favoriteAt: 9, updatedAt: 1 });
+  await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ favoriteAt: 9, watched: { "f:a": 7 }, stopped: { "f:a": stop } });
   // Emptied, so nothing keeps the old title.
   await save.removeIfUnused(store, "sa");
   expect(await read("titles", "sa")).toBeUndefined();

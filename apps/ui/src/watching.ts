@@ -12,7 +12,9 @@ import {
   isExtra,
   marksOf,
   nextEpisode,
+  parseTargetKey,
   preferredCopy,
+  stopOf,
   targetKey,
   watchKey,
   watchedAt,
@@ -23,19 +25,22 @@ import {
   type ProfileItem,
   type ProfileItems,
   type SharedSettings,
+  type Stop,
 } from "@vlm/core";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
 import { getLocalSettings } from "./local-settings.ts";
 import { closeNotice, notify, reportFailure } from "./notices.tsx";
-import { describePlayFailure, play } from "./playback.ts";
+import { canResume, describePlayFailure, play } from "./playback.ts";
 import {
   setFileWatched,
   setMark,
+  setStop,
   setWatchedTimes,
   type NamedProfile,
   type ProfileRef,
 } from "./profiles.ts";
+import { formatDuration } from "./text.ts";
 
 export type LibraryFile = FileEntry & { id: string };
 
@@ -154,9 +159,104 @@ const namesOf = (library: LibraryIndex, target: ItemTarget): string[] => {
   return [title?.name, title?.originalName, title?.englishName].filter((name) => name != null);
 };
 
+/** A video that was stopped in the middle. */
+export interface Stopped {
+  file: LibraryFile;
+  stop: Stop;
+}
+
+/** "43:10 of 1:52:00" */
+export const describeStop = ({ seconds, durationSeconds }: Stop): string =>
+  formatDuration(seconds) + (durationSeconds ? ` of ${formatDuration(durationSeconds)}` : "");
+
+/** Whether two files are the same episode, or copies of the same movie. */
+const isSameVideo = (a: LibraryFile, b: LibraryFile): boolean =>
+  a.titleId === b.titleId && marksOf(a).keys[0] === marksOf(b).keys[0];
+
+/** Whether an episode after this one was watched since, so that the person has gone on. */
+function hasGoneOn(items: ProfileItems, files: readonly LibraryFile[], { file, stop }: Stopped) {
+  const [own] = episodesOf(file);
+  if (!own) return false;
+  return files.some((other) => {
+    const [number] = episodesOf(other);
+    if (!number) return false;
+    const isLater =
+      number.season > own.season || (number.season === own.season && number.episode > own.episode);
+    return isLater && (watchedAt(items, other) ?? 0) > stop.at;
+  });
+}
+
+/** The video of a title that was stopped last, if it is still to be finished. */
+export function stoppedIn(
+  library: LibraryIndex,
+  items: ProfileItems,
+  target: ItemTarget,
+): Stopped | null {
+  const files = filesOf(library, target);
+  let last: Stopped | null = null;
+  for (const file of files) {
+    if (file.missing) continue;
+    const stop = stopOf(items, file);
+    if (!stop || (last && last.stop.at >= stop.at)) continue;
+    if (!hasGoneOn(items, files, { file, stop })) last = { file, stop };
+  }
+  return last;
+}
+
+/** Everything that was stopped in the middle, the latest first. */
+export function resumeWatching(
+  library: LibraryIndex,
+  items: ProfileItems,
+): ({ target: ItemTarget } & Stopped)[] {
+  const targets = new Map<string, ItemTarget>();
+  for (const [key, { stopped }] of items) {
+    if (Object.keys(stopped).length === 0) continue;
+    let target = parseTargetKey(key);
+    // It may have been identified since.
+    const titleId = target?.type === "file" ? library.files.get(target.id)?.titleId : null;
+    if (titleId) target = { type: "title", id: titleId };
+    if (target) targets.set(targetKey(target), target);
+  }
+  return [...targets.values()]
+    .flatMap((target) => {
+      const found = stoppedIn(library, items, target);
+      return found ? [{ target, ...found }] : [];
+    })
+    .toSorted((a, b) => b.stop.at - a.stop.at);
+}
+
+/** What to play next of a series, whether or not its videos have numbers. */
+export function nextFile(
+  library: LibraryIndex,
+  items: ProfileItems,
+  target: ItemTarget,
+  next: NextEpisode = nextOf(library, items, target),
+): { file: LibraryFile; started: boolean } | null {
+  if (next.state === "none") return nextVideo(library, items, target);
+  if (next.state !== "play") return null;
+  const file = filesOf(library, target).find(({ id }) => id === next.fileId);
+  return file ? { file, started: next.started } : null;
+}
+
+/** Whether what comes next is the very video that was stopped, perhaps in another copy. */
+export const isNextStopped = (
+  next: { file: LibraryFile } | null,
+  stopped: Stopped | null,
+): boolean => next !== null && stopped !== null && isSameVideo(next.file, stopped.file);
+
+/** "S1 E2", or the name of a video without a number. */
+export function partLabel(library: LibraryIndex, file: LibraryFile): string {
+  const [number] = episodesOf(file);
+  if (number) return episodeLabel(number);
+  return videoName(
+    file.path,
+    file.titleId === null ? [] : namesOf(library, { type: "title", id: file.titleId }),
+  );
+}
+
 export interface InProgress {
   target: ItemTarget;
-  next: Extract<NextEpisode, { state: "play" }>;
+  next: LibraryFile;
   lastWatched: number;
 }
 
@@ -168,9 +268,9 @@ export function continueWatching(library: LibraryIndex, items: ProfileItems): In
     const target: ItemTarget = { type: "title", id };
     const watched = items.get(targetKey(target))?.watched;
     if (!watched || Object.keys(watched).length === 0) continue;
-    const next = nextOf(library, items, target);
-    if (next.state === "play" && next.started)
-      found.push({ target, next, lastWatched: Math.max(...Object.values(watched)) });
+    const next = nextFile(library, items, target);
+    if (next?.started)
+      found.push({ target, next: next.file, lastWatched: Math.max(...Object.values(watched)) });
   }
   return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
 }
@@ -191,11 +291,12 @@ export function isWatched(library: LibraryIndex, items: ProfileItems, target: It
   return files.length > 0 && files.every((file) => watchedAt(items, file) !== null);
 }
 
-/** Whether any of it is watched. Counts episodes that are no longer here, but not its extras. */
+/** Whether any of it is watched, or was stopped in the middle. Counts episodes that are no longer here, but not its extras. */
 export function isStarted(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
   const marks = Object.keys(items.get(targetKey(target))?.watched ?? {});
   return (
     marks.some((key) => key === "main" || /^s\d/.test(key)) ||
+    stoppedIn(library, items, target) !== null ||
     filesOf(library, target).some((file) => !isExtra(file.role) && watchedAt(items, file) !== null)
   );
 }
@@ -290,12 +391,18 @@ export function commands(library: LibraryIndex, watching: Watching) {
     }
   }
 
-  async function playFile(file: LibraryFile): Promise<void> {
+  /** Goes on where the person stopped, unless they want the beginning. */
+  async function playFile(file: LibraryFile, fromStart = false): Promise<void> {
     if (!profile) return;
     const name = fileName(library, file);
-    const notice = notify({ text: `Opening ${name} in your player`, stays: true });
+    const local = getLocalSettings();
+    const stop = stopOf(items, file);
+    // Without a place, the player does what it is set to do.
+    const start = stop && canResume(local.player) ? (fromStart ? 0 : stop.seconds) : null;
+    const from = start ? ` from ${formatDuration(start)}` : "";
+    const notice = notify({ text: `Opening ${name}${from} in your player`, stays: true });
     try {
-      const { ended } = await play({ profile, file, local: getLocalSettings(), shared });
+      const { ended } = await play({ profile, file, local, shared, start });
       setTimeout(() => closeNotice(notice), 3000);
       const result = await ended.catch((error: unknown) => {
         reportFailure(NOT_SAVED)(error);
@@ -325,9 +432,9 @@ export function commands(library: LibraryIndex, watching: Watching) {
       return;
     }
     const next = nextOf(library, items, target);
-    const file = next.state === "play" ? filesOf(library, target).find(isFile(next.fileId)) : null;
-    const other = next.state === "none" ? nextVideo(library, items, target)?.file : null;
-    if (file ?? other) void playFile((file ?? other)!);
+    const found = nextFile(library, items, target, next);
+    const stopped = stoppedIn(library, items, target);
+    if (found) void playFile(isNextStopped(found, stopped) ? stopped!.file : found.file);
     else if (next.state === "none" && filesOf(library, target).some(({ role }) => !isExtra(role)))
       notify({ text: `You have watched every video of ${name} in your library` });
     else if (next.state === "none") notify({ text: `${name} has no episodes in your library` });
@@ -337,6 +444,11 @@ export function commands(library: LibraryIndex, watching: Watching) {
   }
 
   function playItem(target: ItemTarget): void {
+    const stopped = stoppedIn(library, items, target);
+    if (stopped && canResume(getLocalSettings().player)) {
+      void playFile(stopped.file);
+      return;
+    }
     if (isSeries(library, target)) {
       playNext(target);
       return;
@@ -349,7 +461,23 @@ export function commands(library: LibraryIndex, watching: Watching) {
     else notify({ text: `${nameOf(target)} is not in your library` });
   }
 
+  /** Takes it out of Resume watching. */
+  function forgetStop({ file, stop }: Stopped): void {
+    if (!profile) return;
+    setStop(profile, items, file, null).catch(reportFailure(NOT_SAVED));
+    notify({
+      text: `${fileName(library, file)} will start from the beginning`,
+      actions: [
+        {
+          label: "Undo",
+          run: () => void setStop(profile, items, file, stop).catch(reportFailure(NOT_SAVED)),
+        },
+      ],
+    });
+  }
+
   return {
+    forgetStop,
     toggleFavorite: (target: ItemTarget) => toggleMark(target, "favoriteAt"),
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
     toggleWatched,
@@ -360,8 +488,6 @@ export function commands(library: LibraryIndex, watching: Watching) {
     playItem,
   };
 }
-
-const isFile = (id: string) => (file: LibraryFile) => file.id === id;
 
 /** A file as a person would call it: its title, with the episode if it is one. */
 export function fileName(library: LibraryIndex, file: LibraryFile): string {

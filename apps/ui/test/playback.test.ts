@@ -18,7 +18,7 @@ const startViewing = vi.fn();
 const endViewing = vi.fn();
 vi.mock("../src/platform.ts", () => ({ native }));
 vi.mock("../src/profiles.ts", () => ({ startViewing, endViewing }));
-const { describePlayFailure, play } = await import("../src/playback.ts");
+const { canResume, describePlayFailure, play } = await import("../src/playback.ts");
 
 const file = {
   ...unpackFile(JSON.stringify(["root", "סרטים/It's 100% & more.mkv", 1, "t", 0])),
@@ -35,6 +35,7 @@ const report = (openSeconds: number): PlaybackReport => ({
   handedOver: false,
   playedSeconds: null,
   furthestSeconds: null,
+  stoppedSeconds: null,
   durationSeconds: null,
 });
 
@@ -54,8 +55,9 @@ test("a video is found in this PC's own folder, and its viewing is saved", async
     "\\\\PC\\Media",
     "\\\\PC\\Media\\סרטים\\It's 100% & more.mkv",
     local.player,
+    null,
   );
-  expect(endViewing).toHaveBeenCalledWith(profile, "h", file, report(900), true);
+  expect(endViewing).toHaveBeenCalledWith(profile, "h", file, report(900), true, null);
   expect(native.playbackSaved).toHaveBeenCalledWith(7);
 });
 
@@ -64,6 +66,30 @@ test("the shared threshold decides", async () => {
   const shared = sharedSettingsSchema.parse({ watchedThreshold: 0.5 });
   expect(await (await play({ profile, file, local, shared })).ended).toBe("watched");
   expect(await (await play({ profile, file, local })).ended).toBe("partly");
+});
+
+test("the place where a long video was stopped is saved, but not of a disc or an extra", async () => {
+  const stopped = { ...report(500), playedSeconds: 400, furthestSeconds: 500, stoppedSeconds: 432 };
+  native.playbackReport.mockResolvedValue(stopped);
+  const placeOf = async (more: object) => {
+    await (
+      await play({ profile, file: { ...file, ...more }, local, start: 60 })
+    ).ended;
+    return endViewing.mock.lastCall![5] as unknown;
+  };
+  expect(await placeOf({})).toEqual({ seconds: 432, durationSeconds: 1000 });
+  expect(native.playVideo.mock.lastCall![3]).toBe(60);
+  expect(await placeOf({ path: "Up/BDMV" })).toBeNull();
+  expect(await placeOf({ role: "featurette" })).toBeNull();
+});
+
+test("only MPC and VLC can start in the middle", () => {
+  const player = (preset: string, path = "") => ({ preset, path, arguments: [] }) as never;
+  expect(canResume(player("mpc"))).toBe(true);
+  expect(canResume(player("vlc"))).toBe(true);
+  expect(canResume(player("custom"))).toBe(false);
+  expect(canResume(player("custom", "D:\\Apps\\MPC-BE64.exe"))).toBe(true);
+  expect(canResume(player("custom", "D:\\mpc-hc\\PotPlayer.exe"))).toBe(false);
 });
 
 test("a look at a video leaves no trace, and still lets the app close", async () => {

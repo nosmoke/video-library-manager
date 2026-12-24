@@ -209,7 +209,7 @@ function Shortcuts({ watching }: { watching: Watching }) {
   useActions([
     {
       id: "play",
-      label: "Play",
+      label: "Play or resume",
       group: "Title",
       keys: ["p"],
       needs: "play",

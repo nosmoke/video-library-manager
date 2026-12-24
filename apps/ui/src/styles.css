@@ -1856,6 +1856,35 @@ button.link {
   width: 18px;
   height: 18px;
 }
+/* How far a video was watched. */
+.stop-bar {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.4);
+  border-radius: 3px;
+}
+.stop-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.card-image > .stop-bar {
+  position: absolute;
+  inset: auto 8px 8px;
+  box-shadow: 0 0 0 3px rgb(10 12 18 / 0.6);
+}
+.stopped-at {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  align-items: center;
+}
+.stopped-at .stop-bar {
+  flex: 0 1 180px;
+  background: color-mix(in srgb, currentcolor 30%, transparent);
+}
 .toasts {
   position: fixed;
   z-index: 10;
@@ -1913,6 +1942,14 @@ body:has(.choosing) .toasts {
   }
   .item-actions .primary {
     width: 100%;
+  }
+  .item-actions .stopped-at button {
+    flex: none;
+    min-height: 44px;
+    padding-inline: 1rem;
+  }
+  .stopped-at .stop-bar {
+    flex-basis: 100%;
   }
   .item-actions button.edit-button {
     flex: none;
