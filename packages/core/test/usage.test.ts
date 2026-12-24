@@ -62,11 +62,11 @@ test("levels change at 70% and 90%", () => {
   ]);
 });
 
-test("background work may use 80% of a day", () => {
+test("background work may use 90% of a day", () => {
   expect(backgroundRoom({ ...NO_COUNTS, writes: 15_000, reads: 45_000 })).toEqual({
-    writes: 1000,
+    writes: 3000,
     reads: 0,
-    deletes: 16_000,
+    deletes: 18_000,
   });
 });
 

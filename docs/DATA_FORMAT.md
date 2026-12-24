@@ -186,6 +186,6 @@ query. The emulator does not enforce this, so a test would not notice.
 
 All database calls go through [`metered.ts`](../apps/ui/src/metered.ts), which counts them; a lint
 rule refuses `firebase/firestore` elsewhere. Each device keeps its own totals and writes them to
-`usage/` every few minutes. Background work asks `usageMeter.room()` first and stops at 80% of a daily
+`usage/` every few minutes. Background work asks `usageMeter.room()` first and stops at 90% of a daily
 limit. While videos wait to be identified, a scan stops at 40% of the writes, and goes on the same day
 if identification finishes with room to spare.
