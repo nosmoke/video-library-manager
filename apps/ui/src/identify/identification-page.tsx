@@ -1,4 +1,4 @@
-import { CLAUDE_MODELS, createTmdb, type LocalSettings } from "@vlm/core";
+import { CLAUDE_MODELS, createTmdb, createYoutube, type LocalSettings } from "@vlm/core";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary } from "../library-index.ts";
@@ -26,6 +26,7 @@ const WORKING = {
   grouping: "Looking for web series",
   stills: "Making still images",
   refreshing: "Updating titles",
+  listing: "Looking for web series in YouTube",
 };
 
 type Model = LocalSettings["identification"]["model"];
@@ -44,7 +45,7 @@ const time = new Intl.DateTimeFormat(undefined, {
 export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
-  const { working, done, total, problem, retryAt } = useRunnerState();
+  const { working, done, total, problem, retryAt, youtubeProblem } = useRunnerState();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
   const settings = useSharedSettings(store);
@@ -175,6 +176,51 @@ export function IdentificationPage() {
       <p className="hint">
         When the title, the year and the length do not settle it, Claude sees the titles and years
         that TMDB found, and nothing else from TMDB.
+      </p>
+
+      <h2>YouTube</h2>
+      <p>
+        Optional, and free. With a key of your own, the app finds the playlist or channel of each
+        web series, and its page shows the title and date of every video, also of those that you do
+        not have. Turn on YouTube Data API v3 in a Google Cloud project, create an API key there,
+        and restrict the key to that API. It is saved in your library, so your other devices can use
+        it too.
+      </p>
+      <div className="buttons">
+        <button
+          onClick={() =>
+            void openLink("https://console.cloud.google.com/apis/library/youtube.googleapis.com")
+          }
+        >
+          Turn on the API
+        </button>
+        <button onClick={() => void openLink("https://console.cloud.google.com/apis/credentials")}>
+          Create a key
+        </button>
+      </div>
+      <SecretField
+        label="YouTube key"
+        saved={Boolean(settings?.youtubeKey)}
+        save={async (key) => {
+          if (!store) return;
+          if (key) await createYoutube(key).check();
+          await changeSharedSettings(store, { youtubeKey: key });
+          identifier.youtubeChanged();
+        }}
+      />
+      {youtubeProblem && settings?.youtubeKey && <p role="alert">{youtubeProblem}</p>}
+      <p className="hint">
+        Only the names of web series are sent to YouTube, and nothing from YouTube goes to Claude.
+        What YouTube says is kept in your library for 30 days at most, and fetched again before
+        that. By saving a key you agree to{" "}
+        <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">
+          YouTube’s terms
+        </a>{" "}
+        and{" "}
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+          Google’s privacy policy
+        </a>
+        .
       </p>
     </>
   );

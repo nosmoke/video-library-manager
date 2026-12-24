@@ -81,6 +81,13 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               <Outside href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Outside>
             </span>
           </Credit>
+          <Credit role="Videos of web series">
+            <span>
+              <Outside href="https://www.youtube.com">YouTube</Outside>, under its{" "}
+              <Outside href="https://www.youtube.com/t/terms">terms</Outside> and{" "}
+              <Outside href="https://policies.google.com/privacy">Google’s privacy policy</Outside>
+            </span>
+          </Credit>
           <Credit role="Song details">
             <span>
               Shortened texts from <Outside href="https://www.wikipedia.org">Wikipedia</Outside>,

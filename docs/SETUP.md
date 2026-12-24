@@ -37,6 +37,12 @@ Identification needs two things of your own, which the Identification page of th
 2. A free TMDB key. Read [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) first, and then
    [create the key](https://www.themoviedb.org/settings/api).
 
+A YouTube key is optional, and shows the titles and dates of all videos of a web series.
+[Turn on YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) in a
+Google Cloud project, such as the one behind Firebase. Then
+[create an API key](https://console.cloud.google.com/apis/credentials) and restrict it to that API. Leave
+the application restrictions at "None", because the Windows app has no fixed address.
+
 ## Develop
 
 You need Node 24.12 or newer. The database tests also need Java 25, and the Windows app needs

@@ -15,7 +15,13 @@ import {
   seriesView,
   targetKey,
   trackNames,
+  videoFinder,
   videoName,
+  videosByYear,
+  youtubeAddress,
+  youtubeListSchema,
+  youtubeVideoAddress,
+  isCurrent,
   dateInName,
   titleSchema,
   type CatalogFile,
@@ -28,6 +34,7 @@ import {
   type SeriesEpisode,
   type SeriesSeason,
   type TitleKind,
+  type YoutubeList,
 } from "@vlm/core";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
@@ -51,6 +58,7 @@ import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
+import { YoutubeButton } from "./youtube-dialog.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
   movie: "movies",
@@ -138,6 +146,13 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const song = record?.song;
   const isSeries = item.kind === "series";
   const list = useRecord("episodes", isSeries ? item.target.id : null, episodeListSchema);
+  const listId = isSeries && library.titles.get(item.target.id)?.youtube;
+  const inYoutube = useRecord(
+    "youtube",
+    listId && typeof listId === "string" ? item.target.id : null,
+    youtubeListSchema,
+  );
+  const youtube = inYoutube && isCurrent(inYoutube, Date.parse(localDay())) ? inYoutube : null;
   const files = useMemo((): CatalogFile[] => {
     if (isTitle) return filesOf.get(item.target.id) ?? [];
     const file = allFiles.get(item.target.id);
@@ -219,9 +234,16 @@ function Details({ item, route }: { item: Item; route: Route }) {
         <CorrectButtons target={item.target}>
           <FilmSeriesButton item={item} />
           <WebSeriesButton item={item} />
+          <YoutubeButton item={item} files={files} />
         </CorrectButtons>
         {isSeries ? (
-          <Series files={files} known={list?.episodes} item={item} route={route} />
+          <Series
+            files={files}
+            known={list?.episodes}
+            youtube={youtube}
+            item={item}
+            route={route}
+          />
         ) : (
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
@@ -448,16 +470,19 @@ function FileRow({
 /** Extras count too, because they would otherwise be hidden with their episode. */
 const isHere = ({ files, extras }: SeriesEpisode) => files.length > 0 || extras.length > 0;
 
-const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
+const seasonName = (season: number, isYear = false) =>
+  isYear ? String(season) : season === 0 ? "Specials" : `Season ${season}`;
 
 function Series({
   files,
   known,
+  youtube,
   item,
   route,
 }: {
   files: CatalogFile[];
   known: EpisodeInfo[] | undefined;
+  youtube: YoutubeList | null;
   item: Item;
   route: Route;
 }) {
@@ -465,9 +490,19 @@ function Series({
     target: { id: titleId },
     isWeb,
   } = item;
-  const names = [item.name, ...item.otherNames];
-  const view = useMemo(() => seriesView(files, known), [files, known]);
+  const names = useMemo(() => [item.name, ...item.otherNames], [item]);
+  const find = useMemo(() => youtube && videoFinder(names, youtube.videos), [names, youtube]);
+  const numbered = useMemo(() => seriesView(files, known), [files, known]);
+  const byYear = useMemo(
+    // Seasons from another source are better than years.
+    () =>
+      find && numbered.seasons.length === 0 ? videosByYear(files, youtube!.videos, find) : null,
+    [find, numbered, files, youtube],
+  );
+  const view = byYear ?? numbered;
   const library = useLibrary();
+  // A profile with limits gets no links to what is not in the library.
+  const isLimited = useWholeLibrary() !== library;
   const notOut = useMemo(() => {
     const today = localDay();
     return new Set(
@@ -480,8 +515,10 @@ function Series({
     const all = videosOf({ type: "title", id: titleId }, library)
       .filter((id) => library.ignored.has(id))
       .map((id) => [id, library.files.get(id)!] as const);
+    if (byYear)
+      return new Set(all.flatMap(([, { path }]) => byYear.placeOf(path) ?? []).map(episodeKey));
     return heldEpisodes(new Map(all)).get(titleId) ?? new Set<string>();
-  }, [library, titleId]);
+  }, [library, titleId, byYear]);
   const episodes = view.seasons.flatMap((each) => each.episodes);
   // With all of them or none, there is nothing to choose.
   const isPartial = episodes.some(isHere) && !episodes.every(isHere);
@@ -500,17 +537,22 @@ function Series({
       {isPartial && (
         <div className="chips seasons">
           <button aria-pressed={onlyOwned} onClick={toggleOnlyOwned}>
-            Only episodes I have
+            Only {byYear ? "videos" : "episodes"} I have
           </button>
         </div>
       )}
       {seasons.length > 1 && (
-        <div className="chips seasons" role="group" aria-label="Seasons" data-arrows>
-          <span aria-hidden="true">Season</span>
+        <div
+          className="chips seasons"
+          role="group"
+          aria-label={byYear ? "Years" : "Seasons"}
+          data-arrows
+        >
+          <span aria-hidden="true">{byYear ? "Year" : "Season"}</span>
           {seasons.map((each) => (
             <button
               key={each.season}
-              aria-label={seasonName(each.season)}
+              aria-label={seasonName(each.season, byYear !== null)}
               aria-pressed={each === season}
               onClick={() => {
                 const query = new URLSearchParams(route.query);
@@ -523,22 +565,52 @@ function Series({
           ))}
         </div>
       )}
-      {season && <Season season={season} notOut={notOut} ignored={ignored} onlyOwned={onlyOwned} />}
+      {season && (
+        <Season
+          season={season}
+          notOut={notOut}
+          ignored={ignored}
+          onlyOwned={onlyOwned}
+          isYear={byYear !== null}
+          hasLinks={!isLimited}
+        />
+      )}
       {view.unplaced.length > 0 && (
         <FileList
           title={!isWeb ? "Episode not known" : view.seasons.length > 0 ? "Other videos" : "Videos"}
         >
-          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map((file) => (
-            <FileRow
-              key={file.id}
-              file={file}
-              name={isWeb ? videoName(file.path, names) : fileTitle(file.path)}
-              date={isWeb ? dateInName(file.path) : null}
-            />
-          ))}
+          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map((file) => {
+            const video = find?.(file.path);
+            return (
+              <FileRow
+                key={file.id}
+                file={file}
+                name={video?.name ?? (isWeb ? videoName(file.path, names) : fileTitle(file.path))}
+                date={video?.date ?? (isWeb ? dateInName(file.path) : null)}
+              />
+            );
+          })}
         </FileList>
       )}
       <Extras files={view.extras} about={view.seasons.length > 0 ? "Whole series" : undefined} />
+      {youtube && (
+        <p className="hint">
+          Titles and dates from YouTube:{" "}
+          {isLimited ? (
+            <bdi>{youtube.name}</bdi>
+          ) : (
+            <a href={youtubeAddress(youtube.id)} target="_blank" rel="noreferrer">
+              <bdi>{youtube.name}</bdi>
+            </a>
+          )}
+          {youtube.channel !== youtube.name && (
+            <>
+              {" "}
+              by <bdi>{youtube.channel}</bdi>
+            </>
+          )}
+        </p>
+      )}
     </>
   );
 }
@@ -548,13 +620,21 @@ function Season({
   notOut,
   ignored,
   onlyOwned,
+  isYear,
+  hasLinks,
 }: {
   season: SeriesSeason;
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
   onlyOwned: boolean;
+  /** These are the videos of one year, which have no numbers. */
+  isYear: boolean;
+  /** Whether videos that are not here lead to YouTube. */
+  hasLinks: boolean;
 }) {
+  const what = isYear ? "video" : "episode";
+  const name = seasonName(season.season, isYear);
   const today = localDay();
   /** Null for one that is here. */
   const absence = (episode: SeriesEpisode) => {
@@ -576,29 +656,40 @@ function Season({
             ...season.episodes.flatMap(({ files, extras }) => [...files, ...extras]),
             ...season.extras,
           ]}
-          name={`all of ${seasonName(season.season)}`}
+          name={`all of ${name}`}
         />
-        {seasonName(season.season)}{" "}
+        {name}{" "}
         <small>
-          {owned === out.length
-            ? plural(owned, "episode")
-            : `${owned} of ${plural(out.length, "episode")}`}
+          {owned === out.length ? plural(owned, what) : `${owned} of ${plural(out.length, what)}`}
         </small>
       </h2>
       <ol className="episodes">
         {season.episodes
           .filter((each) => !onlyOwned || isHere(each))
           .map((episode) => (
-            <Episode key={episode.episode} episode={episode} absence={absence(episode)} />
+            <Episode
+              key={episode.videoId ?? episode.episode}
+              episode={episode}
+              absence={absence(episode)}
+              hasLink={hasLinks}
+            />
           ))}
       </ol>
-      <Extras files={season.extras} about={seasonName(season.season)} />
+      <Extras files={season.extras} about={name} />
     </section>
   );
 }
 
-function Episode({ episode, absence }: { episode: SeriesEpisode; absence: string | null }) {
-  const { info, files, extras } = episode;
+function Episode({
+  episode,
+  absence,
+  hasLink,
+}: {
+  episode: SeriesEpisode;
+  absence: string | null;
+  hasLink: boolean;
+}) {
+  const { info, files, extras, videoId } = episode;
   const [first] = files;
   const best = preferredCopy(files);
   const name = info?.name ?? `Episode ${episode.episode}`;
@@ -616,10 +707,18 @@ function Episode({ episode, absence }: { episode: SeriesEpisode; absence: string
   ];
   return (
     <li className={first ? undefined : "absent"}>
-      <span className="episode-number">{episode.episode}</span>
-      {files.length === 1 && <Choose files={files} name={`episode ${episode.episode}`} />}
+      {!videoId && <span className="episode-number">{episode.episode}</span>}
+      {files.length === 1 && (
+        <Choose files={files} name={videoId ? name : `episode ${episode.episode}`} />
+      )}
       <span className="file-name" dir="auto">
-        {name}
+        {videoId && !first && hasLink ? (
+          <a href={youtubeVideoAddress(videoId)} target="_blank" rel="noreferrer">
+            {name}
+          </a>
+        ) : (
+          name
+        )}
       </span>
       <Facts facts={facts} />
       {best && <FileActions file={best} name={name} />}

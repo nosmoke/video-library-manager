@@ -425,3 +425,40 @@ test("marks follow a video that a person puts into a series", async () => {
   await save.removeIfUnused(store, "sa");
   expect(await read("titles", "sa")).toBeUndefined();
 }); // prettier-ignore
+
+test("a list from YouTube is saved, refreshed with one write, and removed", async () => {
+  const content = (id: string, ...names: string[]) => ({
+    id, name: "Reviews", channel: "Lantern", isOfficial: true, isWhole: true,
+    videos: names.map((name, i) => ({ id: `v${i}`, name, date: "2015-03-24" })),
+  }); // prettier-ignore
+  await setDoc(ref("titles", "w"), titleSchema.parse({ ...title, kind: "series", isWeb: true }));
+  await save.saveYoutube(store, "w", { content: content("PL1", "A") }, "app", 1);
+  expect(await read("youtube", "w")).toMatchObject({ id: "PL1", fetchedAt: 1 });
+  expect(unpackTitle(await titleEntry("w"))).toMatchObject({ youtube: "PL1", isWeb: true });
+  const week = 7 * 24 * 3600 * 1000;
+  expect(await save.youtubeToRefresh(store, 10, week)).toEqual([]);
+  expect(await save.youtubeToRefresh(store, 10, week + 1)).toEqual([
+    { titleId: "w", listId: "PL1", fetchedAt: 1 },
+  ]);
+  const before = await read("titles", "w");
+  await save.saveYoutube(store, "w", { content: content("PL1", "A", "B") }, "app", 9);
+  expect((await read("youtube", "w"))!.videos).toHaveLength(2);
+  expect(await read("titles", "w")).toEqual(before);
+
+  // What a person chose stays.
+  await save.saveYoutube(store, "w", { content: content("PL2", "C") }, "user");
+  await save.saveYoutube(store, "w", { content: content("PL1", "A") }, "app");
+  await save.saveYoutube(store, "w", { content: null, videos: 4 }, "app");
+  expect(await read("youtube", "w")).toMatchObject({ id: "PL2" });
+  await save.saveYoutube(store, "w", { content: null, videos: 0 }, "user");
+  expect(await read("youtube", "w")).toBeUndefined();
+  expect(unpackTitle(await titleEntry("w")).youtube).toBe("");
+
+  // Gone from YouTube: nothing is left, and it is looked for again.
+  await save.saveYoutube(store, "w", { content: content("PL2", "C") }, "user");
+  await save.saveYoutube(store, "w", "gone", "app");
+  expect(await read("youtube", "w")).toBeUndefined();
+  expect(await read("titles", "w")).toMatchObject({ youtube: null, userFields: [] });
+  await save.saveYoutube(store, "missing", { content: content("PL1", "A") }, "app");
+  expect(await read("youtube", "missing")).toBeUndefined();
+});

@@ -76,6 +76,11 @@ export interface TitleEntry {
   album: string | null;
   /** A series made for the internet. */
   isWeb: boolean;
+  /**
+   * The playlist or channel in YouTube, or "" when a person wants none. A number says how many of its
+   * videos there were when none was found, and null that nobody looked.
+   */
+  youtube: string | number | null;
 }
 
 export interface FileEntry {
@@ -126,6 +131,11 @@ const names = (value: Value) => list(value) ?? [];
 /** Names that repeat the shown one are dropped to save space. */
 const unlessSame = (value: string | null, name: string) => (value === name ? null : value);
 
+function youtubeOf({ youtube, userFields }: Title): TitleEntry["youtube"] {
+  if (!youtube) return null;
+  return youtube.listId ?? (userFields.includes("youtube") ? "" : youtube.videos);
+}
+
 export function packTitle(title: Title): string {
   return pack([
     TITLE_KINDS.indexOf(title.kind),
@@ -150,6 +160,7 @@ export function packTitle(title: Title): string {
     title.people?.actors.length ? title.people.actors : null,
     title.song && (title.song.album?.name ?? ""),
     title.isWeb ? 1 : null,
+    youtubeOf(title),
   ]);
 }
 
@@ -181,6 +192,7 @@ export function unpackTitle(packed: string): TitleEntry {
     },
     album: text(at(20)),
     isWeb: at(21) === 1,
+    youtube: text(at(22)) ?? number(at(22)),
   };
 }
 

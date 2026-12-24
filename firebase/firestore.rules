@@ -49,6 +49,7 @@ service cloud.firestore {
       match /files/{id} { allow read, write: if canUse(library); }
       match /titles/{id} { allow read, write: if canUse(library); }
       match /episodes/{id} { allow read, write: if canUse(library); }
+      match /youtube/{id} { allow read, write: if canUse(library); }
       match /devices/{id} { allow read, write: if canUse(library); }
 
       match /index/{shard} {

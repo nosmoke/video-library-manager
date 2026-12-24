@@ -90,6 +90,8 @@ export const sharedSettingsSchema = z.looseObject({
   tmdbKey: z.string().nullable().default(null),
   /** Whether Claude may see the titles and years that TMDB finds, to choose the right one. */
   tmdbForClaude: z.boolean().default(true),
+  /** The person's own YouTube key. Without it, nothing is looked up there. */
+  youtubeKey: z.string().nullable().default(null),
   /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
   webSeriesCheckedAt: timestamp.nullable().default(null),
 });
@@ -327,6 +329,16 @@ export const titleSchema = z.looseObject({
   people: peopleSchema.nullable().default(null),
   /** For a music video. Null when nobody has looked yet. */
   song: songSchema.nullable().default(null),
+  /** For a web series: its playlist or channel. Null when nobody has looked yet. */
+  youtube: z
+    .looseObject({
+      /** Null when there is none. The videos are in youtube/{titleId}. */
+      listId: z.string().min(1).nullable().default(null),
+      /** How many of its videos had no number when none was found. With more, it is worth another look. */
+      videos: count.default(0),
+    })
+    .nullable()
+    .default(null),
   /** All its regular episodes in short; see episodeOutline. Null when nobody has looked yet. */
   outline: z.array(z.string()).nullable().default(null),
   /** For a series: no more episodes will come. */
@@ -350,6 +362,26 @@ export const episodeListSchema = z.looseObject({
   updatedAt: timestamp,
 });
 export type EpisodeList = z.infer<typeof episodeListSchema>;
+
+/** One video as YouTube lists it. */
+export const youtubeVideoSchema = z.looseObject({ id, name: z.string().min(1), date: day });
+export type YoutubeVideo = z.infer<typeof youtubeVideoSchema>;
+
+/**
+ * youtube/{titleId}: everything that YouTube knows about a web series. YouTube's rules allow 30 days
+ * before it is fetched again or deleted, so nothing from it is copied to any other record but the
+ * number of the list. See youtube.ts.
+ */
+export const youtubeListSchema = z.looseObject({
+  /** Of a playlist, or of a channel when it begins with "UC". */
+  id,
+  name: z.string().min(1),
+  channel: z.string().min(1),
+  videos: z.array(youtubeVideoSchema),
+  fetchedAt: timestamp,
+  refreshAt: timestamp,
+});
+export type YoutubeList = z.infer<typeof youtubeListSchema>;
 
 /** Largest accepted thumbnail; typical ones are about 15 KB. */
 export const MAX_THUMBNAIL_BYTES = 60_000;
@@ -517,6 +549,7 @@ export const COLLECTIONS = [
   "files",
   "titles",
   "episodes",
+  "youtube",
   "index",
   "thumbnails",
   "profiles",
