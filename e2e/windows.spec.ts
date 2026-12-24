@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import versions from "../versions.json" with { type: "json" };
-import { appPage, call, startApp } from "./windows-app.ts";
+import { appPage, call, coversScreen, maximize, startApp } from "./windows-app.ts";
 
 startApp();
 
@@ -40,6 +40,37 @@ test("the title bar follows the theme", async () => {
   await expect.poll(titleBar).toBe(theme);
   await page.keyboard.press("t");
   await expect.poll(titleBar).toBe(theme === "light" ? "dark" : "light");
+});
+
+test("full screen covers the title bar and the taskbar, and gives them back", async () => {
+  const page = appPage();
+  const height = () => page.evaluate(() => window.innerHeight);
+  // It starts this way.
+  await expect.poll(coversScreen).toBe(true);
+  await page.getByRole("button", { name: "Leave full screen" }).first().click();
+  await expect.poll(coversScreen).toBe(false);
+  const before = await height();
+  await page.keyboard.press("F11");
+  await expect.poll(coversScreen).toBe(true);
+  await page.keyboard.press("F11");
+  await expect.poll(height).toBe(before);
+
+  maximize();
+  await expect.poll(height).not.toBe(before);
+  const maximized = await height();
+  expect(await coversScreen()).toBe(false);
+  await page.keyboard.press("F11");
+  await expect.poll(coversScreen).toBe(true);
+  await page.keyboard.press("F11");
+  await expect.poll(height).toBe(maximized);
+});
+
+test("Windows starts the app only when asked to", async () => {
+  expect(await call("starts_with_windows")).toBe(false);
+  await call("set_starts_with_windows", { on: true });
+  expect(await call("starts_with_windows")).toBe(true);
+  await call("set_starts_with_windows", { on: false });
+  expect(await call("starts_with_windows")).toBe(false);
 });
 
 test("the app reads real folders with long and non-English names", async () => {

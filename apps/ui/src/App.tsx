@@ -11,6 +11,7 @@ import { toggleEditButtons } from "./editing-parts.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
+import { toggleFullScreen } from "./full-screen.ts";
 import { toggleIgnored, useIgnored } from "./ignored.ts";
 import { WholeLibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
@@ -127,7 +128,7 @@ export function App() {
     },
     {
       id: "view",
-      label: "Switch between full screen and all posters",
+      label: "Switch between one title and all posters",
       group: "Find",
       keys: ["v"],
       available: isOpen && (isSection(page.id) || page.id === "home"),
@@ -179,6 +180,15 @@ export function App() {
   );
 
   useActions([
+    {
+      id: "full-screen",
+      label: "Turn full screen on or off",
+      group: "App",
+      keys: ["f11"],
+      needs: "window",
+      inDialogs: true,
+      run: toggleFullScreen,
+    },
     {
       id: "rescan",
       label: "Scan library folders",

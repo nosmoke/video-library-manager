@@ -320,7 +320,7 @@ main.named h1 {
   border-color: transparent;
 }
 .top-bar:has(~ main .front-row)
-  :is(.steps button, .profile-button, input[type="search"]):not(dialog *) {
+  :is(.steps button, .profile-button, .full-screen-button, input[type="search"]):not(dialog *) {
   color: var(--white);
   background: rgb(12 12 14 / 0.42);
   border-color: rgb(255 255 255 / 0.4);
