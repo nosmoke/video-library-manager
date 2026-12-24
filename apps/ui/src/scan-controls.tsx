@@ -82,7 +82,7 @@ export function ScanControls() {
         )}
         {/* Not announced for every number, which would never stop. */}
         <p role={isWorking(status) ? undefined : "status"}>{text}</p>
-        {waitsForScan && <p className="hint">New videos are identified after the scan.</p>}
+        {waitsForScan && <p className="hint">New videos are identified after this.</p>}
         {"stalled" in status && status.stalled && (
           <p role="status">
             Firebase has not answered for a while. Check the internet connection. If it works, the

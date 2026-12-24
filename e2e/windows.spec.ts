@@ -32,6 +32,17 @@ test("the native part answers, and Windows-only pages are there", async () => {
   await page.getByRole("button", { name: "Close" }).click();
 });
 
+test("the contents of a backup reach the native part as they are", async () => {
+  // Without a name no window opens, which a test could not close.
+  const answer = await appPage().evaluate(() => {
+    const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, contents: Uint8Array) => Promise<unknown> };
+    };
+    return tauri.invoke("save_file", new Uint8Array([31, 139, 0])).catch(String);
+  });
+  expect(answer).toBe("the file has no name");
+});
+
 test("the title bar follows the theme", async () => {
   const page = appPage();
   const titleBar = () => call("plugin:window|theme", { label: "main" });
