@@ -215,7 +215,17 @@ function Shortcuts({ watching }: { watching: Watching }) {
       needs: "play",
       onItem: true,
       available,
-      run: act.playItem,
+      run: (target) => act.playItem(target),
+    },
+    {
+      id: "play-from-start",
+      label: "Play from the beginning",
+      group: "Title",
+      keys: ["shift+p"],
+      needs: "play",
+      onItem: true,
+      available,
+      run: (target) => act.playItem(target, true),
     },
     {
       id: "play-next",

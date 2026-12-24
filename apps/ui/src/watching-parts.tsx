@@ -14,6 +14,7 @@ import {
   type Stop,
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
+import { useKeyHint } from "./actions.ts";
 import { useCatalog } from "./catalog.ts";
 import { useDiscs } from "./discs.ts";
 import { ICONS } from "./icons.ts";
@@ -114,6 +115,7 @@ export function ItemActions({
   const { library, watching, act } = useCommands();
   const { items, ready } = watching;
   const { player } = useLocalSettings();
+  const hint = useKeyHint("play-from-start");
   const item = items.get(targetKey(target));
   const series = target.type === "title" && library.titles.get(target.id)?.kind === "series";
   const next = series ? nextOf(library, items, target, episodes) : null;
@@ -151,7 +153,7 @@ export function ItemActions({
           </button>
           <button
             aria-label="Play from the beginning"
-            title={inShort ? "Play from the beginning" : undefined}
+            title={`Play from the beginning${hint}`}
             disabled={!ready}
             onClick={() => void act.playFile(stopped.file, true)}
           >

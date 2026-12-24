@@ -186,6 +186,13 @@ test("a stopped video goes on in the same copy, or from the beginning", async ()
   updateLocalSettings({ player: { preset: "mpc", path: "", arguments: [] } });
 });
 
+test("from the beginning plays the same video, also when nothing was stopped", () => {
+  act(stoppedAt({ title_film: { main: ["sd", 5] } })).playItem(film, true);
+  expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "sd" }, start: 0 });
+  act(items({ title_show: { s1e1: 5 } })).playItem(show, true);
+  expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "e2" }, start: 0 });
+});
+
 test("the next episode goes on where it was stopped", () => {
   const marks = stoppedAt({ title_show: { s1e2: ["e2", 6] } }, { title_show: { s1e1: 5 } });
   act(marks).playNext(show);
