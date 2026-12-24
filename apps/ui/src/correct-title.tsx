@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useEditing } from "./editing.ts";
 import { CorrectDialog } from "./identify/correct-dialog.tsx";
 import { setIgnored, toggleIgnored, useIgnoreChoice, videosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "./library-index.ts";
@@ -89,7 +90,7 @@ export function CorrectionArea({
   const library = useLibrary();
   // Ignoring goes for every profile.
   const whole = useWholeLibrary();
-  const isChoosing = target.type === "title" && route.query.has(CHOOSING);
+  const isChoosing = useEditing() && target.type === "title" && route.query.has(CHOOSING);
   // What was taken out, so that all are chosen at first.
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const videos = useMemo(
@@ -155,26 +156,34 @@ export function CorrectionArea({
 export function CorrectButtons({
   target,
   children,
+  first,
 }: {
   target: ItemTarget;
-  /** More buttons for the same row. */
+  /** More buttons for the same row, for a title that has videos. */
   children?: ReactNode;
+  /** One that is there without videos too. */
+  first?: ReactNode;
 }) {
   const library = useLibrary();
   // Ignoring goes for every profile.
   const whole = useWholeLibrary();
   const isChoosing = use(ChoosingContext) !== null;
   const count = useMemo(() => videosOf(target, library).length, [target, library]);
-  if (isChoosing || count === 0) return null;
+  if (isChoosing) return null;
   const correct = () => startCorrecting(target, library);
   return (
     <div className="correct-buttons">
-      <button onClick={correct}>Change what this is…</button>
-      {children}
-      {/* Of several videos, a person first chooses which. */}
-      <button onClick={count > 1 ? correct : () => toggleIgnored(whole, target)}>
-        {count > 1 ? "Ignore…" : "Ignore"}
-      </button>
+      {first}
+      {count > 0 && (
+        <>
+          <button onClick={correct}>Change what this is…</button>
+          {children}
+          {/* Of several videos, a person first chooses which. */}
+          <button onClick={count > 1 ? correct : () => toggleIgnored(whole, target)}>
+            {count > 1 ? "Ignore…" : "Ignore"}
+          </button>
+        </>
+      )}
     </div>
   );
 }

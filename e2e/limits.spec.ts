@@ -151,7 +151,7 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
   await expect(page.getByText("Can see: Kid-friendly, up to age 13")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await go(page, "title/unrated");
+  await go(page, "title/unrated?edit=1");
   await page.getByRole("button", { name: "Visibility" }).click();
   await expect(page.getByRole("combobox", { name: "Kid" })).toHaveValue("auto");
   await expect(page.getByRole("combobox", { name: "Kid" })).toContainText("By the limits: hidden");
@@ -165,7 +165,7 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
   await expect(names(page)).toHaveText(["Grim Tales"]);
 
   // Hiding wins, and can be undone.
-  await go(page, "title/unrated");
+  await go(page, "title/unrated?edit=1");
   await page.getByRole("button", { name: "Visibility" }).click();
   await page.getByRole("combobox", { name: "Kid" }).selectOption("hide");
   await expect(page.getByRole("heading", { name: "Not in your library" })).toBeVisible();
@@ -195,7 +195,7 @@ test("many titles are rated at once, which can be undone", async ({ page }) => {
 test("one title is rated on its page", async ({ page }) => {
   await open(page, { kidFriendly: false, maximumAge: 13 });
   await addTitleRecords();
-  await go(page, "title/grim");
+  await go(page, "title/grim?edit=1");
   await expect(main(page)).toContainText("17+");
   await page.getByRole("button", { name: "Visibility" }).click();
   await expect(page.getByRole("combobox", { name: "Kid" })).toContainText("hidden");

@@ -27,6 +27,7 @@ import {
 } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
+import { useEditing } from "./editing.ts";
 import { Dialog } from "./dialog.tsx";
 import { formatNumber, plural } from "./text.ts";
 import { ICONS } from "./icons.ts";
@@ -73,9 +74,11 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   usePosterColors(shown);
   const overlay = useOverlay();
   const filtersOpen = overlay === "filters";
-  const canRate = items.some((item) => item.target.type === "title");
+  const editing = useEditing();
+  const canRate = editing && items.some((item) => item.target.type === "title");
   const header = useRef<HTMLElement>(null);
-  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const [wanted, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const picked = editing ? wanted : null;
   const toggle = useCallback(
     (key: string) =>
       setPicked((before) => {
@@ -183,7 +186,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
       id: "choose",
       label: "Choose titles to group into a series",
       group: "Title",
-      available: items.length > 0,
+      available: editing && items.length > 0,
       run: () => setPicked(new Set()),
     },
   ]);
@@ -240,26 +243,30 @@ export function BrowsePage({ route: opened }: { route: Route }) {
             <Icon path="M4 6h16M7 12h10M10 18h4" />
             Filters
           </button>
-          <button
-            className="square"
-            disabled={!canRate}
-            aria-haspopup="dialog"
-            aria-label="Set the age rating of these titles"
-            title="Set the age rating of these titles"
-            onClick={() => showOverlay("rate")}
-          >
-            <Icon path={ICONS.rating} />
-          </button>
-          <button
-            className="square"
-            disabled={items.length === 0}
-            aria-pressed={choosing !== null}
-            aria-label="Choose titles to group into a series"
-            title="Choose titles to group into a series"
-            onClick={() => setPicked(choosing ? null : new Set())}
-          >
-            <Icon path={ICONS.choose} />
-          </button>
+          {editing && (
+            <>
+              <button
+                className="square"
+                disabled={!canRate}
+                aria-haspopup="dialog"
+                aria-label="Set the age rating of these titles"
+                title="Set the age rating of these titles"
+                onClick={() => showOverlay("rate")}
+              >
+                <Icon path={ICONS.rating} />
+              </button>
+              <button
+                className="square"
+                disabled={items.length === 0}
+                aria-pressed={choosing !== null}
+                aria-label="Choose titles to group into a series"
+                title="Choose titles to group into a series"
+                onClick={() => setPicked(choosing ? null : new Set())}
+              >
+                <Icon path={ICONS.choose} />
+              </button>
+            </>
+          )}
           <label className="select">
             <span>Sort by</span>
             <select

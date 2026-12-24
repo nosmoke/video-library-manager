@@ -66,14 +66,14 @@ test("web series have a section, and list their videos by date and name", async 
 });
 
 test("a person moves a series to the web and back", async ({ page }) => {
-  await page.goto("/#/title/harbor");
+  await page.goto("/#/title/harbor?edit=1");
   await page.getByRole("button", { name: "Move to Web series" }).click();
   await expect(page.locator(".facts").first()).toContainText("Web series");
   await page.goto("/#/web-series?show=wall");
   await expect(cards(page)).toHaveText(["Harbor", "Lantern Reviews"]);
   const saved = (await list(`${library}/titles`)).find(({ name }) => name.endsWith("/harbor"))!;
   expect(JSON.stringify(saved.fields.userFields)).toContain("isWeb");
-  await page.goto("/#/title/harbor");
+  await page.goto("/#/title/harbor?edit=1");
   await page.getByRole("button", { name: "Move to TV series" }).click();
   await expect(page.locator(".facts").first()).toContainText("TV series");
 });
@@ -125,7 +125,7 @@ test("a person chooses a playlist, and the page shows its videos by year", async
   await write({
     [`${library}/settings/shared`]: sharedSettingsSchema.parse({ youtubeKey: "key" }),
   });
-  await page.goto("/#/title/reviews");
+  await page.goto("/#/title/reviews?edit=1");
   await page.getByRole("button", { name: "YouTube…" }).click();
   const dialog = page.getByRole("dialog", { name: "YouTube" });
   await dialog.getByRole("button", { name: "Search" }).click();

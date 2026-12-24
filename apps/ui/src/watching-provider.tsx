@@ -13,6 +13,7 @@ import { browse, isBrowsing } from "./browsing.ts";
 import { CatalogContext, useCatalog } from "./catalog.ts";
 import { identifier } from "./identify/identifier.ts";
 import { EMPTY_INDEX, LibraryContext, useLibrary, useWholeLibrary } from "./library-index.ts";
+import { PinDialog } from "./editing-parts.tsx";
 import type { Firestore } from "./metered.ts";
 import { Notices, notify, reportFailure } from "./notices.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -170,6 +171,7 @@ export function WatchingProvider({
             {db && uid && overlay === "profiles" && (
               <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
             )}
+            {db && uid && <PinDialog store={{ db, uid }} />}
             <Notices />
           </DiscsContext>
         </CatalogContext>

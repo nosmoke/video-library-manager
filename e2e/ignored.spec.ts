@@ -74,7 +74,7 @@ test("X ignores the poster in focus and moves on, and can be undone", async ({
 });
 
 test("a title is ignored on its page, stays so, and is brought back there", async ({ page }) => {
-  await page.goto("/#/title/alder");
+  await page.goto("/#/title/alder?edit=1");
   await page.getByRole("button", { name: "Ignore", exact: true }).click();
   await expect(main(page).getByText("This video is ignored")).toBeVisible();
   await page.reload();
@@ -83,13 +83,14 @@ test("a title is ignored on its page, stays so, and is brought back there", asyn
   await expect(cards(page)).toHaveCount(0);
   await page.goto("/#/ignored");
   await page.getByRole("link", { name: "Alder.mkv" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Stop ignoring" }).click();
   await page.goto("/#/search?q=alder");
   await expect(cards(page)).toHaveText(["Alder"]);
 });
 
 test("one episode of a series is ignored, and the others stay", async ({ page }) => {
-  await page.goto("/#/title/harbor");
+  await page.goto("/#/title/harbor?edit=1");
   await page.getByRole("button", { name: "Ignore…" }).click();
   await page.getByRole("checkbox", { name: "Choose episode 1" }).uncheck();
   await page.getByRole("button", { name: "Ignore", exact: true }).click();

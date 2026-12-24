@@ -6,6 +6,8 @@ import { useAutomaticScans } from "./automatic-scans.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
+import { stopEditing, useEditing, useEditingEnds, whenEditing } from "./editing.ts";
+import { toggleEditButtons } from "./editing-parts.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
@@ -44,6 +46,8 @@ export function App() {
   const overlay = useOverlay();
   const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
   const isOpen = session.state === "ready";
+  const editing = useEditing();
+  useEditingEnds();
 
   useShortcutKeys();
   useArrowKeys();
@@ -80,13 +84,21 @@ export function App() {
       run: () => showOverlay("filters"),
     },
     {
+      id: "edit",
+      label: "Show or hide the editing buttons",
+      group: "Title",
+      keys: ["e"],
+      available: isOpen && ["title", "file", "disc"].includes(page.id),
+      run: () => toggleEditButtons(route),
+    },
+    {
       id: "correct",
       label: "Change what this is",
       group: "Title",
       keys: ["c"],
       available: isOpen,
       onItem: true,
-      run: (target) => startCorrecting(target, library),
+      run: (target) => whenEditing(() => startCorrecting(target, library)),
     },
     {
       id: "ignore",
@@ -95,7 +107,7 @@ export function App() {
       keys: ["x"],
       available: isOpen && library.ready,
       onItem: true,
-      run: (target) => toggleIgnored(library, target),
+      run: (target) => whenEditing(() => toggleIgnored(library, target)),
     },
     {
       id: "only-owned",
@@ -137,6 +149,13 @@ export function App() {
       run: toggleTheme,
     },
     {
+      id: "editing",
+      label: editing ? "Turn off editing" : "Turn on editing",
+      group: "App",
+      available: isOpen,
+      run: editing ? stopEditing : () => whenEditing(() => {}),
+    },
+    {
       id: "shortcuts",
       label: "Show all shortcuts",
       group: "App",
@@ -149,11 +168,12 @@ export function App() {
   // oxlint-disable-next-line react/exhaustive-effect-dependencies
   useEffect(() => showOverlay(null), [place]);
   useActions(
-    PAGES.map(({ id, label, goKey }) => ({
+    PAGES.map(({ id, label, goKey, manages }) => ({
       id: `go-${id}`,
       label: `Go to ${label}`,
       group: "Go to",
       keys: goKey ? [`g ${goKey}`] : [],
+      available: editing || !manages,
       run: () => go(href(id)),
     })),
   );
@@ -165,6 +185,7 @@ export function App() {
       group: "App",
       keys: ["f5"],
       needs: "scan",
+      available: editing,
       run: () => void scanner.scan(),
     },
   ]);

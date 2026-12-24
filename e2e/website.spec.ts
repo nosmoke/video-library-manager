@@ -131,6 +131,11 @@ test("the website shows no Windows-only features", async ({ page }) => {
 
 test("About stays as it is when the library opens", async ({ page }) => {
   await page.goto("/#/about");
+  await page.getByRole("button", { name: /^Menu/ }).click();
+  await expect(page.getByRole("link", { name: "Usage" })).toBeVisible();
+  // There is no PIN without a library.
+  await expect(page.getByRole("button", { name: "Turn on editing…" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.getByRole("heading", { name: "About", exact: true }).evaluate((heading) => {
     heading.dataset["sameElement"] = "yes";
   });

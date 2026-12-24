@@ -11,12 +11,11 @@ import {
   type Item,
   type ItemTarget,
 } from "@vlm/core";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useCatalog } from "./catalog.ts";
 import { useDiscs } from "./discs.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
-import { WhoSeesThis } from "./limits.tsx";
 import { can } from "./platform.ts";
 import { Icon } from "./shell.tsx";
 import { formatDay } from "./text.ts";
@@ -24,7 +23,6 @@ import {
   commands,
   episodeLabel,
   isWatched,
-  itemName,
   nextOf,
   nextVideo,
   useWatching,
@@ -76,12 +74,15 @@ export function ItemActions({
   target,
   episodes,
   inShort = false,
+  children,
 }: {
   target: ItemTarget;
   /** Only the buttons, and those that switch something without a word. */
   inShort?: boolean;
   /** The episode list of a series, where it is loaded anyway. */
   episodes?: readonly EpisodeInfo[] | undefined;
+  /** One more button. */
+  children?: ReactNode;
 }) {
   const { library, watching, act } = useCommands();
   const { items, ready } = watching;
@@ -125,7 +126,7 @@ export function ItemActions({
           {!inShort && label}
         </button>
       ))}
-      {!inShort && <WhoSeesThis target={target} name={itemName(library, target)} />}
+      {children}
       {!inShort && next && <NextNote next={next} />}
     </div>
   );

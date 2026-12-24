@@ -61,7 +61,7 @@ test("one poster opens the film series, and each movie has its page", async ({ p
 });
 
 test("a person adds a movie to a film series, and takes one out", async ({ page }) => {
-  await page.goto("/#/title/l3");
+  await page.goto("/#/title/l3?edit=1");
   await page.getByRole("button", { name: "Film series…" }).click();
   await page.getByLabel("Name").fill("the lantern");
   await page.getByRole("button", { name: "Save" }).click();
@@ -70,7 +70,7 @@ test("a person adds a movie to a film series, and takes one out", async ({ page 
   expect(JSON.stringify(saved.fields.userFields)).toContain("filmSeries");
   expect(JSON.stringify(saved.fields.filmSeries)).toContain('"Lantern"');
 
-  await page.goto("/#/title/l1");
+  await page.goto("/#/title/l1?edit=1");
   await page.getByRole("button", { name: "Film series…" }).click();
   await page.getByRole("button", { name: "Not in a film series" }).click();
   await expect(page.getByText(/^Movie \d of/)).toBeHidden();

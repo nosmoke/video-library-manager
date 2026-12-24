@@ -8,6 +8,7 @@ import { BrowsePage } from "./browse-page.tsx";
 import { SectionPage } from "./section-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
 import { DiscPage, DiscsPage } from "./discs-page.tsx";
+import { WhileEditing } from "./editing-parts.tsx";
 import { DvdProfilerPage } from "./dvd-profiler-page.tsx";
 import { FilesPage, IgnoredPage } from "./files-page.tsx";
 import { FilmSeriesPage } from "./film-series.tsx";
@@ -43,6 +44,8 @@ export interface Page {
   hue?: number;
   /** Pages that need an ability are left out where it is missing. */
   needs?: Capability;
+  /** Changes the library or the app, so it is hidden until editing is on. */
+  manages?: boolean;
   /** The letter to press after G. F, H and L are for Favorites, History and Wishlist. */
   goKey?: string;
   render: (context: PageContext) => ReactNode;
@@ -138,6 +141,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "files",
     label: "Files",
+    manages: true,
     icon: "M3 6h7l2 2h9v11H3zM3 11h18",
     goKey: "i",
     render: ({ route }) => <FilesPage route={route} />,
@@ -145,6 +149,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "ignored",
     label: "Ignored",
+    manages: true,
     icon: ICONS.ignored,
     goKey: "x",
     render: ({ route }) => <IgnoredPage route={route} />,
@@ -152,6 +157,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "review",
     label: "Review",
+    manages: true,
     icon: "M5 4h14v16H5zM9 9l1.5 1.5L14 7M9 15h6",
     goKey: "r",
     render: () => <ReviewPage />,
@@ -159,6 +165,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "identification",
     label: "Identification",
+    manages: true,
     icon: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20M8 10.5h5M10.5 8v5",
     needs: "identify",
     render: () => <IdentificationPage />,
@@ -166,6 +173,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "this-pc",
     label: "This PC",
+    manages: true,
     icon: "M3 5h18v11H3zM9 20h6M12 16v4",
     needs: "local-settings",
     render: () => <ThisPcPage />,
@@ -180,6 +188,7 @@ const ALL_PAGES: Page[] = [
   {
     id: "settings",
     label: "Settings",
+    manages: true,
     icon: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
     goKey: ",",
     render: ({ account }) => <SettingsPage account={account} />,
@@ -203,7 +212,13 @@ const HIDDEN_PAGES: Record<string, Page["render"]> = {
   performer: ({ route }) => <PerformerPage route={route} />,
   films: ({ route }) => <FilmSeriesPage route={route} />,
   disc: ({ route }) => <DiscPage key={route.id} route={route} />,
-  ...(can("dvd-profiler") && { "dvd-profiler": () => <DvdProfilerPage /> }),
+  ...(can("dvd-profiler") && {
+    "dvd-profiler": () => (
+      <WhileEditing>
+        <DvdProfilerPage />
+      </WhileEditing>
+    ),
+  }),
   title: ({ route }) => <TitlePage route={route} />,
   file: ({ route }) => <TitlePage route={route} />,
 };
@@ -214,5 +229,9 @@ export const PAGES = ALL_PAGES.filter((page) => !page.needs || can(page.needs));
 export function findPage({ page }: Route): { id: string; render: Page["render"] } {
   const hidden = Object.hasOwn(HIDDEN_PAGES, page) ? HIDDEN_PAGES[page] : undefined;
   if (hidden) return { id: page, render: hidden };
-  return PAGES.find(({ id }) => id === page) ?? PAGES[0]!;
+  const { id, manages, render } = PAGES.find((each) => each.id === page) ?? PAGES[0]!;
+  return {
+    id,
+    render: manages ? (context) => <WhileEditing>{render(context)}</WhileEditing> : render,
+  };
 }

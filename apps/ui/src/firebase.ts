@@ -5,6 +5,8 @@ import {
   getAuth,
   indexedDBLocalPersistence,
   initializeAuth,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithCredential,
   signInWithPopup,
   type Auth,
@@ -67,7 +69,20 @@ export async function signIn(auth: Auth): Promise<void> {
     await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
     return;
   }
+  await signInWithPopup(auth, chooseAccount());
+}
+
+function chooseAccount(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  await signInWithPopup(auth, provider);
+  return provider;
+}
+
+/** Signs in again with the account that is signed in, and refuses any other. */
+export async function confirmOwner({ currentUser }: Auth): Promise<void> {
+  if (!currentUser) throw new Error("Nobody is signed in.");
+  if (platform === "windows") {
+    const credential = GoogleAuthProvider.credential(await native.googleSignIn());
+    await reauthenticateWithCredential(currentUser, credential);
+  } else await reauthenticateWithPopup(currentUser, chooseAccount());
 }

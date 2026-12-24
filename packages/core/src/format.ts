@@ -75,6 +75,15 @@ export function libraryPath(uid: string, ...segments: string[]): string {
   return ["libraries", uid, ...segments].join("/");
 }
 
+/** The PIN that turns on editing, as a salted PBKDF2 hash. It keeps screens tidy, not data secret. */
+export const editingPinSchema = z.looseObject({
+  /** In hexadecimal, as is the hash. */
+  salt: z.string().regex(/^[0-9a-f]{32}$/),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  rounds: z.number().int().min(1).max(10_000_000),
+});
+export type EditingPin = z.infer<typeof editingPinSchema>;
+
 /** settings/shared: choices that apply on every device. */
 export const sharedSettingsSchema = z.looseObject({
   /** Share of the running time after which a video counts as watched. */
@@ -101,6 +110,8 @@ export const sharedSettingsSchema = z.looseObject({
   coversCheckedAt: timestamp.nullable().default(null),
   /** When the movies identified before 0.8.16 were searched for concerts. Null when never. */
   concertsCheckedAt: timestamp.nullable().default(null),
+  /** Null until a person has chosen one, which is the first thing that editing asks for. */
+  editingPin: editingPinSchema.nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 

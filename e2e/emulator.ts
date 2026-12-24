@@ -54,7 +54,9 @@ export async function writeIndex(uid: string, shard: string, files: Record<strin
   expect(response.ok).toBe(true);
 }
 
+/** With editing on, as after the PIN. editing.spec.ts tests the PIN itself. */
 export async function signIn(page: Page, email: string) {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
   await page.goto("/");
   await signInHere(page, email);
 }

@@ -61,8 +61,10 @@ test("a second PC finds the folder by itself, and follows changes", async ({ bro
   // Seven hours later one of them scans by itself, and the other one hears of it.
   await putVideos(join(share, "Movies"), ["New.mkv"]);
   await second.page.clock.fastForward("07:00:00");
-  await finished(second.page, "1 new.");
-  await expect(first.page.getByText("3 videos")).toBeVisible();
+  await expect(first.page.getByText("3 videos")).toBeVisible({ timeout: 20_000 });
+  // Nobody used it for so long that editing went off, which stops no scan.
+  await expect(second.page.getByRole("heading", { name: "Editing is off" })).toBeVisible();
+  expect(await files()).toBe(3);
   await first.page.context().close();
   await second.page.context().close();
 });
