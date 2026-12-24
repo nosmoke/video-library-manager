@@ -2,10 +2,18 @@
 import { targetKey, type Item, type ItemTarget } from "@vlm/core";
 import { useMemo } from "react";
 import { useCatalog } from "./catalog.ts";
-import type { FrontRowOf } from "./front-rows.ts";
+import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { useLibrary } from "./library-index.ts";
 import { useJustOut } from "./releases.tsx";
-import { continueWatching, episodeLabel, useWatching } from "./watching.ts";
+import {
+  continueWatching,
+  describeStop,
+  isNextStopped,
+  partLabel,
+  resumeWatching,
+  useWatching,
+  type Stopped,
+} from "./watching.ts";
 
 export function usePersonalRows(): FrontRowOf[] {
   const library = useLibrary();
@@ -26,14 +34,30 @@ export function usePersonalRows(): FrontRowOf[] {
       .filter(([, { favoriteAt }]) => favoriteAt != null)
       .toSorted(([, a], [, b]) => b.favoriteAt! - a.favoriteAt!)
       .flatMap(([key]) => byKey.get(key) ?? []);
+    const stopped = resumeWatching(library, marks);
+    const stoppedBy = new Map(stopped.map((one) => [targetKey(one.target), one]));
+    const isSeries = ({ file }: Stopped) => file.type === "episode";
     return [
       row(
-        "continue",
-        "Continue watching",
-        continueWatching(library, marks).map(({ target, next }) => ({
-          target,
-          notes: [`Next: ${episodeLabel(next.episode)}`],
+        "resume",
+        "Resume watching",
+        stopped.map((one) => ({
+          target: one.target,
+          notes: [
+            ...(isSeries(one) ? [partLabel(library, one.file)] : []),
+            `Stopped at ${describeStop(one.stop)}`,
+          ],
         })),
+      ),
+      row(
+        CONTINUE_ROW,
+        "Continue watching",
+        continueWatching(library, marks)
+          .filter(
+            ({ target, next }) =>
+              !isNextStopped({ file: next }, stoppedBy.get(targetKey(target)) ?? null),
+          )
+          .map(({ target, next }) => ({ target, notes: [`Next: ${partLabel(library, next)}`] })),
       ),
       row("releases", "Just out and coming up", releases),
       row("favorites", "Favorites", favorites),

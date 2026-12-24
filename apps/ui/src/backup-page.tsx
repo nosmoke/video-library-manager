@@ -32,8 +32,8 @@ export function BackupPage() {
       <h1>Backup</h1>
       <p>
         A backup is one file with your whole library: what each video is, your corrections,
-        favorites, wishlist, watched marks, history, profiles, discs and ignored videos. Keep it
-        somewhere safe.
+        favorites, wishlist, watched marks, places where you stopped, history, profiles, discs and
+        ignored videos. Keep it somewhere safe.
       </p>
       <section className="status-panel" aria-label="Backup and restore">
         <Panel state={state} store={store} />

@@ -3,7 +3,7 @@
  * one viewing was long enough.
  */
 import type { FileEntry } from "./compact-index.ts";
-import { isExtra, type ProfileItem } from "./format.ts";
+import { isExtra, type ProfileItem, type Stop } from "./format.ts";
 import { targetKey, watchKey } from "./ids.ts";
 
 /** The parts of a file that decide how it is marked. */
@@ -65,16 +65,34 @@ export function watchedAt(items: ProfileItems, file: ViewableFile): number | nul
   return early?.[watchKey({ type: "main" })] ?? null;
 }
 
+/** Where a person stopped in this very file, or null. Watching it later ends that. */
+export function stopOf(items: ProfileItems, file: ViewableFile): Stop | null {
+  if (isExtra(file.role)) return null;
+  const { target, keys } = marksOf(file);
+  const early = targetKey({ type: "file", id: file.id });
+  const [stop] = [
+    items.get(target)?.stopped[keys[0]!],
+    items.get(early)?.stopped[watchKey({ type: "main" })],
+  ]
+    .filter((one) => one?.fileId === file.id)
+    .toSorted((a, b) => b!.at - a!.at);
+  if (!stop) return null;
+  const watched = watchedAt(items, file);
+  return watched !== null && watched >= stop.at ? null : stop;
+}
+
 /** What the Windows app observed while the player was open. */
 export interface PlaybackReport {
   /** How long the player was open. */
   openSeconds: number;
   /** The player closed at once, probably by passing the file to an open window. */
   handedOver: boolean;
-  /** The next three are null unless the player tells its position. */
+  /** The next four are null unless the player tells its position. */
   playedSeconds: number | null;
   /** Furthest point that was really playing, not just jumped over. */
   furthestSeconds: number | null;
+  /** Where it was last playing. Also null for a DVD. */
+  stoppedSeconds: number | null;
   durationSeconds: number | null;
 }
 
@@ -106,6 +124,27 @@ export function judgeViewing(
   }
   if (report.handedOver || !fileDurationSeconds) return "unknown";
   return report.openSeconds >= fileDurationSeconds * threshold ? "watched" : "partly";
+}
+
+/** Shorter videos, such as songs, simply start again. */
+const LEAST_TO_RESUME_SECONDS = 10 * 60;
+/** Nobody needs to go back to the first or the last minute. */
+const EDGE_SECONDS = 60;
+
+/** The place worth going back to after a viewing, or null. */
+export function placeToResume(
+  report: PlaybackReport,
+  fileDurationSeconds: number | null,
+): Pick<Stop, "seconds" | "durationSeconds"> | null {
+  const seconds = report.stoppedSeconds;
+  const durationSeconds = report.durationSeconds || fileDurationSeconds || null;
+  if (seconds == null || seconds < EDGE_SECONDS) return null;
+  if (
+    durationSeconds !== null &&
+    (durationSeconds < LEAST_TO_RESUME_SECONDS || seconds > durationSeconds - EDGE_SECONDS)
+  )
+    return null;
+  return { seconds: Math.floor(seconds), durationSeconds };
 }
 
 /** The copy to play when nobody chose one: present, then sharpest, then newest. */

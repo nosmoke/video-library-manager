@@ -10,19 +10,26 @@ vi.stubGlobal("__APP_VERSION__", "0.0.0");
 vi.stubGlobal("__FIREBASE_CONFIG__", null);
 const store = {
   setMark: vi.fn(),
+  setStop: vi.fn(),
   setFileWatched: vi.fn(),
   setWatchedTimes: vi.fn(),
 };
 const play = vi.fn();
 const notify = vi.fn();
 vi.mock("../src/profiles.ts", () => store);
-vi.mock("../src/playback.ts", () => ({ play, describePlayFailure: () => "It did not work" }));
+vi.mock("../src/playback.ts", () => ({
+  play,
+  canResume: ({ preset }: { preset: string }) => preset !== "custom",
+  describePlayFailure: () => "It did not work",
+}));
 vi.mock("../src/notices.tsx", () => ({
   notify,
   closeNotice: vi.fn(),
   reportFailure: () => vi.fn(),
 }));
-const { commands, continueWatching, isWatched } = await import("../src/watching.ts");
+const { updateLocalSettings } = await import("../src/local-settings.ts");
+const { commands, continueWatching, isWatched, resumeWatching, stoppedIn } =
+  await import("../src/watching.ts");
 
 const title = (kind: "series" | "movie", name: string): TitleEntry =>
   unpackTitle(
@@ -135,9 +142,95 @@ test("one watched copy is enough for a movie, but a series needs every episode",
 test("only started series with something left are continued", () => {
   expect(continueWatching(library, new Map())).toEqual([]);
   expect(continueWatching(library, items({ title_show: { s1e1: 5 } }))).toMatchObject([
-    { target: show, lastWatched: 5, next: { fileId: "e2" } },
+    { target: show, lastWatched: 5, next: { id: "e2" } },
   ]);
   expect(continueWatching(library, items({ title_show: { s1e1: 5, s1e2: 6 } }))).toEqual([]);
+});
+
+/** Adds where videos were stopped to the marks above. */
+const stoppedAt = (
+  all: Record<string, Record<string, [fileId: string, at: number]>>,
+  watched: Record<string, Record<string, number>> = {},
+): ProfileItems =>
+  new Map(
+    [...new Set([...Object.keys(all), ...Object.keys(watched)])].map((key) => [
+      key,
+      profileItemSchema.parse({
+        watched: watched[key] ?? {},
+        stopped: Object.fromEntries(
+          Object.entries(all[key] ?? {}).map(([part, [fileId, at]]) => [
+            part,
+            { fileId, at, seconds: 2590, durationSeconds: 6000 },
+          ]),
+        ),
+        updatedAt: 1,
+      }),
+    ]),
+  );
+
+test("a stopped video goes on in the same copy, or from the beginning", async () => {
+  const marks = stoppedAt({ title_film: { main: ["sd", 5] } });
+  act(marks).playItem(film);
+  expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "sd" }, start: 2590 });
+  expect(lastNotice().text).toBe("Opening Film from 43:10 in your player");
+  const sd = { ...library.files.get("sd")!, id: "sd" };
+  await act(marks).playFile(sd, true);
+  expect(play.mock.lastCall![0]).toMatchObject({ start: 0 });
+  await act(new Map()).playFile(sd);
+  expect(play.mock.lastCall![0]).toMatchObject({ start: null });
+
+  // A player that cannot do it plays the best copy, as always.
+  updateLocalSettings({ player: { preset: "custom", path: "", arguments: [] } });
+  act(marks).playItem(film);
+  expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "hd" }, start: null });
+  updateLocalSettings({ player: { preset: "mpc", path: "", arguments: [] } });
+});
+
+test("the next episode goes on where it was stopped", () => {
+  const marks = stoppedAt({ title_show: { s1e2: ["e2", 6] } }, { title_show: { s1e1: 5 } });
+  act(marks).playNext(show);
+  expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "e2" }, start: 2590 });
+});
+
+test("what was stopped is listed once for each title, the latest first", () => {
+  const list = (marks: ProfileItems) => resumeWatching(library, marks).map((each) => each.file.id);
+  expect(
+    list(
+      stoppedAt({
+        title_show: { s1e1: ["e1", 5], s1e2: ["e2", 7] },
+        title_film: { main: ["hd", 9] },
+        file_loose: { main: ["loose", 8] },
+        // Stopped before it was identified.
+        file_sd: { main: ["sd", 3] },
+        file_gone: { main: ["gone", 10] },
+      }),
+    ),
+  ).toEqual(["hd", "loose", "e2"]);
+  // Whoever watched a later episode since has gone on.
+  expect(list(stoppedAt({ title_show: { s1e1: ["e1", 5] } }, { title_show: { s1e2: 6 } }))).toEqual(
+    [],
+  );
+  // Going back to an earlier one has not.
+  const back = stoppedAt({ title_show: { s1e1: ["e1", 7] } }, { title_show: { s1e2: 6 } });
+  expect(list(back)).toEqual(["e1"]);
+});
+
+test("a stop is forgotten by hand, and undone", () => {
+  const marks = stoppedAt({ title_film: { main: ["hd", 5] } });
+  const stopped = stoppedIn(library, marks, film)!;
+  act(marks).forgetStop(stopped);
+  expect(store.setStop.mock.lastCall![3]).toBeNull();
+  lastNotice().actions![0]!.run();
+  expect(store.setStop.mock.lastCall![3]).toEqual(stopped.stop);
+});
+
+test("a web series without numbers is continued too", () => {
+  const videos = new Map(
+    ["a", "b"].map((id) => [id, file({ titleId: "show", path: `${id}.mkv` })]),
+  );
+  const web = { ...library, files: videos };
+  const [found] = continueWatching(web, items({ title_show: { "f:a": 5 } }));
+  expect(found).toMatchObject({ target: show, next: { id: "b" } });
 });
 
 test("an ignored episode is not the next one, and does not count as unwatched", () => {

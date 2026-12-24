@@ -12,6 +12,9 @@ export interface FrontRowOf {
   notes?: ReadonlyMap<string, string[]>;
 }
 
+/** The series to go on with. What was stopped in the middle is in a row before it. */
+export const CONTINUE_ROW = "continue";
+
 /** The sections that have a row on Home, in this order. Trailers belong to other titles. */
 export const HOME_SECTIONS: SectionId[] = [
   "movies",

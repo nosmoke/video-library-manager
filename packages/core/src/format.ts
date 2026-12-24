@@ -493,6 +493,16 @@ export const profileSchema = z.looseObject({
 });
 export type Profile = z.infer<typeof profileSchema>;
 
+/** Where somebody stopped watching a video. */
+export const stopSchema = z.looseObject({
+  /** Another copy can be longer or shorter, so the place is only right in this one. */
+  fileId: id,
+  seconds: z.number().nonnegative(),
+  durationSeconds: z.number().positive().nullable().default(null),
+  at: timestamp,
+});
+export type Stop = z.infer<typeof stopSchema>;
+
 /**
  * profiles/{profileId}/items/{targetKey}: everything one profile has marked on
  * one title or unidentified file. See targetKey in ids.ts.
@@ -508,6 +518,11 @@ export const profileItemSchema = z.looseObject({
    * two devices mark different episodes without overwriting each other.
    */
   watched: z.record(z.string(), timestamp).default({}),
+  /**
+   * Where the player was closed before the end, with the same keys. It no longer counts once that
+   * part was watched later; see stopOf.
+   */
+  stopped: z.record(z.string(), stopSchema).default({}),
   updatedAt: timestamp,
   // Plus `syncedAt`, a Firestore server timestamp, which only queries use.
 });

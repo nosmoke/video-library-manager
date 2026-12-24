@@ -54,9 +54,17 @@ const FILE_PLACEHOLDER: &str = "{file}";
 
 /// The full argument list. The file goes where the person put `{file}`, or at
 /// the end. Each argument stays separate, so nothing in a file name can turn
-/// into another argument.
-fn arguments(kind: Kind, own: &[String], file: &Path, listener: Option<i32>) -> Vec<OsString> {
+/// into another argument. `start` is in seconds, and 0 means the beginning, also
+/// when the player itself remembers another place. Discs always begin at the start.
+fn arguments(
+    kind: Kind,
+    own: &[String],
+    file: &Path,
+    listener: Option<i32>,
+    start: Option<f64>,
+) -> Vec<OsString> {
     let disc = Disc::of(file);
+    let start = start.filter(|_| disc.is_none());
     let file = match &disc {
         None => file.into(),
         Some(disc) if kind == Kind::Vlc => disc.vlc_address().into(),
@@ -71,6 +79,9 @@ fn arguments(kind: Kind, own: &[String], file: &Path, listener: Option<i32>) -> 
     if kind == Kind::Vlc {
         // Otherwise the file may go to an open window, and this process ends at once.
         all.push("--no-one-instance".into());
+        if let Some(seconds) = start {
+            all.push(format!("--start-time={seconds:.0}").into());
+        }
     }
     for argument in own {
         let mut parts = argument.split(FILE_PLACEHOLDER);
@@ -88,6 +99,11 @@ fn arguments(kind: Kind, own: &[String], file: &Path, listener: Option<i32>) -> 
     if kind == Kind::Mpc {
         // A window of its own, even when MPC is set to reuse an open one.
         all.extend(["/play".into(), "/new".into()]);
+        if let Some(seconds) = start {
+            // In whole milliseconds. MPC takes 0 for no place at all.
+            let place = (seconds * 1000.0).max(1.0);
+            all.extend(["/start".into(), format!("{place:.0}").into()]);
+        }
         if disc.is_some_and(|disc| disc.kind == disc::Kind::Dvd) {
             all.push("/dvd".into());
         }
@@ -106,6 +122,7 @@ pub struct Report {
     handed_over: bool,
     played_seconds: Option<f64>,
     furthest_seconds: Option<f64>,
+    stopped_seconds: Option<f64>,
     duration_seconds: Option<f64>,
 }
 
@@ -153,10 +170,11 @@ fn wait(mut child: Child) -> Report {
 
 /// Starts the player on a thread of its own and reports twice: when it has
 /// started, and when it has closed.
-fn start(
+fn open_player(
     program: PathBuf,
     own_arguments: Vec<String>,
     file: PathBuf,
+    from: Option<f64>,
     ended: impl FnOnce(Report) + Send + 'static,
 ) -> Result<(), PlayError> {
     let (started, has_started) = std::sync::mpsc::channel();
@@ -168,7 +186,7 @@ fn start(
             .flatten();
         let window = listener.as_ref().map(mpc::Listener::window);
         let child = Command::new(&program)
-            .args(arguments(kind, &own_arguments, &file, window))
+            .args(arguments(kind, &own_arguments, &file, window, from))
             .spawn();
         match child {
             Err(error) => {
@@ -282,13 +300,14 @@ fn finish(app: &tauri::AppHandle, id: u32) {
     }
 }
 
-/// Plays a file, or a disc named by its folder, and returns a number for `playback_report`.
+/// Plays a file, or a disc named by its folder, from `start` in seconds. Returns a number for `playback_report`.
 #[tauri::command]
 pub async fn play_video(
     app: tauri::AppHandle,
     folder: PathBuf,
     file: PathBuf,
     player: PlayerSettings,
+    start: Option<f64>,
 ) -> Result<u32, PlayError> {
     let (id, sender) = app.state::<Plays>().begin();
     let handle = app.clone();
@@ -301,7 +320,8 @@ pub async fn play_video(
                 PlayError::new("folder-unreachable", folder.display())
             });
         }
-        start(player.program()?, player.arguments, file, move |report| {
+        let program = player.program()?;
+        open_player(program, player.arguments, file, start, move |report| {
             let _ = sender.send(report);
             thread::sleep(SAVING_TIME);
             finish(&handle, id);
@@ -362,19 +382,35 @@ mod tests {
         let file = Path::new("D:\\סרטים\\It's 100% \"&\" /close.mkv");
         let name = file.to_str().unwrap();
         assert_eq!(
-            texts(arguments(Kind::Mpc, &[], file, Some(-5))),
+            texts(arguments(Kind::Mpc, &[], file, Some(-5), None)),
             [name, "/play", "/new", "/slave", "-5"]
         );
-        assert_eq!(texts(arguments(Kind::Other, &[], file, None)), [name]);
+        assert_eq!(texts(arguments(Kind::Other, &[], file, None, None)), [name]);
         assert_eq!(
-            texts(arguments(Kind::Vlc, &["-f".into()], file, None)),
+            texts(arguments(Kind::Vlc, &["-f".into()], file, None, None)),
             ["--no-one-instance", "-f", name]
         );
         let own = ["--open={file}".into(), "--x".into()];
         assert_eq!(
-            texts(arguments(Kind::Other, &own, file, None)),
+            texts(arguments(Kind::Other, &own, file, None, None)),
             [format!("--open={name}"), "--x".into()]
         );
+    }
+
+    #[test]
+    fn starts_where_the_person_stopped() {
+        let file = Path::new("a.mkv");
+        let from = |kind, seconds| texts(arguments(kind, &[], file, Some(7), Some(seconds)));
+        assert_eq!(
+            from(Kind::Mpc, 2590.5),
+            ["a.mkv", "/play", "/new", "/start", "2590500", "/slave", "7"]
+        );
+        assert_eq!(from(Kind::Mpc, 0.0)[3..5], ["/start", "1"]);
+        assert_eq!(
+            from(Kind::Vlc, 2590.0),
+            ["--no-one-instance", "--start-time=2590", "a.mkv"]
+        );
+        assert_eq!(from(Kind::Other, 2590.0), ["a.mkv"]);
     }
 
     #[test]
@@ -383,18 +419,18 @@ mod tests {
         let name = |path: PathBuf| path.into_os_string().into_string().unwrap();
         let dvd = movie.join("VIDEO_TS");
         assert_eq!(
-            texts(arguments(Kind::Mpc, &[], &dvd, Some(7))),
+            texts(arguments(Kind::Mpc, &[], &dvd, Some(7), Some(60.0))),
             [&name(dvd.clone()), "/play", "/new", "/dvd", "/slave", "7"]
         );
         let loose = movie.join("VIDEO_TS.IFO");
         assert_eq!(
-            texts(arguments(Kind::Mpc, &[], &loose, None)),
+            texts(arguments(Kind::Mpc, &[], &loose, None, None)),
             [&name(movie.clone()), "/play", "/new", "/dvd"]
         );
         let blu_ray = movie.join("BDMV");
         let index = name(blu_ray.join("index.bdmv"));
         assert_eq!(
-            texts(arguments(Kind::Mpc, &[], &blu_ray, None)),
+            texts(arguments(Kind::Mpc, &[], &blu_ray, None, None)),
             [&index, "/play", "/new"]
         );
         assert_eq!(
@@ -402,16 +438,17 @@ mod tests {
                 Kind::Other,
                 &["--open={file}".into()],
                 &blu_ray,
+                None,
                 None
             )),
             [format!("--open={index}")]
         );
         assert_eq!(
-            texts(arguments(Kind::Other, &[], &dvd, None)),
+            texts(arguments(Kind::Other, &[], &dvd, None, Some(60.0))),
             [name(dvd.join("VIDEO_TS.IFO"))]
         );
         assert_eq!(
-            texts(arguments(Kind::Vlc, &[], &dvd, None)),
+            texts(arguments(Kind::Vlc, &[], &dvd, None, Some(60.0))),
             ["--no-one-instance", "dvd:///movies/Up%201/VIDEO_TS"]
         );
     }
@@ -453,10 +490,11 @@ mod tests {
     fn reports_when_a_player_starts_and_ends() {
         let (sender, receiver) = std::sync::mpsc::channel();
         let program = std::env::current_exe().unwrap();
-        start(
+        open_player(
             program,
             vec!["--list".into()],
             "ignored".into(),
+            None,
             move |report| sender.send(report).unwrap(),
         )
         .unwrap();
@@ -464,7 +502,13 @@ mod tests {
         assert!(report.handed_over);
         assert_eq!(report.furthest_seconds, None);
 
-        let missing = start("/missing/player.exe".into(), vec![], "x".into(), |_| {});
+        let missing = open_player(
+            "/missing/player.exe".into(),
+            vec![],
+            "x".into(),
+            None,
+            |_| {},
+        );
         assert_eq!(missing.unwrap_err().code, "start-failed");
     }
 }

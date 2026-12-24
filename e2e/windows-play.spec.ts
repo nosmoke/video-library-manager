@@ -67,4 +67,22 @@ test("the Play buttons play in MPC and save what was watched", async () => {
   await expect(page.locator(".rows li")).toHaveCount(2);
   await page.evaluate(() => (window.location.hash = "#/home"));
   await expect(page.getByRole("button", { name: "Play next: S1 E2" })).toBeVisible();
+
+  // The sample is too short to be remembered by itself.
+  await write({
+    [`${library}/profiles/first/items/title_show`]: {
+      watched: { s1e1: 1 },
+      stopped: { s1e2: { fileId: "e2", seconds: 17, durationSeconds: 30, at: Date.now() } },
+      updatedAt: Date.now(),
+      syncedAt: new Date(),
+    },
+  });
+  await page.getByRole("tab", { name: "Resume watching" }).click();
+  await page.getByRole("button", { name: "Resume S1 E2 from 0:17" }).click();
+  await wait(12_000);
+  closeMpc();
+  // From the beginning, it would not have come this far.
+  await expect(page.getByText("Marked Example Series S1 E2 as watched")).toBeVisible({
+    timeout: 15_000,
+  });
 });
