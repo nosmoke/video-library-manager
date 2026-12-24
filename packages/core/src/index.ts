@@ -11,6 +11,7 @@ export * from "./ids.ts";
 export * from "./ignored.ts";
 export * from "./limits.ts";
 export * from "./rating.ts";
+export * from "./music.ts";
 export * from "./next-episode.ts";
 export * from "./paths.ts";
 export * from "./posters.ts";

@@ -58,6 +58,7 @@ const tracks = {
 test("a title survives packing", () => {
   expect(unpackTitle(packTitle(title))).toEqual({
     album: null,
+    albumYear: null,
     isWeb: false,
     youtube: null,
     kind: "series",

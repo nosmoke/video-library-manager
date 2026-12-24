@@ -9,10 +9,12 @@ import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
 import { useIsPhone } from "./shell.tsx";
 
-export type GridShape = "poster" | "wide";
+export type GridShape = "poster" | "wide" | "square";
 
 /** Room for the name and the line under it. */
 const CAPTION = 54;
+/** How high an image is for its width. */
+const HEIGHTS: Record<GridShape, number> = { poster: 1.5, wide: 9 / 16, square: 1 };
 /** Rows drawn above and below the screen, for the arrow keys and quick scrolling. */
 const EXTRA_ROWS = 3;
 
@@ -39,7 +41,7 @@ export function Grid({
   const smallest = shape === "wide" ? (isPhone ? 150 : 220) : isPhone ? 104 : isNarrow ? 118 : 150;
   const columns = Math.max(2, Math.floor((width + space) / (smallest + space)));
   const cardWidth = (width - space * (columns - 1)) / columns;
-  const rowHeight = cardWidth * (shape === "wide" ? 9 / 16 : 1.5) + CAPTION + space;
+  const rowHeight = cardWidth * HEIGHTS[shape] + CAPTION + space;
   const rows = useMemo(
     () => (width > 0 ? layOut(items, columns, rowHeight, groupOf) : []),
     [items, columns, rowHeight, groupOf, width],

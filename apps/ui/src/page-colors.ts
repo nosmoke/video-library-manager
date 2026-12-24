@@ -2,12 +2,12 @@
  * The colors of a page, taken from the posters on it: a soft picture behind the top of the page,
  * and a hue for everything else. styles.css turns the hue into the colors of the interface.
  */
-import { isFilmSeries, posterAddress, type Item, type Shown } from "@vlm/core";
+import { posterAddress, type Item, type Shown } from "@vlm/core";
 import { useLayoutEffect, useMemo } from "react";
 import { loadStill } from "./catalog.ts";
 import { HEIGHT, WIDTH, mainHue, soften } from "./colors.ts";
 import { useLibrary } from "./library-index.ts";
-import { colorWithoutPoster, filmSeriesPoster } from "./poster.tsx";
+import { colorWithoutPoster, pictureOf } from "./poster.tsx";
 import { colorBrowser } from "./theme.ts";
 
 interface PageColors {
@@ -99,10 +99,7 @@ const MOST_POSTERS = 6;
 export function usePosterColors(shown: readonly Shown[], whole = false): void {
   const { uid } = useLibrary();
   const items = useMemo(
-    () =>
-      shown
-        .slice(0, MOST_POSTERS)
-        .map((item): Pictured => (isFilmSeries(item) ? filmSeriesPoster(item) : item)),
+    () => shown.slice(0, MOST_POSTERS).map((item): Pictured => pictureOf(item)),
     [shown],
   );
   const key = items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");

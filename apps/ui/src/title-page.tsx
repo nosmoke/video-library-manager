@@ -8,6 +8,7 @@ import {
   inListOrder,
   isExtra,
   kindLabel,
+  musicOf,
   isOut as isReleased,
   preferredCopy,
   readOutline,
@@ -53,7 +54,7 @@ import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
 import { usePosterColors } from "./page-colors.ts";
-import { Poster } from "./poster.tsx";
+import { Poster, musicHref } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
@@ -140,7 +141,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
     () => videosOf(item.target, library).filter((id) => ignored.has(id)).length,
     [item, library, ignored],
   );
-  const { filesOf } = useCatalog();
+  const catalog = useCatalog();
+  const { filesOf } = catalog;
+  const performer = musicOf(catalog).performerOf.get(item.key);
   const isTitle = item.target.type === "title";
   const record = useRecord("titles", isTitle ? item.target.id : null, titleSchema);
   const song = record?.song;
@@ -186,7 +189,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
   return (
     <CorrectionArea target={item.target} route={route}>
       <article className="title-page">
-        <header className="hero">
+        <header className={item.kind === "music-video" ? "hero shape-square" : "hero"}>
           <Poster item={item} large />
           <div>
             <h1 dir="auto">{item.name}</h1>
@@ -207,7 +210,13 @@ function Details({ item, route }: { item: Item; route: Route }) {
             {(item.performer || (section && item.genres.length > 0)) && (
               <div className="chips" data-arrows>
                 {item.performer && (
-                  <a href={href("search", null, new URLSearchParams({ q: item.performer }))}>
+                  <a
+                    href={
+                      performer
+                        ? musicHref(performer)
+                        : href("search", null, new URLSearchParams({ q: item.performer }))
+                    }
+                  >
                     <bdi>{item.performer}</bdi>
                   </a>
                 )}
@@ -277,30 +286,39 @@ function WebSeriesButton({ item }: { item: Item }) {
   );
 }
 
-/** When a song came out, and on which album. The album searches for its other songs. */
-const SongFacts = ({ song: { released, album } }: { song: Song }) => (
-  <>
-    {released && (
-      <>
-        <dt>Released</dt>
-        <dd>{formatPartialDay(released)}</dd>
-      </>
-    )}
-    {album && (
-      <>
-        <dt>Album</dt>
-        <dd>
-          <a href={href("search", null, new URLSearchParams({ q: album.name }))}>
-            <bdi>{album.name}</bdi>
-          </a>
-        </dd>
-      </>
-    )}
-  </>
-);
+/** When a song came out, and on which album. */
+function SongFacts({ item, song: { released, album } }: { item: Item; song: Song }) {
+  const page = musicOf(useCatalog()).albumOf.get(item.key);
+  return (
+    <>
+      {released && (
+        <>
+          <dt>Released</dt>
+          <dd>{formatPartialDay(released)}</dd>
+        </>
+      )}
+      {album && (
+        <>
+          <dt>Album</dt>
+          <dd>
+            <a
+              href={
+                page
+                  ? musicHref(page)
+                  : href("search", null, new URLSearchParams({ q: album.name }))
+              }
+            >
+              <bdi>{album.name}</bdi>
+            </a>
+          </dd>
+        </>
+      )}
+    </>
+  );
+}
 
 /** A text, and where it is from. The license of Wikipedia asks for the link. */
-function Article({ text, page }: { text: string; page: string | null }) {
+export function Article({ text, page }: { text: string; page: string | null }) {
   return (
     <>
       {text.split("\n").map((paragraph, index) => (
@@ -350,7 +368,7 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
   if (isEmpty && !song?.released && !song?.album) return null;
   return (
     <dl className="people">
-      {song && <SongFacts song={song} />}
+      {song && <SongFacts item={item} song={song} />}
       {roles.map(
         ([role, names]) =>
           names.length > 0 && (

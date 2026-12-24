@@ -85,12 +85,21 @@ allowed account can read these counts, so the rules refuse any field that is not
   the name of the album, "" when none is known. `overview` is then a text from Wikipedia, and must be
   shown with the link in `song.page`. With `isCover`, the article is about the original, so `song` has
   no date and no album. Song writers are in `people.writers`.
+- `cover` in `song` is a picture in the Cover Art Archive, of the album or else of the single, by the
+  number that Wikidata has for it in MusicBrainz. It is only saved when the picture is there, and is
+  then the poster, so the video needs no still image. Songs are therefore looked up before stills are made.
+- `coversCheckedAt` in `settings/shared` is null until the runner has looked for covers of the songs that
+  were looked up before 0.8.13. Only what has a cover is written. It becomes null again when the archive
+  was out of reach, so that songs without a cover get another look.
+- Albums and performers have no records. `music.ts` works them out from the index: an album by the
+  number in its cover, or else by its name and performer.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
 - `tmdb.refreshAt` says when a title is fetched again, or `tvmaze.refreshAt` when it is not in TMDB. The
   runner queries them once a day.
-- `posterPath` is short: with a slash in front it is TMDB's, else TVmaze's. See `posterAddress`.
+- `posterPath` is short: with a slash in front it is TMDB's, with a number TVmaze's, and `album:` or
+  `single:` begins that of a cover, which only the index has. See `posterAddress`.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that

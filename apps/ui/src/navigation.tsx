@@ -11,6 +11,7 @@ import { FilmSeriesPage } from "./film-series.tsx";
 import { HomePage } from "./home-page.tsx";
 import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
+import { AlbumPage, PerformerPage } from "./music-pages.tsx";
 import { can } from "./platform.ts";
 import { MissingPage } from "./releases.tsx";
 import type { Route } from "./route.ts";
@@ -214,6 +215,8 @@ export const DEFAULT_HUE = 275;
 /** Reached from other pages, so not in the menu. */
 const HIDDEN_PAGES: Record<string, Page["render"]> = {
   search: ({ route }) => <BrowsePage route={route} />,
+  album: ({ route }) => <AlbumPage route={route} />,
+  performer: ({ route }) => <PerformerPage route={route} />,
   films: ({ route }) => <FilmSeriesPage route={route} />,
   title: ({ route }) => <TitlePage route={route} />,
   file: ({ route }) => <TitlePage route={route} />,

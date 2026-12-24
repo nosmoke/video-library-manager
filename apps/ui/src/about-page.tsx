@@ -88,6 +88,14 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               <Outside href="https://policies.google.com/privacy">Google’s privacy policy</Outside>
             </span>
           </Credit>
+          <Credit role="Album covers">
+            <span>
+              <Outside href="https://coverartarchive.org">Cover Art Archive</Outside>, by{" "}
+              <Outside href="https://musicbrainz.org">MusicBrainz</Outside> and the{" "}
+              <Outside href="https://archive.org">Internet Archive</Outside>. The covers belong to
+              their owners.
+            </span>
+          </Credit>
           <Credit role="Song details">
             <span>
               Shortened texts from <Outside href="https://www.wikipedia.org">Wikipedia</Outside>,
