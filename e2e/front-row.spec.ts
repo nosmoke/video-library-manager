@@ -93,6 +93,29 @@ test("a section opens in full screen, and the keys go through titles and rows", 
   await expect(now(page)).toHaveText("Dogwood");
 });
 
+test("a phone shows the whole poster between the top bar and the name", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a wide window shows it beside the name");
+  await page.goto("/#/movies");
+  await expect(now(page)).toHaveText("Alder");
+  const boxOf = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  const window = page.viewportSize()!;
+  const poster = await boxOf(".own-poster .poster");
+  expect(poster.width).toBeGreaterThan(window.width * 0.7);
+  expect(poster.width).toBeLessThanOrEqual(window.width);
+  expect(poster.height / poster.width).toBeCloseTo(1.5, 1);
+  const bar = await boxOf(".menu-button");
+  expect(poster.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  const name = await boxOf(".front-row h2");
+  // Its end fades out, and the name may lie over that.
+  expect(name.y).toBeGreaterThan(poster.y + poster.height * 0.9);
+  const tabs = await boxOf(".front-tabs");
+  expect(tabs.y).toBeGreaterThan(name.y);
+  expect(tabs.y + tabs.height).toBeLessThanOrEqual(window.height);
+});
+
 test("a phone swipes through titles and rows", async ({ page, isMobile }) => {
   test.skip(!isMobile, "tested with a touch screen");
   await page.goto("/#/movies");

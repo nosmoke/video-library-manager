@@ -1,9 +1,10 @@
 /** The artwork of one title, large enough to fill the window. */
-import { artAddress } from "@vlm/core";
+import { artAddress, posterAddress } from "@vlm/core";
 import { useEffect, useState, type CSSProperties } from "react";
 import { COLUMNS, LINES, bestPart, interest } from "./focus.ts";
 import { readable, useColorsOf } from "./page-colors.ts";
 import { Poster, type Pictured } from "./poster.tsx";
+import { useIsPhone } from "./shell.tsx";
 
 export type WithArt = Pictured & { artPath: string | null };
 
@@ -105,8 +106,12 @@ function WideArt({
 /** Without a wide picture: the poster itself, on its own colors. */
 function PosterArt({ item, mark }: { item: WithArt; mark: string | undefined }) {
   const colors = useColorsOf(item);
+  const isPhone = useIsPhone();
+  const tiny = posterAddress(item.posterPath, "colors");
   return (
     <span className="art plain" style={{ "--own-glow": colors?.glow } as CSSProperties}>
+      {/* On a phone, blurred, so that the poster seems to go on to the edges. */}
+      {isPhone && tiny && <img className="around" src={tiny} crossOrigin="anonymous" alt="" />}
       <span className="own-poster" data-art={mark}>
         <Poster item={item} large />
       </span>

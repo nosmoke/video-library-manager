@@ -995,40 +995,83 @@ main.named h1 {
   .now {
     padding: 0 1.25rem;
   }
-  .without-art .now {
-    padding-right: 1.25rem;
-  }
-  .now h2,
-  .without-art .now h2 {
+  .now h2 {
     font-size: clamp(
       min(2.1rem, calc(140rem / var(--chars))),
       min(calc(230vw / var(--chars)), calc(125vw / var(--long))),
       5rem
     );
   }
-  .own-poster {
-    top: 14%;
-    right: 0;
-    left: 0;
-    width: fit-content;
-    max-width: 80%;
-    height: 44%;
-    margin-inline: auto;
+  .front-row .facts li {
+    font-size: 0.95rem;
   }
   .front-tabs {
-    order: -1;
-    position: absolute;
-    top: calc(64px + env(safe-area-inset-top));
-    right: 0;
-    left: 0;
     padding: 0 1.25rem;
     margin: 0;
   }
   .front-row .art-words {
-    padding-bottom: max(1.75rem, env(safe-area-inset-bottom));
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom) - 16px);
   }
-  .front-row .facts li {
-    font-size: 0.95rem;
+  .art > .around {
+    object-fit: fill;
+    filter: blur(24px) brightness(0.45) saturate(1.2);
+    scale: 1.15;
+  }
+  /* The whole poster between the top bar and the words, and as wide as the window if it can be. */
+  .own-poster {
+    --bar: calc(50px + max(0.6rem, env(safe-area-inset-top)));
+    --words: calc(164px + max(0.35rem, env(safe-area-inset-bottom) - 16px));
+    top: var(--bar);
+    right: 0;
+    left: 0;
+    display: block;
+    width: min(100%, (100dvh - var(--bar) - var(--words)) * 0.7);
+    max-width: none;
+    height: auto;
+    aspect-ratio: 2 / 3;
+    margin-inline: auto;
+    rotate: none;
+  }
+  .own-poster .poster {
+    width: 100%;
+    border-radius: 0;
+    box-shadow: none;
+    object-fit: contain;
+    mask:
+      linear-gradient(transparent, #000 4%, #000 91%, transparent),
+      linear-gradient(to right, transparent, #000 3%, #000 97%, transparent);
+    mask-composite: intersect;
+  }
+  .own-poster .no-poster {
+    place-content: center;
+    padding: 1.25rem;
+    font-size: 2rem;
+    text-align: center;
+  }
+  /* A poster has its own large title. Longer words than usual grow over the end of the poster. */
+  .without-art .art-words {
+    background: none;
+  }
+  .without-art .now {
+    padding: 1.5rem 1.25rem 0;
+    background: linear-gradient(transparent, rgb(0 0 0 / 0.5) 2.5rem, transparent);
+  }
+  .without-art .now h2 {
+    font-size: 1.3rem;
+    font-stretch: 112%;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+  .without-art .facts {
+    gap: 0.3rem;
+    margin: 0.5rem 0 0.65rem;
+  }
+  .without-art .facts li {
+    padding-inline: 0.5rem;
+    font-size: 0.85rem;
+  }
+  .without-art .now-buttons :is(button, .button) {
+    min-height: 48px;
   }
   .now-buttons .item-actions {
     flex: 1;
