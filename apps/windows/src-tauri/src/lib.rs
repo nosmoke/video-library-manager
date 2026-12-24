@@ -81,6 +81,7 @@ pub fn run() {
             open_link,
             picker::pick_folder,
             picker::pick_program,
+            picker::save_file,
             dvd_profiler::find_dvd_profiler,
             dvd_profiler::export_dvd_profiler,
             dvd_profiler::pick_dvd_export,
