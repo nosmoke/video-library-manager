@@ -122,6 +122,9 @@ button.primary:hover {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.icon.filled {
+  fill: currentColor;
+}
 .shell > main {
   grid-area: main;
   overflow: auto;
@@ -1898,7 +1901,7 @@ body:has(.choosing) .toasts {
     flex-direction: column;
     gap: 0.2rem;
     min-width: 0;
-    padding: 0.4rem 0.2rem;
+    padding: 0.4rem 0.55rem;
     font-size: 0.75rem;
   }
   .item-actions .primary {

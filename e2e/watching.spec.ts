@@ -174,3 +174,24 @@ test("title pages have the buttons, and what is watched can be filtered", async 
   await page.keyboard.press("r");
   await expect(page.getByRole("heading", { level: 1, name: "Example Series" })).toBeVisible();
 });
+
+test("the marks that are on look different in full screen and on the title page", async ({
+  page,
+}) => {
+  await open(page);
+  for (const place of ["title/movie", "movies"]) {
+    await go(page, place);
+    for (const name of ["Watched", "Favorite", "Wishlist"]) {
+      const button = page.locator(".item-actions").getByRole("button", { name });
+      const background = () => button.evaluate((it) => getComputedStyle(it).backgroundColor);
+      await expect(button).toHaveAttribute("aria-pressed", "false");
+      const before = await background();
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(background).toBe("rgb(255, 255, 255)");
+      await expect(button.locator(".filled")).toHaveCount(name === "Watched" ? 0 : 1);
+      await button.click();
+      await expect.poll(background).toBe(before);
+    }
+  }
+});

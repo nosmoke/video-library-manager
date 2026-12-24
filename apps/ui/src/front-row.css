@@ -18,6 +18,7 @@ main.named h1 {
 
 /* The top bar: the name of the page opens the menu. */
 .top-bar {
+  position: relative;
   z-index: 3;
   view-transition-name: bar;
 }
