@@ -1,11 +1,18 @@
 /** Finds the movie or series of each disc: first in the library, and then in TMDB. */
 import type { TitleEntry } from "../compact-index.ts";
 import type { Disc, DiscDoubt, DiscFacts, DiscMatch } from "../disc-collection.ts";
-import { namesOnDisc, seriesIn } from "../dvd-profiler.ts";
+import { isBonus, namesOnDisc, saysSeveral, seriesNamesOnDisc } from "../dvd-profiler.ts";
 import { findTitle, type Sources } from "./check.ts";
 import type { Answer } from "./claude.ts";
 import { normalizeName } from "./names.ts";
-import { chooseMatch, LookupError, tmdbKeyOf, type Tmdb } from "./tmdb.ts";
+import {
+  chooseMatch,
+  LookupError,
+  tmdbKeyOf,
+  type Candidate,
+  type TitleDetails,
+  type Tmdb,
+} from "./tmdb.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** What comes from TMDB may be kept for six months. */
@@ -52,7 +59,10 @@ function inLibrary(
       lookedOn: null,
     };
   };
-  for (const name of namesOnDisc(disc)) {
+  const names = disc.isSeries
+    ? seriesNamesOnDisc(disc).flatMap(({ name, isSure }) => (isSure ? [name] : []))
+    : namesOnDisc(disc);
+  for (const name of names) {
     const key = normalizeName(name);
     // The year on a disc is that of a season, so it says nothing about when the series began.
     const show = disc.isSeries && only([...(series.get(key) ?? [])]);
@@ -72,17 +82,23 @@ function inLibrary(
   return null;
 }
 
-/** There is nothing to compare a season with but its name. */
+/** The name decides, and the year where that is not enough. */
 async function findSeries(tmdb: Pick<Tmdb, "search">, disc: DiscFacts): Promise<Found> {
-  const names = [...new Set([seriesIn(disc.title)?.name, ...namesOnDisc(disc)])];
+  // A later season has its own year, but some discs have that of the first.
+  const { year, seasons } = disc;
+  const begins = year === null ? [] : [year, year - ((seasons[0] ?? 1) - 1)];
+  const isInTime = (show: Candidate) =>
+    begins.some((begin) => show.year !== null && Math.abs(show.year - begin) <= 1);
   let weak: Found = NOTHING;
-  for (const name of names) {
-    if (!name) continue;
+  for (const { name, isSure } of seriesNamesOnDisc(disc)) {
     const [match] = chooseMatch(await tmdb.search("tv", name), [name], null);
     const [best] = match?.candidates ?? [];
     if (!best) continue;
-    const found = { title: tmdbKeyOf(best), posterPath: best.posterPath };
-    if (!match!.doubt) return { ...found, doubt: null };
+    const inTime = match!.candidates.filter(isInTime);
+    const clear = isSure && !match!.doubt ? best : inTime.length === 1 ? inTime[0]! : null;
+    const { posterPath } = clear ?? best;
+    const found = { title: tmdbKeyOf(clear ?? best), posterPath };
+    if (clear) return { ...found, doubt: null };
     if (!weak.title) weak = { ...found, doubt: "several" };
   }
   return weak;
@@ -95,6 +111,11 @@ const DOUBTS: Partial<Record<string, DiscDoubt>> = {
   year: "year",
   length: "length",
 };
+
+const isNear = (a: number | null, b: number | null) =>
+  a !== null && b !== null && Math.abs(a - b) <= 2;
+const isSameLength = ({ minutes }: DiscFacts, { runtimeMinutes }: TitleDetails) =>
+  Boolean(minutes && runtimeMinutes) && Math.abs(minutes! / runtimeMinutes! - 1) <= 0.06;
 
 async function findFilm(sources: Sources, disc: DiscFacts, country: string): Promise<Found> {
   let weak: Found = NOTHING;
@@ -115,11 +136,34 @@ async function findFilm(sources: Sources, disc: DiscFacts, country: string): Pro
     const { details, doubt } = await findTitle(sources, item, answer, country);
     if (!details?.ref) continue;
     const found = { title: tmdbKeyOf(details.ref), posterPath: details.posterPath };
+    // The year is that of the production on some discs, and of the release in TMDB.
+    if (doubt === "year" && isSameLength(disc, details) && isNear(disc.year, details.year))
+      return { ...found, doubt: null };
     // Without a year, a name alone proves too little.
     if (doubt === null && disc.year !== null) return { ...found, doubt: null };
     if (!weak.title) weak = { ...found, doubt: DOUBTS[doubt ?? "several"] ?? "several" };
   }
   return weak;
+}
+
+/** Longer than any movie, so rather a series that is not marked as one. */
+const LONG = 300;
+
+async function find(sources: Sources, disc: DiscFacts, country: string): Promise<Found> {
+  let found = disc.isSeries ? await findSeries(sources.tmdb, disc) : null;
+  // The genre is also that of movies that were made for television.
+  if (!found || (found.doubt && disc.seasons.length === 0)) {
+    const film = await findFilm(sources, disc, country);
+    if (!found || !film.doubt || !found.title) found = film;
+  }
+  if (found.doubt && !disc.isSeries && (disc.minutes ?? 0) >= LONG) {
+    const series = await findSeries(sources.tmdb, disc);
+    if (!series.doubt) found = series;
+  }
+  // DVD Profiler also calls it a box set when one movie comes on several discs.
+  const isSeveral =
+    disc.isSet && (saysSeveral(disc) || found.doubt === "not-found" || found.doubt === "length");
+  return isSeveral ? { ...found, doubt: "set" } : found;
 }
 
 const isSameDisc = (a: DiscFacts, b: DiscFacts) => {
@@ -161,19 +205,18 @@ export async function matchDiscs({
   const matched = new Map<string, Disc>();
   const waiting: [string, DiscFacts][] = [];
   for (const [id, disc] of discs) {
-    const own = disc.isSet ? null : inLibrary(disc, titles, names);
+    const nothing = { title: null, posterPath: null, doubt: null, lookedOn: null };
+    if (isBonus(disc)) {
+      matched.set(id, { ...disc, match: nothing });
+      continue;
+    }
+    const own = disc.isSet && saysSeveral(disc) ? null : inLibrary(disc, titles, names);
     const old = known.get(id);
     if (own) matched.set(id, { ...disc, match: own });
-    else if (disc.isSet)
-      // One box can hold several movies, so only a person can say which.
-      matched.set(id, {
-        ...disc,
-        match: { title: null, posterPath: null, doubt: "set", lookedOn: null },
-      });
     else {
       const isOld = (old?.match.lookedOn ?? 0) + ASK_AGAIN_DAYS < today;
-      const isKept = old && !isOld && isSameDisc(old, disc);
-      const nothing = { title: null, posterPath: null, doubt: null, lookedOn: null };
+      // Doubts are looked at again, because the app or TMDB may know better by now.
+      const isKept = old && !isOld && !old.match.doubt && isSameDisc(old, disc);
       matched.set(id, { ...disc, match: isKept ? old.match : nothing });
       if (!isKept) waiting.push([id, disc]);
     }
@@ -189,12 +232,7 @@ export async function matchDiscs({
       if (!next) return;
       const [id, disc] = next;
       try {
-        let found = disc.isSeries ? await findSeries(sources.tmdb, disc) : null;
-        // The genre is also that of movies that were made for television.
-        if (!found || (found.doubt && disc.seasons.length === 0)) {
-          const film = await findFilm(sources, disc, country);
-          if (!found || !film.doubt || !found.title) found = film;
-        }
+        const found = await find(sources, disc, country);
         matched.set(id, { ...disc, match: { ...found, lookedOn: today } });
         progress(++done, total);
       } catch (error) {

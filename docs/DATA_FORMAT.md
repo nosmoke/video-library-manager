@@ -192,7 +192,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   answers stay, and a disc that is removed there and comes back still has its answer.
 - A disc names its movie or series by the ID in TMDB, or by `titleId` for a title that TMDB lacks. It
   never says whether that is also a video in the library: pages compare the two when they are shown.
-- The app finds what is on a disc again after 150 days, or when DVD Profiler changed it.
+- The app finds what is on a disc again after 150 days, when DVD Profiler changed it, and in each update
+  while there is a doubt.
 - `updatedAt` is `serverTimestamp()`, and devices read only the changed records.
 
 ## Limits of a profile
