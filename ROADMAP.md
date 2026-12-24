@@ -122,6 +122,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - The counts are shown before anything is saved. A disc that fits nothing for certain is under "To check",
   where a person says what is on it. No update changes that answer. Saving takes at most 8 writes, so it
   may use the part of the daily limit that is kept free of background work.
+- 3D Blu-ray is a format of its own, shown next to the others that a disc has. The page of a title lists
+  its discs as "Physical copy", before the video files.
 - DVD Profiler also calls a movie on several discs a box set. It counts as that movie when the name, the
   year and the length fit and the package names no more movies. A disc with only extras is under its own
   name in Discs. Another year is accepted when it is at most two away and the length is the same.

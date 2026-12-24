@@ -87,6 +87,22 @@ describe("the export of DVD Profiler", () => {
     expect(JSON.stringify([...discs])).not.toMatch(/19\.95|Dana|secret/);
   });
 
+  test("3D is a format of its own, next to the others", () => {
+    const dimensions = (is3D: boolean) =>
+      `<Format><Dimensions><Dim2D>true</Dim2D><Dim3DAnaglyph>false</Dim3DAnaglyph>
+       <Dim3DBluRay>${is3D}</Dim3DBluRay></Dimensions></Format>`;
+    const { discs } = readExport(
+      collection(
+        profile("1", "Lantern", media("DVD", "BluRay", "UltraHD") + dimensions(true)),
+        profile("2", "Harbor", media("BluRay") + dimensions(false)),
+      ),
+    );
+    expect([...discs.values()].map(({ formats }) => formats)).toEqual([
+      ["4K Blu-ray", "3D Blu-ray", "Blu-ray", "DVD"],
+      ["Blu-ray"],
+    ]);
+  });
+
   test("lists what is owned, and the movies of a box set in place of the box", () => {
     const box = (parent: string, ...parts: string[]) =>
       `<BoxSet><Parent>${parent}</Parent><Contents>${parts

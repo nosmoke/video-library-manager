@@ -48,7 +48,7 @@ const disc = (name: string, match: Partial<DiscMatch>, change: Partial<Disc> = {
 });
 const discs: Record<string, Disc> = {
   "001.4": disc("Lantern: Anniversary Edition", { title: "m1" }, {
-    formats: ["Blu-ray", "4K Blu-ray"], edition: "Steelbook", number: "17", boxSet: "Lights",
+    formats: ["Blu-ray", "3D Blu-ray", "4K Blu-ray"], edition: "Steelbook", number: "17", boxSet: "Lights",
   }),
   "002": disc("Lantern", { title: "m1" }),
   "003": disc("The Harbor: Season 2", { title: "t9" }, { seasons: [2], isSeries: true, count: 4 }),
@@ -81,8 +81,10 @@ test("the Discs page tells what is only on disc", async ({ page }) => {
   await expect(names(page)).toHaveText(["Compass"]);
   await show(page, /Also a video 2/).click();
   await expect(names(page)).toHaveText(["The Harbor", "Lantern"]);
-  await expect(page.locator(".card", { hasText: "Lantern" })).toContainText("4K Blu-ray + Blu-ray");
-  await page.getByLabel("Format").selectOption("Blu-ray");
+  await expect(page.locator(".card", { hasText: "Lantern" })).toContainText(
+    "4K Blu-ray + 3D Blu-ray + Blu-ray",
+  );
+  await page.getByLabel("Format").selectOption("3D Blu-ray");
   await expect(names(page)).toHaveText(["Lantern"]);
   await page.getByLabel("Format").selectOption("");
   await show(page, /All 4/).click();
@@ -102,12 +104,15 @@ test("the Discs page tells what is only on disc", async ({ page }) => {
 
 test("the page of a title lists its discs", async ({ page }) => {
   await page.goto("/#/title/lantern");
-  const own = page.locator(".file-list", { hasText: "On disc" });
+  const own = page.locator(".file-list", { hasText: "Physical copy" });
   await expect(own.locator("ul > li", { hasText: "Steelbook" }).first()).toContainText("No. 17");
   await expect(own).toContainText("In the box set Lights");
-  await expect(page.locator(".hero .facts").nth(1)).toHaveText("On 4K Blu-ray + Blu-ray + DVD");
+  await expect(page.locator(".file-list h2").first()).toHaveText("Physical copy");
+  await expect(page.locator(".hero .facts").nth(1)).toHaveText(
+    "On 4K Blu-ray + 3D Blu-ray + Blu-ray + DVD",
+  );
   await page.goto("/#/title/harbor");
-  await expect(page.locator(".file-list", { hasText: "On disc" })).toContainText("Season 2");
+  await expect(page.locator(".file-list", { hasText: "Physical copy" })).toContainText("Season 2");
 });
 
 test("a person says what is on a disc, and can take it back", async ({ page }) => {
@@ -121,7 +126,9 @@ test("a person says what is on a disc, and can take it back", async ({ page }) =
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Also a video in your library.")).toHaveCount(2);
   await page.goto("/#/title/lantern");
-  await expect(page.locator(".file-list", { hasText: "On disc" })).toContainText("Two Lights");
+  await expect(page.locator(".file-list", { hasText: "Physical copy" })).toContainText(
+    "Two Lights",
+  );
 
   // The disc itself is still there, for the next update from DVD Profiler.
   const stored = await list(`${library}/discs`);

@@ -2,7 +2,7 @@
  * Reads the XML that DVD Profiler exports. Only what the app shows is taken out of it: prices,
  * loans, notes and reviews are never kept.
  */
-import type { DiscFacts } from "./disc-collection.ts";
+import { sortFormats, type DiscFacts } from "./disc-collection.ts";
 
 export interface DvdProfilerExport {
   /** By their ID in DVD Profiler. */
@@ -103,9 +103,12 @@ function factsOf(profile: Element, isSet: boolean, boxSet: string | null): DiscF
   const original = textOf(profile, "OriginalTitle");
   const types = child(profile, "MediaTypes");
   const other = textOf(types, "CustomMediaType");
+  const dimensions = child(child(profile, "Format"), "Dimensions");
   const formats: string[] = FORMATS.flatMap(([name, format]) =>
     isTrue(textOf(types, name)) ? [format] : [],
   );
+  // DVD Profiler has no kind of disc for this. The others stay, as most of these play in 2D too.
+  if (isTrue(textOf(dimensions, "Dim3DBluRay"))) formats.push("3D Blu-ray");
   const genres = [...(child(profile, "Genres")?.children ?? [])].map((genre) =>
     genre.textContent?.trim(),
   );
@@ -119,7 +122,7 @@ function factsOf(profile: Element, isSet: boolean, boxSet: string | null): DiscF
     year: Number.isInteger(year) && year >= 1870 && year <= 2200 ? year : null,
     minutes: countOf(textOf(profile, "RunningTime")),
     count: Math.max(1, child(profile, "Discs")?.childElementCount ?? 1),
-    formats: other ? [...formats, other] : formats,
+    formats: sortFormats(other ? [...formats, other] : formats),
     // Zero means that the person gave it none.
     number: textOf(profile, "CollectionNumber")?.replace(/^0+$/, "") || null,
     boxSet,
