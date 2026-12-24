@@ -27,6 +27,7 @@ import { formatNumber } from "./text.ts";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
 import { UpdateButton } from "./update-button.tsx";
 import { LimitNotice } from "./usage-page.tsx";
+import { WatchingContext } from "./watching.ts";
 
 const phone = window.matchMedia("(max-width: 720px)");
 
@@ -137,6 +138,7 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
     );
   }, [items]);
   const editing = useEditing();
+  const hasLibrary = use(WatchingContext) !== null;
   const close = () => showOverlay(null);
   const link = (page: Page) => (
     <a
@@ -166,7 +168,8 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
         <div className="large">{large.map(link)}</div>
         <div className="small">
           {small.map(link)}
-          <EditingSwitch before={close} />
+          {/* Without an open library there is no PIN to ask for. */}
+          {hasLibrary && <EditingSwitch before={close} />}
         </div>
       </nav>
       <Versions databaseVersion={databaseVersion} />

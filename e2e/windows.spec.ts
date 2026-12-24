@@ -21,6 +21,13 @@ test("the native part answers, and Windows-only pages are there", async () => {
   await page.getByRole("link", { name: "About" }).click();
   await expect(page.getByTestId("app-version")).toHaveText(versions.windows);
   await page.getByRole("button", { name: /^Menu/ }).click();
+  // Hidden until editing is on, which needs a library.
+  await expect(page.getByRole("link", { name: "About" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "This PC" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Turn on editing…" })).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.setItem("vlm.editing", "on"));
+  await page.reload();
+  await page.getByRole("button", { name: /^Menu/ }).click();
   await expect(page.getByRole("link", { name: "This PC" })).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
 });
