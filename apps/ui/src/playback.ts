@@ -51,7 +51,8 @@ const SAVING_MS = 5_000;
  * watched it.
  */
 export async function play(input: {
-  profile: ProfileRef;
+  /** Null for a look at a video that is not known for certain, which leaves no trace. */
+  profile: ProfileRef | null;
   file: FileEntry & { id: string };
   local: LocalSettings;
   shared?: SharedSettings;
@@ -66,12 +67,13 @@ export async function play(input: {
     .catch((error: unknown) => {
       throw asFailure(error);
     });
-  const viewing = startViewing(profile, file, local.deviceId);
-  viewing.saved.catch((error: unknown) => console.error("The history was not saved", error));
+  const viewing = profile && startViewing(profile, file, local.deviceId);
+  viewing?.saved.catch((error: unknown) => console.error("The history was not saved", error));
 
   const follow = async (): Promise<ViewingResult> => {
     try {
       const report = await native.playbackReport(playing);
+      if (!profile || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
       const saved = endViewing(profile, viewing.id, file, report, result === "watched");
       await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);

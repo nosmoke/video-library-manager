@@ -1,8 +1,13 @@
 import { posterAddress, type FileEntry, type ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
+import { ICONS } from "../icons.ts";
 import { setIgnored } from "../ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
+import { can } from "../platform.ts";
+import { Icon } from "../shell.tsx";
+import { formatDuration } from "../text.ts";
+import { useCommands } from "../watching-parts.tsx";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { asIdentifyError } from "./problem.ts";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
@@ -68,6 +73,7 @@ export function ReviewPage() {
           <li key={item.key}>
             <Guess item={item} library={library} />
             <div className="buttons">
+              {item.files.length === 1 && <PlayButton entry={item.files[0]!} />}
               <button className="primary" onClick={() => accept(item)}>
                 Correct
               </button>
@@ -95,7 +101,9 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
     title.performer,
     title.year,
     file.role === "main" ? null : ROLE_NAMES[file.role],
-    item.files.length > 1 ? `${item.files.length} episodes` : episodeText(file),
+    ...(item.files.length > 1
+      ? [`${item.files.length} episodes`]
+      : [episodeText(file), lengthText(file)]),
   ];
   return (
     <>
@@ -116,13 +124,68 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
         </h2>
         <p>{about?.filter(Boolean).join(" · ")}</p>
         {file.reviewReason && <p className="reason">{REASONS[file.reviewReason]}</p>}
-        <p className="path">
-          <bdi>{file.path}</bdi>
-        </p>
+        {item.files.length > 1 ? (
+          <Files files={item.files} />
+        ) : (
+          <p className="path">
+            <bdi>{file.path}</bdi>
+          </p>
+        )}
       </div>
     </>
   );
 }
+
+/** The episodes of a series, because a wrong one can be among them. */
+function Files({ files }: { files: ReviewItem["files"] }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Show the {files.length} files</summary>
+      {open && (
+        <ul className="review-files">
+          {files.slice(0, shown).map((entry) => {
+            const [id, file] = entry;
+            return (
+              <li key={id}>
+                <div>
+                  <p>{[episodeText(file), lengthText(file)].filter(Boolean).join(" · ")}</p>
+                  <p className="path">
+                    <bdi>{file.path}</bdi>
+                  </p>
+                </div>
+                <PlayButton entry={entry} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {open && files.length > shown && (
+        <button onClick={() => setShown(shown + PAGE)}>
+          Show more ({(files.length - shown).toLocaleString()} left)
+        </button>
+      )}
+    </details>
+  );
+}
+
+function PlayButton({ entry: [id, file] }: { entry: [string, FileEntry] }) {
+  const { act } = useCommands();
+  if (!can("play")) return null;
+  return (
+    <button
+      className="play"
+      aria-label={`Play ${file.path.split("/").at(-1)}`}
+      onClick={() => void act.previewFile({ ...file, id })}
+    >
+      <Icon path={ICONS.play} /> Play
+    </button>
+  );
+}
+
+const lengthText = ({ durationSeconds }: FileEntry) =>
+  durationSeconds === null ? "Length not known" : formatDuration(durationSeconds);
 
 function episodeText(file: FileEntry): string | null {
   if (file.season === null) return null;

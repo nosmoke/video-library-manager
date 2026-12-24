@@ -1061,6 +1061,32 @@ kbd {
   object-fit: cover;
   border-radius: 4px;
 }
+.review details {
+  margin: 0;
+}
+/* Keeps the picture and the buttons beside the name when the list below it is long. */
+.review > li:has(details[open]) {
+  align-items: start;
+}
+.review summary {
+  width: fit-content;
+  padding: 0.4rem 0;
+  color: var(--link);
+  cursor: pointer;
+}
+.review-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.review .review-files li {
+  grid-template-columns: 1fr auto;
+}
+.review .play {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
 .no-image {
   height: 69px;
   background: var(--panel);
