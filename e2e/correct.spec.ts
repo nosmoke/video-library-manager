@@ -51,6 +51,7 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { level:
 
 test("a whole series moves to the right title, with its trailer", async ({ page }) => {
   await page.goto("/#/title/wrong");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Change what this is…" }).click();
   await expect(page.getByText("5 of 5 videos chosen")).toBeVisible();
   await page.getByRole("button", { name: "Change…", exact: true }).click();
@@ -78,6 +79,7 @@ test("a whole series moves to the right title, with its trailer", async ({ page 
 
 test("some videos of a title are changed, and the others stay", async ({ page }) => {
   await page.goto("/#/title/wrong");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Change what this is…" }).click();
   await page.getByRole("button", { name: "Choose none" }).click();
   await page.getByRole("checkbox", { name: "Choose all of Season 1" }).check();
@@ -89,7 +91,7 @@ test("some videos of a title are changed, and the others stay", async ({ page })
   await dialog(page).getByRole("radio", { name: "Harbor (2015)" }).check();
   await dialog(page).getByRole("button", { name: "Save" }).click();
 
-  await expect(page).toHaveURL(/#\/title\/wrong$/);
+  await expect(page).toHaveURL(/#\/title\/wrong\?edit=1$/);
   await expect(page.getByText("1 season, 1 episode", { exact: false })).toBeVisible();
   const after = await saved();
   const titleOf = (id: string) => (after.get(id)!.titleId as { stringValue: string }).stringValue;

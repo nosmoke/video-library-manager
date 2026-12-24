@@ -110,6 +110,9 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `art` is the wide picture of a title, without words. Null means that nobody looked, and the runner then
   does so once. A `path` of null means that there is none. Its form is that of `posterPath`; see
   `artAddress`. The index holds the path, or `""` when there is none.
+- `editingPin` in `settings/shared` is the PIN that turns on editing, as a salted hash. Null means that
+  nobody has chosen one, and the app then asks for one before anything can be edited. It hides screens
+  and protects no data: whoever is signed in can still write every record, also with an older app.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that
@@ -206,7 +209,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - The limits are applied once, to the index in memory, so no screen receives a hidden title. Managing
   the library, as on This PC and Usage, works with all of it.
 - They keep things tidy and lock nothing: anyone can switch profiles, and all profiles are read with
-  the same account.
+  the same account. Changing the limits needs editing, and so the PIN.
 - Single titles are added to and removed from the lists with `arrayUnion` and `arrayRemove`, so that two
   devices do not undo each other's changes.
 

@@ -296,7 +296,7 @@ select {
   :is(button:not(.primary), select, .chips a):not(dialog *):hover {
   border-color: var(--on-hero);
 }
-.hero button[aria-pressed="true"]:not(dialog *) {
+:is(.hero, .top-bar:has(~ main .hero)) button[aria-pressed="true"]:not(dialog *) {
   color: #1b1822;
   background: var(--on-hero);
 }
@@ -1783,6 +1783,36 @@ textarea {
 .item-actions p {
   flex-basis: 100%;
 }
+.item-actions .edit-button {
+  padding: 0;
+}
+.correct-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* Turning on editing. */
+.editing-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border-radius: 22px;
+}
+.pin-field {
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  -webkit-text-security: disc;
+}
+button.link {
+  min-height: 0;
+  padding: 0;
+  color: var(--link);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+}
 .file-actions {
   display: inline-flex;
   gap: 0.5rem;
@@ -1873,6 +1903,10 @@ body:has(.choosing) .toasts {
   }
   .item-actions .primary {
     width: 100%;
+  }
+  .item-actions button.edit-button {
+    flex: none;
+    width: 44px;
   }
   .profile-name {
     display: none;

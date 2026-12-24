@@ -2,14 +2,14 @@ import { libraryPath, sharedSettingsSchema, type SharedSettings } from "@vlm/cor
 import { useEffect, useState } from "react";
 import { doc, getDoc, onRecord, setDoc, type Firestore } from "./metered.ts";
 
-interface Store {
+export interface Store {
   db: Firestore;
   uid: string;
 }
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = sharedSettingsSchema.parse({});
 
-const settingsOf = ({ db, uid }: Store) => doc(db, libraryPath(uid, "settings", "shared"));
+export const settingsOf = ({ db, uid }: Store) => doc(db, libraryPath(uid, "settings", "shared"));
 
 function parse(data: unknown): SharedSettings {
   const parsed = sharedSettingsSchema.safeParse(data ?? {});

@@ -62,7 +62,7 @@ test("concerts are in Music videos and on the page of their performer, not in Mo
 });
 
 test("a person moves a movie to the concerts and back", async ({ page }) => {
-  await page.goto("/#/title/reed");
+  await page.goto("/#/title/reed?edit=1");
   await page.getByRole("button", { name: "Move to Concerts" }).click();
   await expect(page.locator(".facts").first()).toContainText("Concert");
   await page.goto("/#/music?view=concerts");
@@ -70,13 +70,13 @@ test("a person moves a movie to the concerts and back", async ({ page }) => {
   await expect(cards(page)).toHaveText(["Live at the Pier", "Ada Reed in the Park"]);
   const saved = (await list(`${library}/titles`)).find(({ name }) => name.endsWith("/reed"))!;
   expect(JSON.stringify(saved.fields.userFields)).toContain("isConcert");
-  await page.goto("/#/title/reed");
+  await page.goto("/#/title/reed?edit=1");
   await page.getByRole("button", { name: "Move to Movies" }).click();
   await expect(page.locator(".facts").first()).toContainText("Movie");
 });
 
 test("a person says whose concert it is", async ({ page }) => {
-  await page.goto("/#/title/reed");
+  await page.goto("/#/title/reed?edit=1");
   await page.getByRole("button", { name: "Change what this is…" }).click();
   const dialog = page.getByRole("dialog", { name: "What is this?" });
   await dialog.getByLabel("Kind").selectOption("Concert");

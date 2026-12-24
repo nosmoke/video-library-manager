@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PinSetting } from "./editing-parts.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
 import type { Account } from "./navigation.tsx";
 import { native } from "./platform.ts";
@@ -15,6 +16,7 @@ export function SettingsPage({ account }: { account: Account }) {
         Signed in as <span className="selectable">{account.email}</span>
       </p>
       <button onClick={account.signOut}>Sign out</button>
+      <PinSetting />
       <WatchedSetting />
       <RatingCountry />
       <ShortcutSettings />

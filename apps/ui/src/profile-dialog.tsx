@@ -1,6 +1,7 @@
 /** Choosing, adding, changing and deleting profiles. */
 import { useState, type FormEvent } from "react";
 import { Dialog } from "./dialog.tsx";
+import { useEditing } from "./editing.ts";
 import { EditLimits, describeLimits } from "./limits.tsx";
 import { notify, reportFailure } from "./notices.tsx";
 import {
@@ -50,6 +51,7 @@ type View =
 export function ProfileDialog({ library, onClose }: { library: Library; onClose: () => void }) {
   const [view, setView] = useState<View>({ name: "choose" });
   const { profile: current, profiles, choose } = useWatching();
+  const editing = useEditing();
   const limited =
     view.name === "limits" ? profiles.find(({ id }) => id === view.profileId) : undefined;
   return (
@@ -72,17 +74,23 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
                   <Avatar profile={profile} />
                   <span dir="auto">{profile.name}</span>
                 </button>
-                <button
-                  aria-label={`Edit ${profile.name}`}
-                  onClick={() => setView({ name: "edit", profile })}
-                >
-                  Edit
-                </button>
+                {editing && (
+                  <button
+                    aria-label={`Edit ${profile.name}`}
+                    onClick={() => setView({ name: "edit", profile })}
+                  >
+                    Edit
+                  </button>
+                )}
               </li>
             ))}
           </ul>
           <div className="row">
-            <button onClick={() => setView({ name: "edit", profile: null })}>Add a profile</button>
+            {editing && (
+              <button onClick={() => setView({ name: "edit", profile: null })}>
+                Add a profile
+              </button>
+            )}
             <button onClick={onClose}>Close</button>
           </div>
         </>

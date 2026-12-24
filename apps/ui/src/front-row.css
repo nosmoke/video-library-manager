@@ -188,6 +188,17 @@ main.named h1 {
   align-items: center;
   font-weight: 600;
 }
+.menu .editing-switch {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0;
+  font-weight: 600;
+  color: var(--white);
+  background: none;
+  border: 0;
+}
+.menu .editing-switch > .icon,
 .menu .small a > .icon {
   display: block;
   width: 20px;

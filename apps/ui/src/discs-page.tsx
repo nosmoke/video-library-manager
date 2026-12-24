@@ -17,6 +17,8 @@ import {
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
 import { saveAnswer, useDiscs } from "./discs.ts";
+import { useEditing } from "./editing.ts";
+import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { Facts } from "./facts.tsx";
 import { services } from "./firebase.ts";
 import { GridOf } from "./grid.tsx";
@@ -73,6 +75,7 @@ function DiscCard({ group }: { group: DiscGroup }) {
 const discCard = (group: DiscGroup) => <DiscCard group={group} />;
 
 export function DiscsPage({ route: { query } }: { route: Route }) {
+  const editing = useEditing();
   const { collection, groups } = useDiscs();
   const wanted = query.get("show");
   const show = isShow(wanted) ? wanted : "disc-only";
@@ -130,7 +133,7 @@ export function DiscsPage({ route: { query } }: { route: Route }) {
                 ))}
               </select>
             </label>
-            {can("dvd-profiler") && (
+            {can("dvd-profiler") && editing && (
               <button onClick={() => go(href("dvd-profiler"))}>Update from DVD Profiler</button>
             )}
           </div>
@@ -195,12 +198,20 @@ export function DiscFormats({ item }: { item: Item }) {
   return <Facts facts={[`On ${group.formats.join(" + ") || "disc"}`]} />;
 }
 
-export function PhysicalCopies({ item }: { item: Item }) {
+export function PhysicalCopies({ item, isEdited }: { item: Item; isEdited: boolean }) {
   const group = useDiscsOf(item);
-  return group && <DiscList discs={group.discs} />;
+  return group && <DiscList discs={group.discs} isEdited={isEdited} />;
 }
 
-function DiscList({ discs, current }: { discs: DiscGroup["discs"]; current?: string }) {
+function DiscList({
+  discs,
+  current,
+  isEdited,
+}: {
+  discs: DiscGroup["discs"];
+  current?: string;
+  isEdited: boolean;
+}) {
   return (
     <section className="file-list">
       <h2>Physical copy</h2>
@@ -225,9 +236,9 @@ function DiscList({ discs, current }: { discs: DiscGroup["discs"]; current?: str
                 In the box set <bdi>{disc.boxSet}</bdi>
               </p>
             )}
-            {disc.id !== current && (
+            {isEdited && disc.id !== current && (
               <p className="path">
-                <a href={href("disc", disc.id)}>Wrong title?</a>
+                <a href={href("disc", disc.id, new URLSearchParams({ edit: "1" }))}>Wrong title?</a>
               </p>
             )}
           </li>
@@ -240,6 +251,7 @@ function DiscList({ discs, current }: { discs: DiscGroup["discs"]; current?: str
 /** One disc that has no page in the library, or that a person wants to correct. */
 export function DiscPage({ route }: { route: Route }) {
   const { collection, groups } = useDiscs();
+  const isEdited = useEditButtons(route);
   const id = route.id ?? "";
   const holding = useMemo(
     () => groups?.filter(({ discs }) => discs.some((disc) => disc.id === id)) ?? [],
@@ -299,18 +311,25 @@ export function DiscPage({ route }: { route: Route }) {
               )}
             </p>
           ))}
+          <div className="item-actions">
+            <EditButton route={route} />
+          </div>
         </div>
       </header>
+      {group.doubt && !isEdited && <p className="remark">{DOUBTS[group.doubt]}</p>}
       <DiscList
         discs={isOne ? group.discs : group.discs.filter((each) => each.id === id)}
         current={id}
+        isEdited={isEdited}
       />
-      <WhatIsOnIt
-        id={id}
-        disc={disc}
-        answer={collection!.answers.get(id) ?? null}
-        doubt={group.doubt}
-      />
+      {isEdited && (
+        <WhatIsOnIt
+          id={id}
+          disc={disc}
+          answer={collection!.answers.get(id) ?? null}
+          doubt={group.doubt}
+        />
+      )}
     </article>
   );
 }
@@ -414,7 +433,7 @@ function WhatIsOnIt({
     notify({
       text: doubt && left > 0 ? `Saved. ${plural(left, "disc")} left to check.` : "Saved",
     });
-    if (next) replace(href("disc", next.discs[0]!.id));
+    if (next) replace(href("disc", next.discs[0]!.id, new URLSearchParams({ edit: "1" })));
   };
   const isChosen = (title: DiscTitle) => chosen.some((each) => each.title === title.title);
   const isSame =
@@ -488,7 +507,7 @@ function WhatIsOnIt({
       {form}
     </section>
   ) : (
-    <details>
+    <details open>
       <summary>Wrong title?</summary>
       {form}
     </details>

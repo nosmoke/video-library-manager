@@ -43,8 +43,10 @@ import { Art, hasArt } from "./art.tsx";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
+import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
+import { WhoSeesThis } from "./limits.tsx";
 import { SeriesNote } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
@@ -90,7 +92,7 @@ export function TitlePage({ route }: { route: Route }) {
   const isIgnored = videosOf(target, library).some((id) => library.ignored.has(id));
   useOpenItem(item || isIgnored ? target : null);
   if (item) return <Details key={item.key} item={item} route={route} />;
-  if (isIgnored) return <IgnoredItem target={target} />;
+  if (isIgnored) return <IgnoredItem target={target} route={route} />;
   return (
     <>
       <LibraryStatus />
@@ -108,7 +110,8 @@ export function TitlePage({ route }: { route: Route }) {
 }
 
 /** The page of a title or file that is ignored, so that a mistake can be seen and undone. */
-function IgnoredItem({ target }: { target: ItemTarget }) {
+function IgnoredItem({ target, route }: { target: ItemTarget; route: Route }) {
+  const isEdited = useEditButtons(route);
   const library = useLibrary();
   const whole = useWholeLibrary();
   const files = videosOf(target, library).map((id) => ({ ...library.files.get(id)!, id }));
@@ -121,9 +124,14 @@ function IgnoredItem({ target }: { target: ItemTarget }) {
         {isOne ? "This video is" : `These ${plural(files.length, "video")} are`} ignored, and left
         out of browsing, search, Review and identification.
       </p>
-      <button className="primary" onClick={() => toggleIgnored(whole, target)}>
-        Stop ignoring
-      </button>
+      <div className="item-actions">
+        {isEdited && (
+          <button className="primary" onClick={() => toggleIgnored(whole, target)}>
+            Stop ignoring
+          </button>
+        )}
+        <EditButton route={route} />
+      </div>
       <FileList title={isOne ? "Video" : "Videos"}>
         {files.map((file) => (
           <FileRow key={file.id} file={file} name={fileTitle(file.path)} />
@@ -137,6 +145,7 @@ function IgnoredItem({ target }: { target: ItemTarget }) {
 }
 
 function Details({ item, route }: { item: Item; route: Route }) {
+  const isEdited = useEditButtons(route);
   const library = useLibrary();
   const { files: allFiles, ignored } = library;
   const ignoredCount = useMemo(
@@ -225,7 +234,19 @@ function Details({ item, route }: { item: Item; route: Route }) {
             <Facts facts={facts} />
             <DiscFormats item={item} />
             <PartOf item={item} />
-            <ItemActions target={item.target} episodes={list?.episodes} />
+            <ItemActions target={item.target} episodes={list?.episodes}>
+              <EditButton route={route} />
+            </ItemActions>
+            {isEdited && (
+              <CorrectButtons
+                target={item.target}
+                first={<WhoSeesThis target={item.target} name={item.name} />}
+              >
+                <FilmSeriesButton item={item} />
+                <MoveButton item={item} />
+                <YoutubeButton item={item} files={files} />
+              </CorrectButtons>
+            )}
             {!item.owned && (
               <p className="remark">
                 Not in your library.{" "}
@@ -265,12 +286,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
             <a href={href("ignored")}>ignored</a>.
           </p>
         )}
-        <CorrectButtons target={item.target}>
-          <FilmSeriesButton item={item} />
-          <MoveButton item={item} />
-          <YoutubeButton item={item} files={files} />
-        </CorrectButtons>
-        <PhysicalCopies item={item} />
+        <PhysicalCopies item={item} isEdited={isEdited} />
         {isSeries ? (
           <Series
             files={files}

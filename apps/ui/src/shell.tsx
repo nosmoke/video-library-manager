@@ -14,6 +14,8 @@ import {
 import { createPortal } from "react-dom";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
+import { useEditing } from "./editing.ts";
+import { EditingSign, EditingSwitch } from "./editing-parts.tsx";
 import { ICONS } from "./icons.ts";
 import { DEFAULT_HUE, PAGES, type Page } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -94,6 +96,7 @@ export function Shell({
         <SearchBox />
         <div className="own" ref={setOwn} />
         <UpdateButton />
+        <EditingSign />
         {profile}
       </header>
       <main key={place} ref={main} tabIndex={-1} className={page && "named"}>
@@ -133,6 +136,7 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
       ]),
     );
   }, [items]);
+  const editing = useEditing();
   const close = () => showOverlay(null);
   const link = (page: Page) => (
     <a
@@ -151,7 +155,7 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
   );
   const [large, small] = [
     PAGES.filter(({ hue }) => hue !== undefined),
-    PAGES.filter(({ hue }) => hue === undefined),
+    PAGES.filter(({ hue, manages }) => hue === undefined && (editing || !manages)),
   ];
   return (
     <Dialog label="Menu" className="menu" onClose={close}>
@@ -160,7 +164,10 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
       </button>
       <nav aria-label="Main">
         <div className="large">{large.map(link)}</div>
-        <div className="small">{small.map(link)}</div>
+        <div className="small">
+          {small.map(link)}
+          <EditingSwitch before={close} />
+        </div>
       </nav>
       <Versions databaseVersion={databaseVersion} />
     </Dialog>

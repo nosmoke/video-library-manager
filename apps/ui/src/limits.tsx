@@ -1,4 +1,4 @@
-/** Choosing what each profile may see. Anyone can change it, because profiles have no PIN. */
+/** Choosing what each profile may see, while editing is on. */
 import {
   KIND_LABELS,
   KID_FRIENDLY_AGE,

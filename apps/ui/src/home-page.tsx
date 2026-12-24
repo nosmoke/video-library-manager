@@ -43,7 +43,10 @@ export function HomePage() {
       {ready && files.size === 0 && whole.files.size > 0 && (
         <section className="empty">
           <h2>Nothing to see in this profile</h2>
-          <p>Its limits hide the whole library. Change them where you switch profiles.</p>
+          <p>
+            Its limits hide the whole library. Turn on editing in the menu, and change them where
+            you switch profiles.
+          </p>
         </section>
       )}
       {ready && whole.files.size === 0 && (

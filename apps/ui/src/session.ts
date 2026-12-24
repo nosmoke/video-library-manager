@@ -1,6 +1,7 @@
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { useCallback, useEffect, useState } from "react";
 import { deviceId } from "./device.ts";
+import { stopEditing } from "./editing.ts";
 import { services, signIn } from "./firebase.ts";
 import { connect, registerDevice, type Connection } from "./library.ts";
 import { startUsageMeter } from "./usage-meter.ts";
@@ -12,7 +13,7 @@ export type Session =
   | { state: "signed-out"; busy: boolean; error: string | null }
   | (Connection & { user: User });
 
-function describeSignInError(error: unknown): string | null {
+export function describeSignInError(error: unknown): string | null {
   const text =
     error instanceof Error && "code" in error
       ? String(error.code)
@@ -25,6 +26,7 @@ function describeSignInError(error: unknown): string | null {
     return "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.";
   if (text.includes("network-request-failed"))
     return "Google could not be reached. Check your internet connection and try again.";
+  if (text.includes("user-mismatch")) return "Use the account that owns this library.";
   return `Sign-in did not work: ${text}`;
 }
 
@@ -83,6 +85,7 @@ export function useSession() {
   }, []);
 
   const leave = useCallback(async () => {
+    stopEditing();
     if (services) await signOut(services.auth);
   }, []);
 

@@ -144,6 +144,7 @@ test("a person says what is on a disc, and can take it back", async ({ page }) =
   await page.goto("/#/discs?show=check");
   await names(page).filter({ hasText: "Two Lights" }).click();
   await expect(page.getByText("This is a box set")).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Name").fill("lantern");
   await page.getByRole("checkbox", { name: /Lantern/ }).check();
   await page.getByLabel("Name").fill("harbor");
@@ -158,8 +159,7 @@ test("a person says what is on a disc, and can take it back", async ({ page }) =
   // The disc itself is still there, for the next update from DVD Profiler.
   const stored = await list(`${library}/discs`);
   expect(JSON.stringify(stored)).toContain("Two Lights");
-  await page.goto("/#/disc/005");
-  await page.getByText("Wrong title?", { exact: true }).last().click();
+  await page.goto("/#/disc/005?edit=1");
   await page.getByRole("button", { name: "Take back my answer" }).click();
   await expect(page.getByText("This is a box set")).toBeVisible();
 });

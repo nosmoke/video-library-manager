@@ -60,6 +60,7 @@ const titles = {
 };
 
 async function openReview(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   const uid = await page.evaluate(async (email) => {
