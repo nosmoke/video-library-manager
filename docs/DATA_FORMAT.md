@@ -13,6 +13,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `files/{fileId}`               | One video file: where it is, what it is, and which title it belongs to                              |
 | `titles/{titleId}`             | One page: a movie, a series, or a video that stands alone                                           |
 | `episodes/{titleId}`           | All known episodes of a series, in one record                                                       |
+| `youtube/{titleId}`            | The videos of a web series in YouTube, in one record                                                |
 | `index/{00–31}`                | The compact index of all titles and files                                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
@@ -72,6 +73,14 @@ allowed account can read these counts, so the rules refuse any field that is not
   what was identified before 0.8.10. Only what belongs to one is written. Videos stay where they are
   when a person identified them, changed their title, or has it on a list of a profile's limits. The
   marks of the others move along, and their old titles are removed.
+- `youtube` of a web series is null when nobody looked for it in YouTube. `listId` is a playlist, or a
+  channel when it begins with "UC". It is null when there is none, and `videos` is then how many videos
+  without a number there were, because with more it is worth another look. When a person chose, also
+  that there is none, `youtube` is in `userFields`.
+- All that YouTube says is in `youtube/{titleId}`, because it may be kept for only 30 days. Never copy
+  it to files, titles or the index. Pages compare the titles with the file names when shown, so a
+  refresh is one write, and removing the record leaves nothing behind. Ignore it when `isCurrent` says
+  that it is too old.
 - `song` of a music video is null when nobody looked, and the runner then does so once. The index holds
   the name of the album, "" when none is known. `overview` is then a text from Wikipedia, and must be
   shown with the link in `song.page`. With `isCover`, the article is about the original, so `song` has
@@ -88,7 +97,7 @@ allowed account can read these counts, so the rules refuse any field that is not
   there is no rating.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager. `tmdbForClaude` says whether Claude may
-  see the titles and years that TMDB found.
+  see the titles and years that TMDB found. `youtubeKey` is there for the same reason.
 - Only one file of a title without a poster gets a still image.
 
 ## Ignored videos

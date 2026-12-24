@@ -51,6 +51,7 @@ const SAMPLES: Record<(typeof COLLECTIONS)[number], [path: string, data: object]
   files: ["files/f", {}],
   titles: ["titles/t", {}],
   episodes: ["episodes/t", {}],
+  youtube: ["youtube/t", {}],
   index: ["index/07", {}],
   thumbnails: ["thumbnails/f", { image: Bytes.fromUint8Array(new Uint8Array(15_000)) }],
   profiles: ["profiles/p", {}],

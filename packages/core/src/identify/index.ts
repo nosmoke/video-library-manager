@@ -9,3 +9,4 @@ export * from "./tmdb.ts";
 export * from "./tvmaze.ts";
 export * from "./web-series.ts";
 export * from "./wikipedia.ts";
+export * from "./youtube.ts";

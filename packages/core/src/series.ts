@@ -1,6 +1,6 @@
 /** Puts the files of one series in order, and shows what is missing. */
 import { range, type CatalogFile } from "./catalog.ts";
-import { isExtra, type EpisodeInfo } from "./format.ts";
+import { isExtra, type EpisodeInfo, type YoutubeVideo } from "./format.ts";
 
 export interface SeriesEpisode {
   season: number;
@@ -10,6 +10,8 @@ export interface SeriesEpisode {
   /** Every copy. Empty when it is not in the library. */
   files: CatalogFile[];
   extras: CatalogFile[];
+  /** In YouTube, when the list is from there. */
+  videoId?: string;
 }
 
 export interface SeriesSeason {
@@ -70,4 +72,40 @@ export function seriesView(files: CatalogFile[], known: EpisodeInfo[] = []): Ser
       episodes: [...episodes.values()].toSorted((a, b) => a.episode - b.episode),
     }));
   return view;
+}
+
+/**
+ * The videos of a web series by the year in which YouTube published them. YouTube has no episode
+ * numbers, so `episode` is only a place in this list. Never save it.
+ */
+export function videosByYear(
+  files: CatalogFile[],
+  videos: readonly YoutubeVideo[],
+  find: (path: string) => YoutubeVideo | null,
+): SeriesView & { placeOf: (path: string) => SeriesEpisode | undefined } {
+  const view: SeriesView = { seasons: [], extras: [], unplaced: [] };
+  const byId = new Map<string, SeriesEpisode>();
+  for (const video of videos.toSorted((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const season = Number(video.date.slice(0, 4));
+    let year = view.seasons.at(-1);
+    if (year?.season !== season) view.seasons.push((year = { season, episodes: [], extras: [] }));
+    const episode = year.episodes.length + 1;
+    const place: SeriesEpisode = {
+      season,
+      episode,
+      info: {
+        season, episode, name: video.name, airDate: video.date, overview: null, runtimeMinutes: null,
+      },
+      files: [],
+      extras: [],
+      videoId: video.id,
+    }; // prettier-ignore
+    year.episodes.push(place);
+    byId.set(video.id, place);
+  }
+  const placeOf = (path: string) => byId.get(find(path)?.id ?? "");
+  for (const file of files)
+    if (isExtra(file.role)) view.extras.push(file);
+    else (placeOf(file.path)?.files ?? view.unplaced).push(file);
+  return { ...view, placeOf };
 }

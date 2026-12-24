@@ -17,6 +17,7 @@
     { "collectionGroup": "settings", "fieldPath": "folders", "indexes": [] },
     { "collectionGroup": "thumbnails", "fieldPath": "image", "indexes": [] },
     { "collectionGroup": "episodes", "fieldPath": "episodes", "indexes": [] },
+    { "collectionGroup": "youtube", "fieldPath": "videos", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "overview", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "outline", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "people", "indexes": [] },

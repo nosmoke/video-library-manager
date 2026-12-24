@@ -13,6 +13,9 @@ import {
   episodeByTitle,
   episodesFor,
   fetchAgain,
+  findYoutubeList,
+  isCurrent,
+  LookupError,
   findTitle,
   lookAgain,
   parseEpisode,
@@ -36,6 +39,7 @@ import {
   type UnidentifiedFile,
   type WebEntry,
   type WebGroup,
+  type Youtube,
   WEB_ENTRIES_PER_QUESTION,
   REVIEW_BELOW,
   namedPath,
@@ -50,12 +54,20 @@ import {
   type Identified,
   type Numbered,
   type StillImage,
+  type YoutubeDue,
+  type YoutubeResult,
 } from "./save.ts";
 
 /** What the runner needs from the rest of the app; replaced in tests. */
 export interface Backend {
   /** Where to look titles up, the country for age ratings, and whether to look for web series. */
-  settings(): Promise<{ sources: Sources; country: string; groupWebSeries: boolean }>;
+  settings(): Promise<{
+    sources: Sources;
+    country: string;
+    groupWebSeries: boolean;
+    /** Null without a key. */
+    youtube: Pick<Youtube, "search" | "load"> | null;
+  }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   /** With the names of the web series that are in the library. */
   ask(items: QuestionItem[], webSeries: string[]): Promise<(Answer | null)[]>;
@@ -87,18 +99,23 @@ export interface Backend {
     fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
   ): Promise<void>;
   saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
+  /** The web series whose videos in YouTube have to be fetched again. */
+  youtubeDue(): Promise<YoutubeDue[]>;
+  saveYoutube(titleId: string, result: YoutubeResult): Promise<void>;
   room(): { reads: number; writes: number; resetsAt: Date };
 }
 
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
 
 export interface RunnerState {
-  working: null | "identifying" | "grouping" | "stills" | "refreshing";
+  working: null | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
   done: number;
   total: number;
   problem: IdentifyError | null;
   /** When it tries again by itself after a problem, in milliseconds since 1970. */
   retryAt: number | null;
+  /** Why YouTube could not be used. Nothing else waits for it. */
+  youtubeProblem: string | null;
 }
 
 /** Questions that wait for Claude at the same time. */
@@ -178,6 +195,25 @@ export const webSeriesNames = (titles: Iterable<TitleEntry>): string[] =>
     isWeb && (tvmaze || !tmdb) ? [name] : [],
   );
 
+/**
+ * The web series to look for in YouTube, with the paths of their videos that have no number. One
+ * that was not found is worth another look when it has more of them.
+ */
+export function wantYoutube(library: LibraryIndex): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const [id, { titleId, role, episode, missing, path }] of library.files) {
+    if (!titleId || role !== "main" || episode !== null || missing || library.ignored.has(id))
+      continue;
+    if (library.titles.get(titleId)?.isWeb)
+      found.set(titleId, [...(found.get(titleId) ?? []), path]);
+  }
+  for (const [titleId, paths] of found) {
+    const { youtube } = library.titles.get(titleId)!;
+    if (typeof youtube === "string" || (youtube ?? 0) >= paths.length) found.delete(titleId);
+  }
+  return found;
+}
+
 export interface WebCandidate {
   titleId: string;
   /** All of a series, or one video that has a page to itself. */
@@ -226,10 +262,21 @@ export class Runner {
   readonly #renewed = new Set<string>();
   /** And for the songs of music videos. */
   readonly #sung = new Set<string>();
+  /** And for web series in YouTube, with how many videos they had. */
+  readonly #sought = new Map<string, number>();
+  #lastYoutube = 0;
+  #hasYoutube = false;
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
-  #state: RunnerState = { working: null, done: 0, total: 0, problem: null, retryAt: null };
+  #state: RunnerState = {
+    working: null,
+    done: 0,
+    total: 0,
+    problem: null,
+    retryAt: null,
+    youtubeProblem: null,
+  };
 
   getState = (): RunnerState => this.#state;
   subscribe = (listener: () => void): (() => void) => {
@@ -249,6 +296,8 @@ export class Runner {
     this.#compared.clear();
     this.#renewed.clear();
     this.#sung.clear();
+    this.#sought.clear();
+    this.#lastYoutube = 0;
     this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
@@ -269,6 +318,14 @@ export class Runner {
     if (this.#on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
   }
 
+  /** After the person entered another key for YouTube. */
+  youtubeChanged(): void {
+    this.#sought.clear();
+    this.#lastYoutube = 0;
+    this.#set({ youtubeProblem: null });
+    this.refreshSoon();
+  }
+
   /** Whether videos wait for it, and nothing but the daily limit keeps it from going on. */
   waits(): boolean {
     const { problem } = this.#state;
@@ -286,6 +343,7 @@ export class Runner {
       this.#toCompare(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
   }
@@ -350,6 +408,7 @@ export class Runner {
 
   async #work(backend: Backend, active: () => boolean): Promise<void> {
     const settings = await backend.settings();
+    this.#hasYoutube = settings.youtube !== null;
     await this.#numberByTitle(backend, active);
     if (active() && settings.groupWebSeries) await this.#groupWebSeries(backend, settings, active);
     if (active()) await this.#identify(backend, settings, active);
@@ -357,6 +416,7 @@ export class Runner {
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     if (active()) await this.#findSongs(backend, active);
+    if (active()) await this.#listVideos(backend, settings, active);
   }
 
   /**
@@ -711,6 +771,70 @@ export class Runner {
       }
       await backend.saveSongs(songs);
       for (const id of songs.keys()) this.#sung.add(id);
+    }
+  }
+
+  /**
+   * Looks for web series in YouTube, and keeps what was found up to date. It comes last, because a
+   * web series is easier to recognize when all of its videos are there.
+   */
+  async #listVideos(backend: Backend, { youtube }: Settings, active: () => boolean): Promise<void> {
+    if (Date.now() - this.#lastYoutube > 24 * 60 * MINUTE) {
+      this.#needRoom(200, 200);
+      let canAsk = youtube !== null;
+      for (const { titleId, listId, fetchedAt } of await backend.youtubeDue()) {
+        if (!active()) return;
+        const content =
+          canAsk && listId
+            ? await this.#fromYoutube(() => youtube!.load({ id: listId }))
+            : undefined;
+        if (content !== undefined)
+          await backend.saveYoutube(titleId, content ? { content } : "gone");
+        else {
+          canAsk = false;
+          // YouTube does not allow keeping it any longer. The app may not be open on the last day.
+          if (!isCurrent({ fetchedAt }, Date.now() + 2 * 24 * 60 * MINUTE))
+            await backend.saveYoutube(titleId, "gone");
+        }
+      }
+      this.#lastYoutube = Date.now();
+    }
+    if (!youtube) return;
+    const library = this.#library!;
+    const wanted = this.#toSeek(library);
+    if (wanted.length === 0) return;
+    this.#set({ working: "listing", done: 0, total: wanted.length });
+    for (const [n, [titleId, paths]] of wanted.entries()) {
+      if (!active()) return;
+      this.#needRoom(34, 2);
+      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const content = await this.#fromYoutube(() =>
+        findYoutubeList(youtube, [name, originalName, englishName], paths),
+      );
+      // The others would fail too. They are looked for when the app starts again, or the next day.
+      if (content === undefined) return;
+      await backend.saveYoutube(titleId, content ? { content } : { content, videos: paths.length });
+      this.#sought.set(titleId, paths.length);
+      this.#set({ done: n + 1 });
+    }
+  }
+
+  #toSeek(library: LibraryIndex): [string, string[]][] {
+    return [...wantYoutube(library)].filter(
+      ([id, paths]) => (this.#sought.get(id) ?? 0) < paths.length,
+    );
+  }
+
+  /** Undefined when YouTube cannot be asked now, which must not stop anything else. */
+  async #fromYoutube<T>(ask: () => Promise<T>): Promise<T | undefined> {
+    try {
+      const answer = await ask();
+      if (this.#state.youtubeProblem) this.#set({ youtubeProblem: null });
+      return answer;
+    } catch (error) {
+      if (!(error instanceof LookupError)) throw error;
+      this.#set({ youtubeProblem: error.message });
+      return undefined;
     }
   }
 

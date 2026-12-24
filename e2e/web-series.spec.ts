@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fileSchema, titleSchema } from "@vlm/core";
+import { fileSchema, sharedSettingsSchema, titleSchema } from "@vlm/core";
 import { clearDatabase, list } from "./emulator.ts";
 import { fill, openLibrary, write } from "./library.ts";
 
@@ -99,4 +99,59 @@ test("a person groups shorts into a new web series", async ({ page, isMobile }) 
   await page.goto("/#/shorts");
   await expect(cards(page)).toHaveText(["Lamp"]);
   await expect.poll(async () => (await list(`${library}/titles`)).length).toBe(4);
+});
+
+test("a person chooses a playlist, and the page shows its videos by year", async ({
+  page,
+  isMobile,
+}) => {
+  const snippet = { title: "Lantern Reviews", channelTitle: "Lantern", channelId: "c" };
+  const video = (videoId: string, name: string, day: string) => ({
+    snippet: { title: `${name} | Lantern Review`, videoOwnerChannelId: "c" },
+    contentDetails: { videoId, videoPublishedAt: `${day}T10:00:00Z` },
+  });
+  const answers: Record<string, object[]> = {
+    search: [{ id: { playlistId: "PL1" }, snippet }],
+    playlists: [{ id: "PL1", snippet }],
+    playlistItems: [
+      video("v1", "The Tower", "2014-01-02"),
+      video("v2", "The Pond", "2015-02-01"),
+      video("v3", "The Ferry", "2015-03-24"),
+    ],
+  };
+  await page.route("https://www.googleapis.com/youtube/v3/**", (route) =>
+    route.fulfill({ json: { items: answers[new URL(route.request().url()).pathname.slice(12)] } }),
+  );
+  await write({
+    [`${library}/settings/shared`]: sharedSettingsSchema.parse({ youtubeKey: "key" }),
+  });
+  await page.goto("/#/title/reviews");
+  await page.getByRole("button", { name: "YouTube…" }).click();
+  const dialog = page.getByRole("dialog", { name: "YouTube" });
+  await dialog.getByRole("button", { name: "Search" }).click();
+  await dialog.getByRole("radio", { name: /Lantern Reviews/ }).check();
+  await shot(page, "youtube-dialog", isMobile);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Found 2 of your 3 videos in Lantern Reviews")).toBeVisible();
+
+  const years = page.getByRole("group", { name: "Years" });
+  await years.getByRole("button", { name: "2015" }).click();
+  await expect(page.locator(".episodes .file-name")).toHaveText([
+    "The Pond | Lantern Review",
+    "The Ferry | Lantern Review",
+  ]);
+  await expect(page.getByRole("link", { name: "The Pond" })).toHaveAttribute(
+    "href",
+    "https://www.youtube.com/watch?v=v2",
+  );
+  await expect(page.getByRole("heading", { name: "Other videos" })).toBeVisible();
+  await expect(page.getByText("Titles and dates from YouTube")).toContainText("by Lantern");
+  await shot(page, "youtube-page", isMobile);
+  await page.getByRole("button", { name: "Only videos I have" }).click();
+  await expect(page.locator(".episodes .file-name")).toHaveText(["The Ferry | Lantern Review"]);
+
+  await page.getByRole("button", { name: "YouTube…" }).click();
+  await dialog.getByRole("button", { name: "Don’t use YouTube" }).click();
+  await expect(years).toBeHidden();
+  await expect.poll(async () => (await list(`${library}/youtube`)).length).toBe(0);
 });

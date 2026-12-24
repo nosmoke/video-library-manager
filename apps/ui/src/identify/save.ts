@@ -17,6 +17,8 @@ import {
   titleSchema,
   withoutDetails,
   withSong,
+  youtubeListSchema,
+  youtubeRecord,
   type EpisodeInfo,
   type EpisodeNumber,
   type FileLink,
@@ -30,6 +32,7 @@ import {
   type TitleDetails,
   type Tracks,
   type VideoFile,
+  type YoutubeContent,
 } from "@vlm/core";
 import {
   Bytes,
@@ -560,6 +563,7 @@ export async function removeIfUnused(store: Store, titleId: string): Promise<voi
   await runTransaction(store.db, async (transaction) => {
     transaction.delete(at(store, "titles", titleId));
     transaction.delete(at(store, "episodes", titleId));
+    transaction.delete(at(store, "youtube", titleId));
     const index = new IndexChanges();
     index.title(titleId, null);
     index.write(transaction, store);
@@ -726,5 +730,90 @@ export async function saveSongs(
       index.title(record.id, next);
     }
     index.write(transaction, store);
+  });
+}
+
+/** What became of a look at YouTube, for one web series. */
+export type YoutubeResult =
+  | { content: YoutubeContent }
+  /** Nothing fits. `videos` is how many had no number. */
+  | { content: null; videos: number }
+  /** What was found before is not there any more, or may not be kept any longer. */
+  | "gone";
+
+/** Firestore refuses records over 1 MiB. The oldest videos go first. */
+function fitVideos(videos: YoutubeContent["videos"]): YoutubeContent["videos"] {
+  const fits = (list: typeof videos) => new Blob([JSON.stringify(list)]).size < 800_000;
+  if (fits(videos)) return videos;
+  const newest = videos.toSorted((a, b) => (a.date < b.date ? 1 : -1));
+  while (!fits(newest)) newest.splice(-500);
+  return newest;
+}
+
+/** Saves the videos of a web series. What a person chose stays, unless a person asks. */
+export async function saveYoutube(
+  store: Store,
+  titleId: string,
+  result: YoutubeResult,
+  by: "user" | "app",
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const record = at(store, "youtube", titleId);
+    const snapshot = await transaction.get(at(store, "titles", titleId));
+    const title = titleSchema.safeParse(snapshot.data()).data;
+    if (!title) {
+      transaction.delete(record);
+      return;
+    }
+    const content = result === "gone" ? null : result.content;
+    const listId = content?.id ?? null;
+    const known = title.youtube?.listId ?? null;
+    const isChosen = title.userFields.includes("youtube");
+    // A person chose something else meanwhile.
+    if (by === "app" && isChosen && result !== "gone" && listId !== known) return;
+    if (content)
+      transaction.set(
+        record,
+        youtubeListSchema.parse(
+          youtubeRecord({ ...content, videos: fitVideos(content.videos) }, now),
+        ),
+      );
+    else transaction.delete(record);
+    // Most refreshes end here, with one write.
+    if (by === "app" && listId !== null && listId === known) return;
+    const others = title.userFields.filter((field) => field !== "youtube");
+    const change = {
+      youtube: result === "gone" ? null : { listId, videos: result.content ? 0 : result.videos },
+      userFields:
+        by === "user" ? [...others, "youtube"] : result === "gone" ? others : title.userFields,
+      updatedAt: now,
+    };
+    transaction.update(snapshot.ref, change);
+    const index = new IndexChanges();
+    index.title(titleId, { ...title, ...change });
+    index.write(transaction, store);
+  });
+}
+
+export interface YoutubeDue {
+  titleId: string;
+  listId: string;
+  fetchedAt: number;
+}
+
+/** The web series whose videos have to be fetched again. */
+export async function youtubeToRefresh(
+  { db, uid }: Store,
+  most: number,
+  now = Date.now(),
+): Promise<YoutubeDue[]> {
+  const { docs } = await getDocs(
+    query(collection(db, libraryPath(uid, "youtube")), where("refreshAt", "<=", now), limit(most)),
+  );
+  return docs.map((record) => {
+    // A damaged record is treated as too old to keep.
+    const { id = "", fetchedAt = 0 } = youtubeListSchema.safeParse(record.data()).data ?? {};
+    return { titleId: record.id, listId: id, fetchedAt };
   });
 }

@@ -23,6 +23,12 @@ const keyOf = (name: string) =>
     .replace(/(?<= )(?:part|pt) (?=\S+$)/, "")
     .replaceAll(" ", "");
 
+/** The names of a show, ready for `withoutShow`. The longest comes first. */
+export const showsFrom = (names: readonly (string | null | undefined)[]): string[] =>
+  [...new Set(names.map((name) => normalizeName(name ?? "").replace(/s$/, "")))]
+    .filter(Boolean)
+    .toSorted((a, b) => b.length - a.length);
+
 /** Removes the name of the show, also in the plural, from both ends of a name. */
 function withoutShow(name: string, shows: string[]): string {
   const plain = normalizeName(name);
@@ -36,6 +42,25 @@ function withoutShow(name: string, shows: string[]): string {
   return plain;
 }
 
+/** What a title is compared by: all of it, and then without what is in brackets. */
+export const titleKeys = (name: string, shows: string[]) => ({
+  exact: keyOf(withoutShow(name, shows)),
+  loose: keyOf(withoutShow(name.replace(BRACKETS, " "), shows)),
+});
+
+/** What a file name could have as its title, the most exact first. */
+export function fileKeys(path: string, shows: string[]): string[] {
+  const { stem } = splitPath(path);
+  const short = stem.replace(RELEASE, "");
+  const bare = short.replace(BRACKETS, " ");
+  const wanted = [stem, short, bare, bare.replace(LEADING_NUMBER, "")].map((name) =>
+    withoutShow(name, shows),
+  );
+  // A number can also stand between the show and the title.
+  wanted.push(wanted.at(-1)!.replace(LEADING_NUMBER, ""));
+  return [...new Set(wanted.map(keyOf))].filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
+}
+
 /**
  * The episode with the title that the file name has. Null when there is none,
  * or when several have it and neither the folder nor `guess` tells which.
@@ -46,35 +71,15 @@ export function episodeByTitle(
   episodes: EpisodeInfo[],
   guess: { season?: number | null | undefined; episode?: number | null | undefined } = {},
 ): EpisodeNumber | null {
-  const shows = [...new Set(showNames.map((name) => normalizeName(name ?? "").replace(/s$/, "")))]
-    .filter(Boolean)
-    .toSorted((a, b) => b.length - a.length);
-  const { folders, stem } = splitPath(path);
-  const short = stem.replace(RELEASE, "");
-  const bare = short.replace(BRACKETS, " ");
-  const wanted = [stem, short, bare, bare.replace(LEADING_NUMBER, "")].map((name) =>
-    withoutShow(name, shows),
-  );
-  // A number can also stand between the show and the title.
-  wanted.push(wanted.at(-1)!.replace(LEADING_NUMBER, ""));
-
+  const shows = showsFrom(showNames);
+  const { folders } = splitPath(path);
   const named = episodes.flatMap(({ season, episode, name }) =>
-    name
-      ? [
-          {
-            season,
-            episode,
-            exact: keyOf(withoutShow(name, shows)),
-            loose: keyOf(withoutShow(name.replace(BRACKETS, " "), shows)),
-          },
-        ]
-      : [],
+    name ? [{ season, episode, ...titleKeys(name, shows) }] : [],
   );
   const inFolder = SEASON_FOLDER.exec(folders.at(-1)?.trim() ?? "")?.[1];
   const season = inFolder === undefined ? guess.season : Number(inFolder);
 
-  for (const key of new Set(wanted.map(keyOf))) {
-    if (!/\p{L}/u.test(key) || GENERIC.test(key)) continue;
+  for (const key of fileKeys(path, shows)) {
     for (const form of ["exact", "loose"] as const) {
       let same = named.filter((one) => one[form] === key);
       if (same.length > 1) same = same.filter((one) => one.season === season);

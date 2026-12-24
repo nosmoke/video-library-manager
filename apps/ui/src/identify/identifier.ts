@@ -3,6 +3,7 @@ import {
   createTmdb,
   createTvmaze,
   createWikipedia,
+  createYoutube,
   LookupError,
   libraryPath,
   noSong,
@@ -30,8 +31,10 @@ import {
   saveRefreshed,
   saveSongs,
   saveStills,
+  saveYoutube,
   setWebSeries,
   titlesToRefresh,
+  youtubeToRefresh,
   type Store,
 } from "./save.ts";
 import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts";
@@ -62,13 +65,14 @@ function backendFor(store: Store): Backend {
   const wikipedia = createWikipedia();
   return {
     async settings() {
-      const { tmdbKey, tmdbForClaude, ratingCountry, webSeriesCheckedAt } =
+      const { tmdbKey, tmdbForClaude, ratingCountry, webSeriesCheckedAt, youtubeKey } =
         await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
       return {
         sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tmdbForClaude },
         country: ratingCountry,
         groupWebSeries: webSeriesCheckedAt === null,
+        youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
       };
     },
     async rootNames() {
@@ -115,6 +119,8 @@ function backendFor(store: Store): Backend {
     },
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveFilms: (lists) => saveFilms(store, lists),
+    youtubeDue: () => youtubeToRefresh(store, 50),
+    saveYoutube: (titleId, result) => saveYoutube(store, titleId, result, "app"),
     room: () => usageMeter.room(),
   };
 }

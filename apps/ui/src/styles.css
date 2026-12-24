@@ -838,7 +838,7 @@ select {
   font-size: 0.85rem;
   color: var(--quiet);
 }
-.file-list .episodes > li {
+.file-list .episodes > li:has(> .episode-number) {
   position: relative;
   padding-inline-start: 4rem;
 }

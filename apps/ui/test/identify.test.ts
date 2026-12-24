@@ -1,4 +1,5 @@
 import {
+  LookupError,
   answerFromName,
   noSong,
   titleSchema,
@@ -69,6 +70,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        youtube: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
           tvmaze: { search: () => Promise.resolve([]) },
@@ -99,6 +101,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
+    youtubeDue: () => Promise.resolve([]),
+    saveYoutube: () => Promise.resolve(),
     room: () => ({ reads: 10_000, writes: 10_000, resetsAt: new Date(Date.now() + 3_600_000) }),
     ...change,
   };
@@ -210,6 +214,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        youtube: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
@@ -275,7 +280,8 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
   } as unknown as Sources;
   const found: unknown[] = [];
   const { backend } = fakeBackend({
-    settings: () => Promise.resolve({ country: "US", groupWebSeries: false, sources }),
+    settings: () =>
+      Promise.resolve({ country: "US", groupWebSeries: false, youtube: null, sources }),
     ask: (items) =>
       Promise.resolve(
         items.map((): Answer => ({ kind: "series", role: "main", title: "Lost", confidence: 0.9 })),
@@ -470,6 +476,7 @@ test("lists of film series are fetched when missing or old, and removed when not
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        youtube: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
     saveFilms: (lists) => {
@@ -509,6 +516,7 @@ test("titles that an older version saved are looked up once more for what is mis
       Promise.resolve({
         country: "US",
         groupWebSeries: false,
+        youtube: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
     saveRefreshed,
@@ -765,4 +773,83 @@ test("Claude hears the names of the web series, but none that only TMDB gave", a
   );
   await runner.start();
   expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews"]);
+});
+
+const videosOf = (...names: string[]) =>
+  names.map((name, i) => ({ id: `video${i}`, name, date: `201${i}-03-24` }));
+const content = (id: string, name: string, ...names: string[]) => ({
+  id, name, channel: name, videos: videosOf(...names), isOfficial: true, isWhole: true,
+}); // prettier-ignore
+const web = (fields: object = {}) =>
+  title("Lantern Reviews", { kind: "series", isWeb: true, ...fields });
+const episode = (path: string, fields: object = {}) =>
+  file(path, { titleId: "w", type: "episode", ...fields });
+const withYoutube = (youtube: object, change: Partial<Backend> = {}) => {
+  const { backend } = fakeBackend(change);
+  const saveYoutube = vi.fn(() => Promise.resolve());
+  const settings = async () => ({ ...(await backend.settings()), youtube: youtube as never });
+  const runner = new Runner();
+  runner.connect({ ...backend, settings, saveYoutube, ...change });
+  return { runner, saveYoutube };
+};
+
+test("a web series is looked for in YouTube once, and again when it has more videos", async () => {
+  const found = content("PL1", "Lantern Reviews", "The Mill", "The Ferry");
+  const search = vi.fn(() => Promise.resolve([{ id: "PL1", name: "", channel: "" }]));
+  const load = vi.fn(() => Promise.resolve(found));
+  const { runner, saveYoutube } = withYoutube({ search, load });
+  const files = {
+    a: episode("Lantern Reviews - The Mill.mp4"),
+    // A numbered episode has its place already.
+    b: episode("Lantern Reviews S01E01.mp4", { season: 1, episode: 1 }),
+  };
+  runner.update(library(files, { w: web(), tv: title("Harbor", { kind: "series" }) }), false);
+  await runner.start();
+  await runner.start();
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(saveYoutube.mock.calls).toEqual([["w", { content: found }]]);
+
+  runner.update(library(files, { w: web({ youtube: { listId: "PL1" } }) }), false);
+  await runner.start();
+  expect(search).toHaveBeenCalledTimes(1);
+
+  // It was not found when it had one video, and now it has two.
+  const more = { ...files, c: episode("Lantern Reviews - The Tower.mp4") };
+  runner.update(library(more, { w: web({ youtube: { listId: null, videos: 1 } }) }), false);
+  await runner.start();
+  expect(search).toHaveBeenCalledTimes(2);
+  // A person wants none.
+  const none = { youtube: { listId: null, videos: 0 }, userFields: ["youtube"] };
+  const most = { ...more, d: episode("Lantern Reviews - The Lamp.mp4") };
+  runner.update(library(most, { w: web(none) }), false);
+  await runner.start();
+  expect(search).toHaveBeenCalledTimes(2);
+});
+
+test("videos from YouTube are fetched again in time, or else removed", async () => {
+  const day = 24 * 3_600_000;
+  const due = [
+    { titleId: "new", listId: "PL1", fetchedAt: Date.now() - 8 * day },
+    { titleId: "old", listId: "PL2", fetchedAt: Date.now() - 29 * day },
+  ];
+  const youtubeDue = () => Promise.resolve(due);
+  const load = vi.fn(({ id }: { id: string }) =>
+    Promise.resolve(id === "PL1" ? content("PL1", "A", "B") : null),
+  );
+  const fine = withYoutube({ load }, { youtubeDue });
+  fine.runner.update(library({}), false);
+  await fine.runner.start();
+  // The second list is not there any more.
+  expect(fine.saveYoutube.mock.calls).toEqual([
+    ["new", { content: content("PL1", "A", "B") }],
+    ["old", "gone"],
+  ]);
+
+  const fail = vi.fn(() => Promise.reject(new LookupError("failed", "Used up.")));
+  const failing = withYoutube({ load: fail }, { youtubeDue });
+  failing.runner.update(library({}), false);
+  await failing.runner.start();
+  expect(fail).toHaveBeenCalledTimes(1);
+  expect(failing.saveYoutube.mock.calls).toEqual([["old", "gone"]]);
+  expect(failing.runner.getState()).toMatchObject({ problem: null, youtubeProblem: "Used up." });
 });
