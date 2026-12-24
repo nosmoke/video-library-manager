@@ -198,3 +198,15 @@ test.describe("with motion", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("the page of a title with artwork can be used, also after scrolling", async ({ page }) => {
+  await page.goto("/#/title/birch");
+  await expect(page.locator(".with-art")).toBeVisible();
+  const favorite = page.locator(".item-actions").getByRole("button", { name: "Favorite" });
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
+  await expect(favorite).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const file = page.getByRole("button", { name: "Watched birch" });
+  await file.click();
+  await expect(file).toHaveAttribute("aria-pressed", "true");
+});

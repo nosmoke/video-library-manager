@@ -49,7 +49,7 @@ export function ItemMarks({ target }: { target: ItemTarget }) {
     <span className="marks">
       {marks.map(([label, icon]) => (
         <span key={label} role="img" aria-label={label} title={label}>
-          <Icon path={icon} />
+          <Icon path={icon} isFilled={icon !== ICONS.watched} />
         </span>
       ))}
     </span>
@@ -122,7 +122,7 @@ export function ItemActions({
           disabled={!ready}
           onClick={() => toggle(target)}
         >
-          <Icon path={icon} />
+          <Icon path={icon} isFilled={on && icon !== ICONS.watched} />
           {!inShort && label}
         </button>
       ))}

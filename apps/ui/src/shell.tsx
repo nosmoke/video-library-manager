@@ -41,8 +41,8 @@ export const useIsPhone = (): boolean =>
     () => phone.matches,
   );
 
-export const Icon = ({ path }: { path: string }) => (
-  <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+export const Icon = ({ path, isFilled = false }: { path: string; isFilled?: boolean }) => (
+  <svg className={isFilled ? "icon filled" : "icon"} viewBox="0 0 24 24" aria-hidden="true">
     <path d={path} />
   </svg>
 );
