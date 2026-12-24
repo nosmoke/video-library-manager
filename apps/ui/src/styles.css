@@ -32,6 +32,8 @@
     sans-serif;
   color: var(--text);
   background: var(--ground);
+  /* For names and headings. Hebrew comes from the system. */
+  --display: "Archivo Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -49,6 +51,7 @@ h1,
 h2,
 h3,
 h4 {
+  font-family: var(--display);
   line-height: 1.2;
   text-wrap: balance;
 }
@@ -79,7 +82,7 @@ button {
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 22px;
   cursor: pointer;
 }
 button:hover {
@@ -103,80 +106,11 @@ button.primary:hover {
   overflow-wrap: anywhere;
 }
 
-/* Shell: a side menu, or a bar at the bottom on small screens. */
+/* Shell: the top bar, and the page below it. */
 .shell {
   display: grid;
-  grid: "nav top" auto "nav main" 1fr "nav footer" auto / 220px minmax(0, 1fr);
+  grid: "top" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
   height: 100dvh;
-}
-.shell > nav {
-  grid-area: nav;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 1rem 0.75rem;
-  overflow-y: auto;
-  background: var(--panel);
-  border-inline-end: 1px solid var(--line);
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0 0.5rem 1rem;
-  font-weight: 600;
-}
-.shell > nav .new-group {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-.shell > nav :is(a, button),
-.menu-sheet a {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 44px;
-  padding: 0 0.5rem;
-  color: var(--text);
-  background: none;
-  border: 0;
-  text-decoration: none;
-  border-radius: 12px;
-}
-.shell > nav :is(a, button):hover {
-  color: var(--text);
-}
-/* Each page has its own color in the menu, the same in both themes. */
-:is(.shell > nav, .menu-sheet) :is(a, button) {
-  --own: oklch(0.54 0.17 var(--own-hue));
-}
-:is(.shell > nav, .menu-sheet) .gray {
-  --own: oklch(0.5 0.03 270);
-}
-.page-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: #ffffff;
-  background: var(--own);
-  border-radius: 10px;
-}
-.page-icon .icon {
-  width: 19px;
-  height: 19px;
-}
-:is(.shell > nav, .menu-sheet) :is([aria-current], .current),
-.shell > nav :is([aria-current], .current):hover {
-  color: #ffffff;
-  background: var(--own);
-  font-weight: 600;
-}
-:is([aria-current], .current) > .page-icon {
-  color: var(--own);
-  background: #ffffff;
 }
 .icon {
   flex: none;
@@ -197,14 +131,12 @@ button.primary:hover {
   outline: none;
 }
 footer {
-  grid-area: footer;
   display: flex;
   justify-content: flex-end;
   gap: 1.25rem;
   padding: 0.4rem 1rem;
   font-size: 0.8rem;
   color: var(--quiet);
-  border-top: 1px solid var(--line);
 }
 footer button {
   min-height: 28px;
@@ -378,18 +310,6 @@ select {
 :is(.hero, .top-bar:has(~ main .hero)) :focus-visible:not(dialog *) {
   outline-color: var(--on-hero);
 }
-/* The first posters lie over the picture. */
-.hero:has(+ .grid) {
-  margin-bottom: 0;
-  padding-bottom: 7.5rem;
-}
-.hero + .grid {
-  margin-top: -6rem;
-}
-.hero + .grid > .first {
-  color: var(--on-hero);
-}
-
 /* Browsing */
 .page-header {
   flex-wrap: wrap;
@@ -603,38 +523,6 @@ select {
   line-height: 1.4;
   color: var(--link);
 }
-.poster-row > header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.poster-row h2 {
-  margin: 1.75rem 0 0.75rem;
-}
-.poster-row > header a {
-  padding: 0.6rem 0;
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-.poster-row ul {
-  display: flex;
-  gap: 18px;
-  margin: 0 -8px;
-  padding: 8px;
-  overflow-x: auto;
-  list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-}
-.poster-row li {
-  flex: none;
-  width: 150px;
-}
-.poster-row .shape-wide li {
-  width: 230px;
-}
-
 /* Missing and upcoming */
 .releases {
   margin: 0;
@@ -676,15 +564,15 @@ select {
   align-items: center;
   padding-bottom: 2.25rem;
 }
-.title-page > header > div {
+.title-page > header > .art-words {
   display: grid;
   gap: 1rem;
   justify-items: start;
 }
-.title-page > header > div > :is(p, .chips) {
+.title-page > header > .art-words > :is(p, .chips) {
   margin: 0;
 }
-.title-page > header > div > p[dir="auto"]:not(.other-name) {
+.title-page > header > .art-words > p[dir="auto"]:not(.other-name) {
   font-size: 1.05rem;
 }
 .title-page > header .no-poster {
@@ -1319,11 +1207,6 @@ dialog::backdrop {
 .dialog-buttons .primary {
   flex: 1;
 }
-.menu-sheet[open] {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-}
 
 /* Choosing and scanning library folders. */
 .folders {
@@ -1577,54 +1460,6 @@ details {
 }
 
 @media (max-width: 720px) {
-  .shell {
-    grid: "top" auto "main" 1fr "footer" auto "nav" auto / minmax(0, 1fr);
-  }
-  .shell > nav {
-    flex-direction: row;
-    justify-content: space-around;
-    padding: 0.25rem 0.25rem max(0.25rem, env(safe-area-inset-bottom));
-    border-inline-end: 0;
-    border-top: 1px solid var(--line);
-  }
-  .shell > nav :is(a, button) {
-    flex: 1;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.1rem;
-    min-height: 56px;
-    padding: 0;
-    font-size: 0.8rem;
-  }
-  .page-icon {
-    height: 28px;
-    background: none;
-    color: inherit;
-  }
-  .page-icon .icon {
-    width: 22px;
-    height: 22px;
-  }
-  /* In the bar, only the icon of this page has its color. */
-  .shell > nav :is([aria-current], .current),
-  .shell > nav :is([aria-current], .current):hover {
-    color: var(--text);
-    background: none;
-  }
-  .shell > nav :is([aria-current], .current) > .page-icon {
-    width: 44px;
-    color: #ffffff;
-    background: var(--own);
-  }
-  .menu-sheet .page-icon {
-    height: 32px;
-    color: #ffffff;
-    background: var(--own);
-  }
-  .menu-sheet .page-icon .icon {
-    width: 19px;
-    height: 19px;
-  }
   .shell > main {
     padding: 1.25rem 1rem;
   }
@@ -1652,10 +1487,6 @@ details {
     gap: 0.5rem;
     padding: max(0.6rem, env(safe-area-inset-top)) 1rem 0.6rem;
   }
-  /* Leaves the room to the search box. */
-  .steps button[aria-label="Forward"]:disabled {
-    display: none;
-  }
   .page-header h1 {
     font-size: 1.8rem;
   }
@@ -1664,10 +1495,10 @@ details {
     gap: 1rem;
   }
   /* The name is beside the poster, and the rest below both. */
-  .title-page > header > div {
+  .title-page > header > .art-words {
     display: contents;
   }
-  .title-page > header > div > :not(h1) {
+  .title-page > header > .art-words > :not(h1) {
     grid-column: 1 / -1;
   }
   .title-page > header h1 {
@@ -1692,15 +1523,6 @@ details {
   .chips > :is(a, button) {
     min-height: 44px;
     border-radius: 22px;
-  }
-  .poster-row ul {
-    gap: 10px;
-  }
-  .poster-row li {
-    width: 106px;
-  }
-  .poster-row .shape-wide li {
-    width: 180px;
   }
   .releases li {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1968,13 +1790,8 @@ textarea {
 .file-actions button {
   padding: 0;
 }
-.continue button {
-  width: 100%;
-  margin-top: 0.5rem;
-}
 .item-actions button,
-.file-actions button,
-.continue button {
+.file-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;

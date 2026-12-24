@@ -54,6 +54,8 @@ export interface TitleEntry {
   genres: string[];
   minimumAge: number | null;
   posterPath: string | null;
+  /** The wide picture, "" when there is none, or null when nobody looked. */
+  artPath: string | null;
   addedAt: number;
   /** "m603" for a movie and "t1399" for a series in TMDB; see tmdbKeyOf. */
   tmdb: string | null;
@@ -147,6 +149,7 @@ export function packTitle(title: Title): string {
     youtubeOf(title),
     title.song?.album?.released ? Number(title.song.album.released.slice(0, 4)) : null,
     title.isConcert ? 1 : null,
+    title.art && (title.art.path ?? ""),
   ]);
 }
 
@@ -164,6 +167,7 @@ export function unpackTitle(packed: string): TitleEntry {
     genres: names(at(7)),
     minimumAge: number(at(8)),
     posterPath: text(at(9)),
+    artPath: text(at(25)),
     addedAt: (number(at(10)) ?? 0) * 1000,
     tmdb: text(at(11)),
     tvmaze: number(at(12)),

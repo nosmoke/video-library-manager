@@ -62,6 +62,13 @@ const showSchema = z.object({
 type RawShow = z.infer<typeof showSchema>;
 const detailsSchema = showSchema.extend({
   _embedded: z.object({
+    images: list(
+      z.object({
+        type: maybeText,
+        main: z.boolean().nullish(),
+        resolutions: z.object({ original: z.object({ url: maybeText }).nullish() }).nullish(),
+      }),
+    ),
     cast: list(z.object({ person })),
     crew: list(z.object({ type: maybeText, person })),
     akas: list(z.object({ name: z.string(), country: z.object({ name: z.string() }).nullish() })),
@@ -219,12 +226,14 @@ export function createTvmaze({
   const details = (id: number): Promise<TvmazeDetails | null> =>
     once(`show ${id}`, async () => {
       const raw = await request(
-        `shows/${id}?embed[]=akas&embed[]=episodes&embed[]=cast&embed[]=crew`,
+        `shows/${id}?embed[]=akas&embed[]=episodes&embed[]=cast&embed[]=crew&embed[]=images`,
       );
       if (raw === null) return null;
       const found = detailsSchema.parse(raw);
       const show = showFrom(found);
-      const { akas, cast, crew } = found._embedded;
+      const { akas, cast, crew, images } = found._embedded;
+      const backgrounds = images.filter(({ type }) => type === "background");
+      const art = backgrounds.find(({ main }) => main) ?? backgrounds[0];
       const language = languageCode(show.language);
       const episodes = found._embedded.episodes.flatMap((episode): EpisodeInfo[] =>
         typeof episode.number === "number"
@@ -255,6 +264,7 @@ export function createTvmaze({
         minimumAge: null,
         ratingLabel: null,
         posterPath: null,
+        artPath: posterPathOf(art?.resolutions?.original?.url),
         people: {
           directors: [],
           // "Developer" is who made it from something else, such as a foreign series.

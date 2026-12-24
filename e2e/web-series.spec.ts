@@ -49,7 +49,7 @@ test("web series have a section, and list their videos by date and name", async 
   page,
   isMobile,
 }) => {
-  await page.goto("/#/web-series");
+  await page.goto("/#/web-series?show=wall");
   await expect(cards(page)).toHaveText(["Lantern Reviews"]);
   await expect(page.locator("main .card-more")).toHaveText("3 videos");
   await page.locator("main .card").click();
@@ -61,7 +61,7 @@ test("web series have a section, and list their videos by date and name", async 
   ]);
   await expect(page.getByText("Episode not known")).toBeHidden();
   await shot(page, "page", isMobile);
-  await page.goto("/#/series");
+  await page.goto("/#/series?show=wall");
   await expect(cards(page)).toHaveText(["Harbor"]);
 });
 
@@ -69,7 +69,7 @@ test("a person moves a series to the web and back", async ({ page }) => {
   await page.goto("/#/title/harbor");
   await page.getByRole("button", { name: "Move to Web series" }).click();
   await expect(page.locator(".facts").first()).toContainText("Web series");
-  await page.goto("/#/web-series");
+  await page.goto("/#/web-series?show=wall");
   await expect(cards(page)).toHaveText(["Harbor", "Lantern Reviews"]);
   const saved = (await list(`${library}/titles`)).find(({ name }) => name.endsWith("/harbor"))!;
   expect(JSON.stringify(saved.fields.userFields)).toContain("isWeb");
@@ -79,7 +79,7 @@ test("a person moves a series to the web and back", async ({ page }) => {
 });
 
 test("a person groups shorts into a new web series", async ({ page, isMobile }) => {
-  await page.goto("/#/shorts");
+  await page.goto("/#/shorts?show=wall");
   await page.getByRole("button", { name: "Choose titles to group into a series" }).click();
   const group = page.getByRole("button", { name: "Group into a series…" });
   await expect(group).toBeDisabled();
@@ -96,7 +96,7 @@ test("a person groups shorts into a new web series", async ({ page, isMobile }) 
 
   await expect(heading(page, "Told by Otters")).toBeVisible();
   await expect(page.locator(".file-list .file-name")).toHaveText(["Castle", "Meadow"]);
-  await page.goto("/#/shorts");
+  await page.goto("/#/shorts?show=wall");
   await expect(cards(page)).toHaveText(["Lamp"]);
   await expect.poll(async () => (await list(`${library}/titles`)).length).toBe(4);
 });

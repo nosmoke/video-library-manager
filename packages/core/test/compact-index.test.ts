@@ -72,6 +72,7 @@ test("a title survives packing", () => {
     genres: ["Drama"],
     minimumAge: 12,
     posterPath: "481/12.jpg",
+    artPath: null,
     tmdb: "t1",
     tvmaze: 526,
     filmSeries: "",
@@ -81,6 +82,14 @@ test("a title survives packing", () => {
     people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },
     addedAt: now,
   });
+});
+
+test("the index tells whether there is a wide picture, there is none, or nobody looked", () => {
+  const pathOf = (art: object | null) =>
+    unpackTitle(packTitle(titleSchema.parse({ ...title, art }))).artPath;
+  expect(pathOf({ path: "/wide.jpg" })).toBe("/wide.jpg");
+  expect(pathOf({ path: null })).toBe("");
+  expect(pathOf(null)).toBeNull();
 });
 
 test("a file survives packing", () => {

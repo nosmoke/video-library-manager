@@ -15,18 +15,23 @@ export default defineConfig({
   // The tests share one database.
   workers: 1,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
-  use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
+  use: {
+    baseURL: "http://127.0.0.1:5173",
+    trace: "retain-on-failure",
+    // Moving posters only cost time here. front-row.spec.ts has a test with them.
+    contextOptions: { reducedMotion: "reduce" },
+  },
   projects: [
     {
       name: "desktop",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
+        /(website|about|browsing|front-row|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|about|browsing|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
+        /(website|about|browsing|front-row|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {

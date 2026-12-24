@@ -118,7 +118,7 @@ test("the page of a title lists its discs", async ({ page }) => {
 });
 
 test("titles are filtered by their physical copies", async ({ page }) => {
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await expect(names(page)).toHaveText(["Lantern", "Signal"]);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   const filters = page.getByRole("dialog", { name: "Filters" });

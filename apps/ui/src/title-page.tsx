@@ -39,6 +39,7 @@ import {
 } from "@vlm/core";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
+import { Art, hasArt } from "./art.tsx";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
@@ -196,9 +197,25 @@ function Details({ item, route }: { item: Item; route: Route }) {
   return (
     <CorrectionArea target={item.target} route={route}>
       <article className="title-page">
-        <header className={item.kind === "music-video" ? "hero shape-square" : "hero"}>
-          <Poster item={item} large />
-          <div>
+        <header
+          className={[
+            "hero",
+            item.kind === "music-video" && "shape-square",
+            hasArt(item) && "with-art",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {hasArt(item) ? (
+            <div className="backdrop">
+              <Art item={item} />
+            </div>
+          ) : (
+            <div data-art={item.key}>
+              <Poster item={item} large />
+            </div>
+          )}
+          <div className="art-words">
             <h1 dir="auto">{item.name}</h1>
             {item.otherNames.map((name) => (
               <p key={name} className="other-name" dir="auto">

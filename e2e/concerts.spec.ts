@@ -41,9 +41,9 @@ test("concerts are in Music videos and on the page of their performer, not in Mo
   page,
   isMobile,
 }) => {
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await expect(cards(page)).toHaveText(["Ada Reed in the Park", "Harbor", "The Lanterns Story"]);
-  await page.goto("/#/music");
+  await page.goto("/#/music?show=wall");
   await expect(page.getByText("2 performers, 3 videos")).toBeVisible();
   const view = page.getByRole("group", { name: "Show" });
   await view.getByRole("button", { name: "Albums" }).click();

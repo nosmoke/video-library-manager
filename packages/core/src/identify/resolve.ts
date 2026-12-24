@@ -173,6 +173,7 @@ function sourceFields(
     ratingLabel: details.ratingLabel,
     isEnded,
     people: details.people ?? NO_PEOPLE,
+    art: { path: details.artPath ?? null },
     tmdb: ref && { ...ref, posterPath, fetchedAt: now, refreshAt },
     filmSeries: ref?.type === "movie" ? (details.filmSeries ?? filmSeries) : null,
     tvmaze:
@@ -213,6 +214,7 @@ export function withoutDetails(title: Title, now: number): Title {
     filmSeries: title.filmSeries?.tmdbId ? null : title.filmSeries,
     outline: null,
     people: null,
+    art: null,
     isEnded: false,
     updatedAt: now,
   };

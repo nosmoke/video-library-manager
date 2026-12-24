@@ -29,12 +29,49 @@ const EXTRA_ROWS = 3;
 /** Where each step in the browser's history was, to return to the same place. */
 const places = new Map<string, { scroll: number; focus: string | null }>();
 
+/** How much of the top of the page is covered by what stays there while it scrolls. */
+function ownBar(main: HTMLElement): number {
+  const bar = main.querySelector<HTMLElement>(".wall > .wall-bar");
+  if (!bar) return 0;
+  const padding = parseFloat(getComputedStyle(main).paddingTop);
+  return bar.offsetHeight + padding + parseFloat(getComputedStyle(bar).top);
+}
+
 const shownCard = (item: Shown) => <ShownCard item={item} />;
+
+/** What lies beside a grid can move it, and hear what is at its top. */
+export type GridLink = ReturnType<typeof createGridLink>;
+export function createGridLink() {
+  let move: ((index: number) => void) | null = null;
+  let hear: ((index: number) => void) | null = null;
+  let top = 0;
+  return {
+    /** Puts the row of an item at the top. */
+    show: (index: number) => move?.(index),
+    /** Hears of the last item in the first row that can be seen. */
+    onTop(listener: ((index: number) => void) | null) {
+      hear = listener;
+      listener?.(top);
+    },
+    /** For the grid. */
+    attach: (show: typeof move) => void (move = show),
+    report(index: number) {
+      if (index === top) return;
+      top = index;
+      hear?.(index);
+    },
+  };
+}
 
 type Options<T> = {
   items: T[];
   shape?: GridShape | undefined;
   groupOf?: ((item: T) => string) | null;
+  /** Only posters, close together, so that hundreds fit on the screen. */
+  dense?: boolean;
+  /** The key of the poster to open the grid around. */
+  here?: string | null | undefined;
+  link?: GridLink;
 };
 
 export const Grid = (options: Options<Shown>) => <GridOf {...options} card={shownCard} />;
@@ -44,6 +81,9 @@ export function GridOf<T extends { key: string }>({
   items,
   shape = "poster",
   groupOf = null,
+  dense = false,
+  here = null,
+  link,
   card,
 }: Options<T> & {
   /** The part with the focus has the key in `data-target`. */
@@ -55,17 +95,34 @@ export function GridOf<T extends { key: string }>({
   const [view, setView] = useState({ from: 0, to: 0 });
   const [focused, setFocused] = useState<string | null>(null);
 
-  const space = isPhone ? 10 : 18;
-  const isNarrow = width < 640; // a tablet, beside the menu
-  const smallest = shape === "wide" ? (isPhone ? 150 : 220) : isPhone ? 104 : isNarrow ? 118 : 150;
+  const space = dense ? (isPhone ? 4 : 6) : isPhone ? 10 : 18;
+  const isNarrow = width < 640; // a small tablet
+  const smallest = dense
+    ? isPhone
+      ? 78
+      : 104
+    : shape === "wide"
+      ? isPhone
+        ? 150
+        : 220
+      : isPhone
+        ? 104
+        : isNarrow
+          ? 118
+          : 150;
   const columns = Math.max(2, Math.floor((width + space) / (smallest + space)));
   const cardWidth = (width - space * (columns - 1)) / columns;
-  const rowHeight = cardWidth * HEIGHTS[shape] + CAPTION + space;
+  const rowHeight = cardWidth * HEIGHTS[shape] + (dense ? 0 : CAPTION) + space;
   const rows = useMemo(
     () => (width > 0 ? layOut(items, columns, rowHeight, groupOf) : []),
     [items, columns, rowHeight, groupOf, width],
   );
   const last = rows.at(-1);
+  const rowOf = useCallback(
+    (index: number) =>
+      rows.find((row) => row.heading === null && index >= row.from && index < row.to),
+    [rows],
+  );
 
   const look = useCallback(() => {
     const main = grid.current?.closest("main");
@@ -76,7 +133,25 @@ export function GridOf<T extends { key: string }>({
     const from = Math.floor((top - margin) / rowHeight) * rowHeight;
     const to = Math.ceil((top + main.clientHeight + margin) / rowHeight) * rowHeight;
     setView((old) => (old.from === from && old.to === to ? old : { from, to }));
-  }, [rowHeight]);
+    if (!link) return;
+    const first = rows.find(
+      (row) => row.heading === null && row.top + row.height / 2 > top + ownBar(main),
+    );
+    link.report(Math.max(0, (first ?? rows.at(-1))?.to ?? 1) - 1);
+  }, [rowHeight, rows, link]);
+
+  useEffect(() => {
+    if (!link) return;
+    link.attach((index) => {
+      const main = grid.current!.closest("main")!;
+      const row = rowOf(index);
+      if (!row) return;
+      const start = grid.current!.getBoundingClientRect().top - main.getBoundingClientRect().top;
+      main.scrollTop += start + row.top - ownBar(main) - space;
+      look();
+    });
+    return () => link.attach(null);
+  }, [link, rowOf, look, space]);
 
   useLayoutEffect(() => {
     const element = grid.current!;
@@ -96,9 +171,12 @@ export function GridOf<T extends { key: string }>({
       main.removeEventListener("scroll", look);
       window.removeEventListener("resize", look);
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [look, rows]);
+  }, [look]);
 
+  const hereIndex = useMemo(
+    () => (here ? items.findIndex((item) => item.key === here) : -1),
+    [items, here],
+  );
   // Going back returns to the same poster.
   const isLaidOut = rows.length > 0;
   useLayoutEffect(() => {
@@ -117,7 +195,12 @@ export function GridOf<T extends { key: string }>({
             .querySelector<HTMLElement>(`[data-target="${CSS.escape(place.focus)}"]`)
             ?.focus({ preventScroll: true });
       });
+    } else if (hereIndex >= 0) {
+      const row = rowOf(hereIndex)!;
+      const start = grid.current!.getBoundingClientRect().top - main.getBoundingClientRect().top;
+      main.scrollTop = start + row.top - (main.clientHeight - row.height) / 2;
     }
+    look();
     const remember = () => {
       const active = document.activeElement?.closest<HTMLElement>("[data-target]");
       places.set(key, { scroll: main.scrollTop, focus: active?.dataset.target ?? null });
@@ -129,6 +212,8 @@ export function GridOf<T extends { key: string }>({
       main.removeEventListener("scroll", remember);
       main.removeEventListener("focusin", remember);
     };
+    // Later changes of the list leave the scrolling alone.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps
   }, [isLaidOut]);
 
   useEffect(() => {
@@ -165,7 +250,7 @@ export function GridOf<T extends { key: string }>({
   return (
     <div
       ref={grid}
-      className={`grid shape-${shape}`}
+      className={`grid shape-${shape}${dense ? " dense" : ""}`}
       role="list"
       data-arrows
       style={{ height: last ? last.top + last.height : 0 }}
@@ -178,8 +263,7 @@ export function GridOf<T extends { key: string }>({
             key={`heading-${row.heading}`}
             className={row.top === 0 ? "first" : undefined}
             style={{
-              top: row.top,
-              left: row.column * (cardWidth + space),
+              transform: `translate(${row.column * (cardWidth + space)}px, ${row.top}px)`,
               width: row.span * (cardWidth + space) - space,
             }}
             title={row.heading}
@@ -192,11 +276,11 @@ export function GridOf<T extends { key: string }>({
             <div
               key={item.key}
               role="listitem"
+              className={item.key === here ? "here" : undefined}
               aria-setsize={items.length}
               aria-posinset={row.from + column + 1}
               style={{
-                top: row.top,
-                left: (row.column + column) * (cardWidth + space),
+                transform: `translate(${(row.column + column) * (cardWidth + space)}px, ${row.top}px)`,
                 width: cardWidth,
               }}
             >

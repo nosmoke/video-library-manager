@@ -3,6 +3,7 @@ import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
+import { openPage } from "./library.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
 let folder: string;
@@ -20,7 +21,7 @@ const main = (page: Page) => page.getByRole("main");
 
 async function openThisPc(page: Page) {
   await signIn(page, OWNER);
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await expect(page.getByTestId("computer-name")).toHaveText("TEST-PC");
 }
 
@@ -76,7 +77,7 @@ test("folders are added and scanned, and changes are followed", async ({ page })
 
   const uid = await ownerId();
   expect(await list(`libraries/${uid}/files`)).toHaveLength(3);
-  await page.getByRole("link", { name: "Files" }).click();
+  await openPage(page, "Files");
   const rows = page.getByRole("row");
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: "הסרט שלי.mkv" })).toContainText("1:02:05");
@@ -89,17 +90,17 @@ test("folders are added and scanned, and changes are followed", async ({ page })
   await rename(join(folder, "Movies"), join(folder, "Films"));
   await rm(join(folder, "Series"), { recursive: true });
   await putVideos(folder, ["New.mkv"]);
-  await page.getByRole("link", { name: "This PC" }).click();
+  await openPage(page, "This PC");
   await scan(page, "1 new, 1 moved, 1 missing.");
   expect(await list(`libraries/${uid}/files`)).toHaveLength(4);
-  await page.getByRole("link", { name: "Files" }).click();
+  await openPage(page, "Files");
   await page.getByLabel("Only missing").check();
   await expect(rows).toHaveCount(2);
   await expect(rows.last()).toContainText("S01E01.mp4");
 
   // By keyboard, and after a restart.
   await page.reload();
-  await page.getByRole("link", { name: "This PC" }).click();
+  await openPage(page, "This PC");
   await expect(page.getByText("4 videos")).toBeVisible();
   await page.keyboard.press("F5");
   await expect(page.getByText("Scan finished: no changes.")).toBeVisible();
@@ -110,14 +111,14 @@ test("subtitle files are found, and followed when they change", async ({ page })
   await openThisPc(page);
   await page.getByRole("button", { name: "Add a folder…" }).click();
   await scan(page, "1 new.");
-  await page.getByRole("link", { name: "Files" }).click();
+  await openPage(page, "Files");
   await expect(page.getByText("Audio: English 5.1 · Subtitles: Hebrew")).toBeVisible();
 
   await rm(join(folder, "Subs"), { recursive: true });
   await putVideos(folder, ["Up.en.srt"]);
-  await page.getByRole("link", { name: "This PC" }).click();
+  await openPage(page, "This PC");
   await scan(page, "1 with new audio or subtitle details.");
-  await page.getByRole("link", { name: "Files" }).click();
+  await openPage(page, "Files");
   await expect(page.getByText("Audio: English 5.1 · Subtitles: English")).toBeVisible();
   const [file] = await list(`libraries/${await ownerId()}/files`);
   expect(JSON.stringify(file!.fields.subtitles)).toContain("Up.en.srt");
@@ -146,7 +147,7 @@ test("the usage counts match what the database received", async ({ page }) => {
   // Each index record is read again before it is changed, and this device hears about the change.
   expect(after.reads - before.reads).toBeLessThan(80);
 
-  await page.getByRole("link", { name: "Usage" }).click();
+  await openPage(page, "Usage");
   const writes = (after.writes / 20_000) * 100;
   await expect(page.getByRole("meter", { name: "Database writes" })).toHaveAttribute(
     "aria-valuenow",
@@ -213,7 +214,7 @@ test("a folder can be taken out of the library", async ({ page }) => {
   const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/roots`)).length).toBe(0);
   expect(await list(`libraries/${uid}/files`)).toEqual([]);
-  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await openPage(page, "Home");
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
 });
 
@@ -232,7 +233,7 @@ test("the files of a DVD that were separate videos become one", async ({ page })
   await scan(page, "1 new, 2 files joined into discs.");
   const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/files`)).length).toBe(2);
-  await page.getByRole("link", { name: "Files" }).click();
+  await openPage(page, "Files");
   const row = page.getByRole("row", { name: /Second film/ });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("DVD");

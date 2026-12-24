@@ -55,7 +55,7 @@ test("X ignores the poster in focus and moves on, and can be undone", async ({
   isMobile,
 }) => {
   test.skip(isMobile, "phones have no keyboard");
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await page.locator("[data-target='title_alder']").focus();
   await page.keyboard.press("x");
   await expect(cards(page)).toHaveText(["Birch", "Cedar"]);
@@ -129,7 +129,7 @@ test("a folder is ignored, except one video in it", async ({ page }) => {
   await page.getByRole("checkbox", { name: "Choose clip 2.mov" }).check();
   await page.getByRole("region", { name: "Chosen files" }).getByRole("button", { name: "Stop ignoring" }).click(); // prettier-ignore
   await expect(rows(page)).toHaveCount(1);
-  await page.goto("/#/home-videos");
+  await page.goto("/#/home-videos?show=wall");
   await page.goto("/#/search?q=clip");
   await expect(cards(page)).toHaveText(["clip 2"]);
 

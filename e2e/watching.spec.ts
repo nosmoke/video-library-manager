@@ -29,14 +29,14 @@ async function open(page: Page): Promise<string> {
   await go(page, "favorites");
   await expect(page.getByText("0 titles")).toBeVisible();
   await go(page, "home");
-  await expect(names(page)).not.toHaveCount(0);
+  await expect(page.locator("main .front-row")).toBeVisible();
   return library;
 }
 
 /** The names on the posters. */
 const names = (page: Page) => page.locator("main .card-name");
 
-/** Pages under More on a phone are reached by their address, as a link would. */
+/** By the address, as a link would. */
 const go = (page: Page, id: string) =>
   page.evaluate((to) => (window.location.hash = `#/${to}`), id);
 
@@ -96,7 +96,7 @@ test("marking a series can be undone, and Home offers the next episode", async (
   await onItem(page, "title_series", "w");
   await expect(page.getByText("Marked 3 episodes of Example Series as watched")).toBeVisible();
   // Everything is watched, so there is nothing to continue.
-  await expect(page.getByRole("heading", { name: "Continue watching" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Continue watching" })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   const watched = async () => {
     const items = await list(`${library}/profiles/first/items`);
@@ -107,7 +107,7 @@ test("marking a series can be undone, and Home offers the next episode", async (
   await expect.poll(watched).toEqual([]);
 
   await onItem(page, "file_e1", "w");
-  await expect(page.getByRole("heading", { name: "Continue watching" })).toBeVisible();
+  await page.getByRole("tab", { name: "Continue watching" }).click();
   await expect(page.getByText("Next: S1 E2")).toBeVisible();
   // The website does not play.
   await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);

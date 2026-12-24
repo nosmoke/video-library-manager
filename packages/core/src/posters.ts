@@ -1,4 +1,4 @@
-/** Where a poster is, by the short path that the library keeps. */
+/** Where a poster or a wide picture is, by the short path that the library keeps. */
 import type { Cover } from "./format.ts";
 
 /**
@@ -32,4 +32,13 @@ export function posterAddress(path: string | null, size: keyof typeof TMDB_SIZES
   return path && /^\d+\/\d+\.\w+$/.test(path)
     ? `https://static.tvmaze.com/uploads/images/${TVMAZE_SIZES[size]}/${path}`
     : null;
+}
+
+const TMDB_ART = { small: "w300", medium: "w780", large: "w1280", original: "original" };
+
+/** Where a wide picture is. TVmaze has these in one size only. */
+export function artAddress(path: string | null, size: keyof typeof TMDB_ART): string | null {
+  return path?.startsWith("/")
+    ? `https://image.tmdb.org/t/p/${TMDB_ART[size]}${path}`
+    : posterAddress(path, "large");
 }

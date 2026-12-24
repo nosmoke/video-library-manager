@@ -66,5 +66,5 @@ test("the Play buttons play in MPC and save what was watched", async () => {
   await page.evaluate(() => (window.location.hash = "#/history"));
   await expect(page.locator(".rows li")).toHaveCount(2);
   await page.evaluate(() => (window.location.hash = "#/home"));
-  await expect(page.getByRole("button", { name: "Play Example Series S1 E2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play next: S1 E2" })).toBeVisible();
 });

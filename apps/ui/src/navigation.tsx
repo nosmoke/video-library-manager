@@ -5,6 +5,7 @@ import { IdentificationPage } from "./identify/identification-page.tsx";
 import { ReviewPage } from "./identify/review-page.tsx";
 import { AboutPage } from "./about-page.tsx";
 import { BrowsePage } from "./browse-page.tsx";
+import { SectionPage } from "./section-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
 import { DiscPage, DiscsPage } from "./discs-page.tsx";
 import { DvdProfilerPage } from "./dvd-profiler-page.tsx";
@@ -38,34 +39,22 @@ export interface Page {
   label: string;
   /** An SVG path in a 24 × 24 box, drawn as lines. */
   icon: string;
-  /** The color of its icon and page, as a hue in degrees. Without one, its icon is gray. */
+  /** The color of the page, as a hue in degrees. Pages without one are smaller in the menu. */
   hue?: number;
-  /** Groups are separated in the menu. */
-  group: "library" | "personal" | "app";
   /** Pages that need an ability are left out where it is missing. */
   needs?: Capability;
   /** The letter to press after G. F, H and L are for Favorites, History and Wishlist. */
   goKey?: string;
-  /** On a phone, up to four pages stay in the bar and the others are under More. */
-  inPhoneBar?: boolean;
   render: (context: PageContext) => ReactNode;
 }
 
-const section = (
-  id: SectionId,
-  goKey: string,
-  hue: number,
-  icon: string,
-  inPhoneBar = false,
-): Page => ({
+const section = (id: SectionId, goKey: string, hue: number, icon: string): Page => ({
   id,
   hue,
   label: SECTION_INFO[id].label,
   icon,
-  group: "library",
   goKey,
-  inPhoneBar,
-  render: ({ route }) => <BrowsePage route={route} />,
+  render: ({ route }) => <SectionPage route={route} section={id} />,
 });
 
 const ALL_PAGES: Page[] = [
@@ -74,9 +63,7 @@ const ALL_PAGES: Page[] = [
     hue: 275,
     label: "Home",
     icon: "M3 11 12 4l9 7v9h-6v-6H9v6H3z",
-    group: "library",
     goKey: "o",
-    inPhoneBar: true,
     render: () => <HomePage />,
   },
   section(
@@ -84,9 +71,8 @@ const ALL_PAGES: Page[] = [
     "m",
     32,
     "M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
-    true,
   ),
-  section("series", "s", 260, "M3 7h18v12H3zM8 3l4 4 4-4", true),
+  section("series", "s", 260, "M3 7h18v12H3zM8 3l4 4 4-4"),
   section(
     "web-series",
     "w",
@@ -114,7 +100,6 @@ const ALL_PAGES: Page[] = [
     hue: 330,
     label: "Missing",
     icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5",
-    group: "library",
     goKey: "n",
     render: () => <MissingPage />,
   },
@@ -123,7 +108,6 @@ const ALL_PAGES: Page[] = [
     hue: 130,
     label: "Discs",
     icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.5 12A5.5 5.5 0 0 1 12 6.5",
-    group: "library",
     goKey: "b",
     render: ({ route }) => <DiscsPage route={route} />,
   },
@@ -132,7 +116,6 @@ const ALL_PAGES: Page[] = [
     hue: 80,
     label: "Favorites",
     icon: ICONS.star,
-    group: "personal",
     goKey: "f",
     render: () => <FavoritesPage />,
   },
@@ -141,7 +124,6 @@ const ALL_PAGES: Page[] = [
     hue: 225,
     label: "Wishlist",
     icon: ICONS.wishlist,
-    group: "personal",
     goKey: "l",
     render: () => <WishlistPage />,
   },
@@ -150,7 +132,6 @@ const ALL_PAGES: Page[] = [
     hue: 285,
     label: "History",
     icon: ICONS.history,
-    group: "personal",
     goKey: "h",
     render: () => <HistoryPage />,
   },
@@ -158,7 +139,6 @@ const ALL_PAGES: Page[] = [
     id: "files",
     label: "Files",
     icon: "M3 6h7l2 2h9v11H3zM3 11h18",
-    group: "library",
     goKey: "i",
     render: ({ route }) => <FilesPage route={route} />,
   },
@@ -166,7 +146,6 @@ const ALL_PAGES: Page[] = [
     id: "ignored",
     label: "Ignored",
     icon: ICONS.ignored,
-    group: "library",
     goKey: "x",
     render: ({ route }) => <IgnoredPage route={route} />,
   },
@@ -174,7 +153,6 @@ const ALL_PAGES: Page[] = [
     id: "review",
     label: "Review",
     icon: "M5 4h14v16H5zM9 9l1.5 1.5L14 7M9 15h6",
-    group: "library",
     goKey: "r",
     render: () => <ReviewPage />,
   },
@@ -182,7 +160,6 @@ const ALL_PAGES: Page[] = [
     id: "identification",
     label: "Identification",
     icon: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20M8 10.5h5M10.5 8v5",
-    group: "app",
     needs: "identify",
     render: () => <IdentificationPage />,
   },
@@ -190,7 +167,6 @@ const ALL_PAGES: Page[] = [
     id: "this-pc",
     label: "This PC",
     icon: "M3 5h18v11H3zM9 20h6M12 16v4",
-    group: "app",
     needs: "local-settings",
     render: () => <ThisPcPage />,
   },
@@ -198,7 +174,6 @@ const ALL_PAGES: Page[] = [
     id: "usage",
     label: "Usage",
     icon: "M4 20V10M10 20V4M16 20v-7M21 20H2",
-    group: "app",
     goKey: "u",
     render: () => <UsagePage />,
   },
@@ -206,7 +181,6 @@ const ALL_PAGES: Page[] = [
     id: "settings",
     label: "Settings",
     icon: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
-    group: "app",
     goKey: ",",
     render: ({ account }) => <SettingsPage account={account} />,
   },
@@ -214,7 +188,6 @@ const ALL_PAGES: Page[] = [
     id: "about",
     label: "About",
     icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8v.01",
-    group: "app",
     goKey: "a",
     render: ({ databaseVersion }) => <AboutPage databaseVersion={databaseVersion} />,
   },
@@ -236,16 +209,6 @@ const HIDDEN_PAGES: Record<string, Page["render"]> = {
 };
 
 export const PAGES = ALL_PAGES.filter((page) => !page.needs || can(page.needs));
-
-/** The most a phone's bar holds, More included. */
-const PHONE_BAR = 5;
-
-/** Splits the pages into those in a phone's bar and those under More. */
-export function phoneBar(pages: Page[]): { bar: Page[]; more: Page[] } {
-  if (pages.length <= PHONE_BAR) return { bar: pages, more: [] };
-  const bar = pages.filter((page) => page.inPhoneBar).slice(0, PHONE_BAR - 1);
-  return { bar, more: pages.filter((page) => !bar.includes(page)) };
-}
 
 /** What an address shows. An unknown one, or one this app does not have, shows Home. */
 export function findPage({ page }: Route): { id: string; render: Page["render"] } {

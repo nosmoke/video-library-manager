@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
 import { fileSchema, titleSchema } from "@vlm/core";
-import { fill, openLibrary, write } from "./library.ts";
+import { fill, openLibrary, write, openPage } from "./library.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
 /** Scans, identifies and corrects, with stand-ins for Claude Code, TVmaze and TMDB. */
@@ -136,7 +136,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => rm(folder, { recursive: true, force: true }));
 
 async function scan(page: Page, result: string) {
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await page.getByRole("button", { name: "Scan now" }).click();
   await expect(page.getByRole("main").getByText(`Scan finished: ${result}`)).toBeVisible({
     timeout: 20_000,
@@ -174,11 +174,11 @@ test("scanned videos are identified, and a correction survives moving and rescan
     "Home/damaged.mkv",
   ]);
   await signIn(page, OWNER);
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await page.getByRole("button", { name: "Add a folder…" }).click();
   await scan(page, "6 new.");
 
-  await page.getByRole("link", { name: "Identification" }).click();
+  await openPage(page, "Identification");
   await expect(page.getByText("6 videos are not identified yet.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
   await page.getByLabel("TMDB key").fill("0".repeat(32));
@@ -267,10 +267,10 @@ test("scanned videos are identified, and a correction survives moving and rescan
 test("a video plays from the review list, and does not get into the history", async ({ page }) => {
   await putVideos(folder, ["Movies/unclear.mkv"]);
   await signIn(page, OWNER);
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await page.getByRole("button", { name: "Add a folder…" }).click();
   await scan(page, "1 new.");
-  await page.getByRole("link", { name: "Identification" }).click();
+  await openPage(page, "Identification");
   await page.getByLabel("TMDB key").fill("0".repeat(32));
   await page.getByRole("button", { name: "Save" }).first().click();
   await page.getByRole("button", { name: "Start" }).click();
@@ -294,10 +294,10 @@ test("a scan goes first after an update of the app, also when the daily limit de
   test.setTimeout(120_000);
   await putVideos(folder, ["Movies/The.Matrix.1999.mkv"]);
   await signIn(page, OWNER);
-  await page.getByRole("link", { name: "This PC" }).first().click();
+  await openPage(page, "This PC");
   await page.getByRole("button", { name: "Add a folder…" }).click();
   await scan(page, "1 new.");
-  await page.getByRole("link", { name: "Identification" }).click();
+  await openPage(page, "Identification");
   await page.getByLabel("TMDB key").fill("0".repeat(32));
   await page.getByRole("button", { name: "Save" }).first().click();
   await page.getByRole("button", { name: "Start" }).click();
@@ -363,10 +363,10 @@ test("shorts that were identified before are grouped into their web series", asy
   await fill(library, { titles, files, episodes: new Map() }, names);
   await page.goto("/#/identification");
   await page.getByRole("button", { name: "Start" }).click();
-  await page.goto("/#/web-series");
+  await page.goto("/#/web-series?show=wall");
   await expect(page.locator("main .card")).toContainText("Told by Otters", { timeout: 30_000 });
   await expect(page.locator("main .card-more")).toHaveText("2 videos");
-  await page.goto("/#/shorts");
+  await page.goto("/#/shorts?show=wall");
   await expect(page.locator("main .card-name")).toHaveText(["Lamp"]);
   await expect
     .poll(async () => JSON.stringify(await list(`${library}/settings`)))

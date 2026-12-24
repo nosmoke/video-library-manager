@@ -1,4 +1,4 @@
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import versions from "../versions.json" with { type: "json" };
 import {
   OWNER,
@@ -9,21 +9,18 @@ import {
   signIn,
   writeIndex,
 } from "./emulator.ts";
+import { openPage } from "./library.ts";
 
 test.beforeEach(clearDatabase);
 
-/** On a phone, pages that do not fit in the bar are under More. */
-async function openPage(page: Page, name: string, isMobile: boolean) {
-  if (isMobile) await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("link", { name }).click();
-}
-
-test("the owner signs in, and an empty database is prepared", async ({ page, isMobile }) => {
+test("the owner signs in, and an empty database is prepared", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await page.getByRole("button", { name: "Menu, now Home" }).click();
   await expect(page.getByRole("contentinfo")).toHaveText(
     `Website ${versions.web}Database ${versions.database}`,
   );
+  await page.getByRole("button", { name: "Close" }).click();
   const [library, ...others] = await list("libraries");
   expect(others).toEqual([]);
   expect(library?.fields.formatVersion).toEqual({
@@ -34,7 +31,7 @@ test("the owner signs in, and an empty database is prepared", async ({ page, isM
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
-  await openPage(page, "Settings", isMobile);
+  await openPage(page, "Settings");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
 });
@@ -45,7 +42,7 @@ test("the library index is loaded and followed, also by keyboard", async ({ page
   const uid = await ownerId();
   const video = (id: string) => ({ [id]: JSON.stringify(["root", `${id}.mkv`, 1]) });
 
-  await page.goto("/#/other");
+  await page.goto("/#/other?show=wall");
   await writeIndex(uid, "00", { ...video("a"), ...video("b"), damaged: "{" });
   await expect(page.getByText("2 videos")).toBeVisible();
   await page.reload();
@@ -79,7 +76,7 @@ test("database use is counted", async ({ page }) => {
   await expect(page.getByText("0 titles")).toBeVisible();
 
   const before = (await used())!;
-  await page.goto("/#/other");
+  await page.goto("/#/other?show=wall");
   await writeIndex(uid, "00", { a: JSON.stringify(["root", "a.mkv", 1]) });
   await expect(page.getByText("1 video", { exact: true })).toBeVisible();
   const after = (await used())!;
@@ -107,29 +104,24 @@ test("an app older than the database asks for an update and changes nothing", as
   expect(await list("libraries")).toEqual(before);
 });
 
-test("About shows versions, credits and release notes", async ({ page, isMobile }) => {
+test("About shows versions, credits and release notes", async ({ page }) => {
   await signIn(page, OWNER);
-  await openPage(page, "About", isMobile);
+  await openPage(page, "About");
   await expect(page.getByTestId("app-version")).toHaveText(versions.web);
   await expect(page.getByTestId("database-version")).toHaveText(String(versions.database));
   await expect(page.getByText("Guy Harel-Eilam and Claude")).toBeVisible();
   await expect(page.getByRole("heading", { name: versions.web, exact: true })).toBeVisible();
 });
 
-test("the website shows no Windows-only features", async ({ page, isMobile }) => {
+test("the website shows no Windows-only features", async ({ page }) => {
   await signIn(page, OWNER);
-  const bar = page.getByRole("navigation").getByRole("link");
-  const first = ["Home", "Movies", "TV series"];
-  const others =
-    "Web series,Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Missing,Discs,Favorites,Wishlist,History,Files,Ignored,Review,Usage,Settings,About".split(
+  await page.getByRole("button", { name: /^Menu/ }).click();
+  const pages =
+    "Home,Movies,TV series,Web series,Shorts,Trailers,Music videos,Stand-up,Home videos,Other,Missing,Discs,Favorites,Wishlist,History,Files,Ignored,Review,Usage,Settings,About".split(
       ",",
     );
-  if (isMobile) {
-    await expect(bar).toHaveText(first);
-    await page.getByRole("button", { name: "More" }).click();
-    await expect(page.getByRole("dialog").getByRole("link")).toHaveText(others);
-    await page.keyboard.press("Escape");
-  } else await expect(bar).toHaveText([...first, ...others]);
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(pages);
+  await page.keyboard.press("Escape");
   await page.goto("/#/identification");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await page.goto("/#/this-pc");
@@ -156,19 +148,15 @@ test("About stays as it is when the library opens", async ({ page }) => {
 
 test("the layout fits the screen", async ({ page, isMobile }) => {
   await signIn(page, OWNER);
-  await openPage(page, "About", isMobile);
+  await openPage(page, "About");
   await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
   const viewport = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 
-  const menu = (await page.getByRole("navigation").boundingBox())!;
-  if (isMobile) {
-    expect(menu.width).toBe(viewport.width);
-    expect(menu.y + menu.height).toBeCloseTo(viewport.height, 0);
-    for (const target of await page.getByRole("link").all())
-      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  } else {
-    expect(menu.x).toBe(0);
-    expect(menu.height).toBe(viewport.height);
-  }
+  await page.getByRole("button", { name: /^Menu/ }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  expect(await menu.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+  expect(await menu.evaluate((element) => element.scrollWidth)).toBe(viewport.width);
+  for (const target of await menu.getByRole("link").all())
+    expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
 });

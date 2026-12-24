@@ -99,7 +99,7 @@ test("some videos of a title are changed, and the others stay", async ({ page })
 
 test("a single video is changed from its poster, by keyboard", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
-  await page.goto("/#/movies");
+  await page.goto("/#/movies?show=wall");
   await page.locator("[data-target='title_lantern']").focus();
   await page.keyboard.press("c");
   await dialog(page).getByLabel("Title").fill("The Lantern");

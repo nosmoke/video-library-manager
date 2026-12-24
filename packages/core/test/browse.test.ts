@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  artAddress,
   FACETS,
   SECTIONS,
   buildCatalog,
@@ -33,6 +34,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   genres: [],
   minimumAge: null,
   posterPath: null,
+  artPath: null,
   tmdb: null,
   tvmaze: null,
   filmSeries: null,
@@ -326,4 +328,25 @@ test("web series are apart from TV series, and videos without numbers are counte
   expect(filterItems([tv!, web!], FACETS, new Map([["type", new Set(["Web series"])]]))).toEqual([
     web,
   ]);
+});
+
+test("posters sort by their color, and those without one come last", () => {
+  const { items } = buildCatalog(
+    new Map(["Alder", "Birch", "Cedar"].map((name) => [name, title({ name })])),
+    new Map(["Alder", "Birch", "Cedar"].map((id) => [id, file(id, `${id}.mkv`)])),
+  );
+  const colors = new Map([
+    ["title_Birch", 250],
+    ["title_Cedar", 30],
+  ]);
+  const sorted = (descending: boolean) =>
+    sortItems(items, "color", descending, colors).map(({ name }) => name);
+  expect(sorted(false)).toEqual(["Cedar", "Birch", "Alder"]);
+  expect(sorted(true)).toEqual(["Birch", "Cedar", "Alder"]);
+});
+
+test("a wide picture is fetched in the size of the window, where its source has sizes", () => {
+  expect(artAddress("/a.jpg", "large")).toBe("https://image.tmdb.org/t/p/w1280/a.jpg");
+  expect(artAddress("1/2.jpg", "small")).toBe(artAddress("1/2.jpg", "original"));
+  expect(artAddress(null, "large")).toBeNull();
 });

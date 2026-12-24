@@ -11,6 +11,7 @@ import {
   type FileEntry,
   type FilmSeries,
   type Item,
+  type ItemTarget,
   type OtherMovie,
   type ReleaseDate,
   type SeriesReleases,
@@ -305,37 +306,28 @@ export function MissingPage() {
   );
 }
 
-/** On Home: what is new and not here yet, and what comes out within a month. */
-export function ReleasesRow() {
+/** The titles in the library of which something is new and not here yet, or comes out within a month. */
+export function useJustOut(): { target: ItemTarget; notes: string[] }[] {
   const tracked = useTracked();
-  const shown = useMemo(() => {
+  return useMemo(() => {
     const until = daysAfter(tracked.today, SOON_DAYS);
     const soon = comingUp(tracked).filter(({ date }) => date !== null && date <= until);
-    return [
-      ...justOut(tracked).map((release) => ({ ...release, isOut: true })),
-      ...soon.map((release) => ({ ...release, isOut: false })),
-    ].slice(0, 24);
+    const found = new Map<string, { target: ItemTarget; notes: string[] }>();
+    for (const [releases, word] of [
+      [justOut(tracked), "Out"],
+      [soon, "On"],
+    ] as const)
+      for (const { series, movie, episodes, date } of releases) {
+        const item = series ?? movie?.item;
+        if (!item) continue;
+        const known = found.get(item.key) ?? { target: item.target, notes: [] };
+        known.notes.push(
+          [episodes, `${word} ${formatShortDay(date!)}`].filter(Boolean).join(" · "),
+        );
+        found.set(item.key, known);
+      }
+    return [...found.values()];
   }, [tracked]);
-  if (shown.length === 0) return null;
-  return (
-    <section className="poster-row" data-arrows>
-      <header>
-        <h2>Just out and coming up</h2>
-        <a href={href("missing")}>All missing and upcoming</a>
-      </header>
-      <ul className="shape-poster">
-        {shown.map(({ key, series, movie, episodes, date, isOut: out }) => {
-          const when = `${out ? "Out" : "On"} ${formatShortDay(date!)}`;
-          return (
-            <li key={`${key} ${out}`}>
-              {series && <Card item={series} more={`${episodes} · ${when}`} />}
-              {movie && <OtherMovieCard movie={movie} more={when} />}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
 }
 
 /** A movie that is not in the library. It opens its page here, or else the one in TMDB. */
