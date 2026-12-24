@@ -50,7 +50,7 @@ const model = process.argv.slice(2).find((word) => !word.startsWith("--")) ?? "s
 function ask(
   question: string,
   instructions = INSTRUCTIONS,
-  schema = ANSWER_JSON_SCHEMA,
+  schema: object = ANSWER_JSON_SCHEMA,
 ): Promise<unknown> {
   // Keep these arguments the same as in apps/windows/src-tauri/src/claude.rs.
   const args = [
