@@ -12,7 +12,7 @@ export const DISC_SHARDS = 8;
 export const discShardOf = (id: string): string => String(hashOf(id) % DISC_SHARDS);
 
 /** The best first. DVD Profiler also lets a person name others, such as "VHS". */
-export const DISC_FORMATS = ["4K Blu-ray", "Blu-ray", "HD DVD", "DVD"];
+export const DISC_FORMATS = ["4K Blu-ray", "3D Blu-ray", "Blu-ray", "HD DVD", "DVD"];
 
 /** Why a person should look at a disc. The records hold the position, so only append. */
 export const DISC_DOUBTS = ["not-found", "several", "year", "length", "set"] as const;

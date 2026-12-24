@@ -48,7 +48,7 @@ const disc = (name: string, match: Partial<DiscMatch>, change: Partial<Disc> = {
 });
 const discs: Record<string, Disc> = {
   "001.4": disc("Lantern: Anniversary Edition", { title: "m1" }, {
-    formats: ["Blu-ray", "4K Blu-ray"], edition: "Steelbook", number: "17", boxSet: "Lights",
+    formats: ["Blu-ray", "3D Blu-ray", "4K Blu-ray"], edition: "Steelbook", number: "17", boxSet: "Lights",
   }),
   "002": disc("Lantern", { title: "m1" }),
   "003": disc("The Harbor: Season 2", { title: "t9" }, { seasons: [2], isSeries: true, count: 4 }),
@@ -81,8 +81,10 @@ test("the Discs page tells what is only on disc", async ({ page }) => {
   await expect(names(page)).toHaveText(["Compass"]);
   await show(page, /Also a video 2/).click();
   await expect(names(page)).toHaveText(["The Harbor", "Lantern"]);
-  await expect(page.locator(".card", { hasText: "Lantern" })).toContainText("4K Blu-ray + Blu-ray");
-  await page.getByLabel("Format").selectOption("Blu-ray");
+  await expect(page.locator(".card", { hasText: "Lantern" })).toContainText(
+    "4K Blu-ray + 3D Blu-ray + Blu-ray",
+  );
+  await page.getByLabel("Format").selectOption("3D Blu-ray");
   await expect(names(page)).toHaveText(["Lantern"]);
   await page.getByLabel("Format").selectOption("");
   await show(page, /All 4/).click();
@@ -105,7 +107,9 @@ test("the page of a title lists its discs", async ({ page }) => {
   const own = page.locator(".file-list", { hasText: "On disc" });
   await expect(own.locator("ul > li", { hasText: "Steelbook" }).first()).toContainText("No. 17");
   await expect(own).toContainText("In the box set Lights");
-  await expect(page.locator(".hero .facts").nth(1)).toHaveText("On 4K Blu-ray + Blu-ray + DVD");
+  await expect(page.locator(".hero .facts").nth(1)).toHaveText(
+    "On 4K Blu-ray + 3D Blu-ray + Blu-ray + DVD",
+  );
   await page.goto("/#/title/harbor");
   await expect(page.locator(".file-list", { hasText: "On disc" })).toContainText("Season 2");
 });
