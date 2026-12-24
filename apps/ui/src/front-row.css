@@ -1177,3 +1177,317 @@ main.named h1 {
     font-size: 0.95rem;
   }
 }
+
+/* Pick for me: the artwork of the pick, three reels beside its name, and the choices below. */
+.pick-link {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0 1.2rem 0 0.9rem;
+  font-weight: 700;
+  color: var(--white);
+  text-decoration: none;
+  white-space: nowrap;
+  background: rgb(12 12 14 / 0.42);
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 22px;
+}
+.pick-link:hover {
+  border-color: var(--white);
+}
+.top-bar .pick-link .icon {
+  position: static;
+  width: 22px;
+  height: 22px;
+  color: inherit;
+  transition: rotate 0.4s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pick-link:hover .icon {
+  rotate: 90deg;
+}
+.own:has(.pick-link) {
+  display: flex;
+  gap: 0.5rem;
+}
+.pick {
+  touch-action: auto;
+}
+/* The reels have its poster. */
+.pick .own-poster {
+  display: none;
+}
+.pick > .backdrop {
+  animation: words-in 0.5s;
+}
+/* Not on the words, which scroll in a low window. */
+.pick > .backdrop::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background:
+    linear-gradient(to top, rgb(0 0 0 / 0.92), rgb(0 0 0 / 0.55) 45%, rgb(0 0 0 / 0.12) 80%),
+    linear-gradient(to bottom, rgb(0 0 0 / 0.55), transparent 22%);
+}
+.pick .art-words {
+  top: 72px;
+  gap: clamp(1rem, 3vh, 2rem);
+  padding: 0 2.5rem max(1.5rem, env(safe-area-inset-bottom));
+  overflow: hidden auto;
+  background: none;
+}
+.pick .art-words > [role="status"],
+.pick .art-words > .remark {
+  margin: 0;
+}
+.pick-stage {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2.5rem;
+  align-items: end;
+}
+.pick .now {
+  padding: 0;
+}
+.pick .now h2 {
+  font-size: clamp(
+    min(2rem, calc(140rem / var(--chars, 20))),
+    min(calc(90vw / var(--chars, 20)), calc(46vw / var(--long, 7)), 6vw, calc((100vh - 420px) / 3)),
+    6.5rem
+  );
+}
+.reels {
+  --reel: min(17rem, 17vw, calc((100vh - 400px) * 0.55));
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  /* Room for the pick, which is larger. */
+  padding: calc(var(--reel) * 0.17) calc(var(--reel) * 0.09);
+}
+.reel {
+  flex: none;
+  width: var(--reel);
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  overflow: hidden;
+  background: rgb(12 12 14 / 0.5);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 12px 34px rgb(0 0 0 / 0.4);
+  transition:
+    scale 0.45s cubic-bezier(0.3, 1.5, 0.5, 1),
+    box-shadow 0.2s;
+}
+.reel[aria-pressed="true"] {
+  z-index: 1;
+  scale: 1.15;
+  box-shadow:
+    0 0 0 4px var(--white),
+    0 16px 44px rgb(0 0 0 / 0.5);
+}
+.run {
+  display: block;
+  height: 100%;
+}
+.run .poster {
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+.run.turning {
+  will-change: transform;
+  animation: reel var(--stop) cubic-bezier(0.15, 0.6, 0.25, 1) both;
+}
+@keyframes reel {
+  from {
+    transform: translateY(calc(var(--cells) * -100%));
+  }
+  93% {
+    transform: translateY(2.5%);
+  }
+}
+.pick-bar {
+  display: flex;
+  flex: none;
+  gap: 2rem;
+  align-items: flex-end;
+}
+.pick-choices {
+  display: grid;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.pick-row > span {
+  flex: none;
+  width: 4rem;
+  font-weight: 600;
+}
+.pick-row button {
+  flex: none;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 1rem;
+  font-weight: 600;
+  color: var(--white);
+  background: rgb(12 12 14 / 0.42);
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 20px;
+}
+.pick-row button:hover:not(:disabled) {
+  border-color: var(--white);
+}
+.pick-row button[aria-pressed="true"] {
+  color: #0d0d0f;
+  background: var(--white);
+}
+.pick-row button:disabled {
+  opacity: 0.45;
+}
+.pick-go {
+  display: grid;
+  flex: none;
+  gap: 0.4rem;
+  justify-items: center;
+}
+.pick-go .spin {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 15rem;
+  min-height: 68px;
+  font: 850 1.7rem/1 var(--display);
+  font-stretch: 114%;
+  border-radius: 34px;
+  transition: scale 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pick-go .spin:hover:not(:disabled) {
+  scale: 1.04;
+}
+.pick-go .spin:active:not(:disabled) {
+  scale: 0.96;
+}
+.pick-go .spin .icon {
+  width: 28px;
+  height: 28px;
+}
+.pick-go small {
+  font-size: 0.95rem;
+}
+
+/* The top bar of Home has no room for its name. */
+@media (max-width: 1100px) {
+  .pick-link {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .pick-link span {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .pick .art-words {
+    top: calc(54px + max(0.6rem, env(safe-area-inset-top)));
+    gap: 0.9rem;
+    padding: 0 1.25rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .pick > .backdrop::after {
+    background: linear-gradient(to top, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.6) 60%, rgb(0 0 0 / 0.45));
+  }
+  /* The reels stay where they are while the name is away. */
+  .pick-stage {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .reels {
+    --reel: min(27vw, calc((100dvh - 470px) * 0.5));
+    order: -1;
+    justify-content: center;
+  }
+  .pick .now h2 {
+    font-size: clamp(
+      min(1.8rem, calc(140rem / var(--chars, 20))),
+      min(calc(170vw / var(--chars, 20)), calc(110vw / var(--long, 7))),
+      3.2rem
+    );
+  }
+  .pick .facts {
+    margin: 0.6rem 0 0.75rem;
+  }
+  .pick-bar {
+    flex-direction: column;
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+  .pick-choices {
+    flex: none;
+  }
+  /* Each row scrolls to the edges of the window. */
+  .pick-row {
+    flex-wrap: nowrap;
+    padding: 3px 1.25rem;
+    margin: -3px -1.25rem;
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+  .pick-row > span {
+    width: auto;
+    margin-inline-end: 0.3rem;
+  }
+  .pick-row button {
+    max-width: none;
+    min-height: 44px;
+    border-radius: 22px;
+  }
+  .pick-go {
+    gap: 0.3rem;
+  }
+  .pick-go .spin {
+    width: 100%;
+    min-height: 60px;
+  }
+}
+@media (max-width: 720px) and (max-height: 720px) {
+  .pick .art-words {
+    gap: 0.5rem;
+  }
+  .pick-stage {
+    gap: 0.25rem;
+  }
+  .pick .now h2 {
+    font-size: 1.6rem;
+  }
+  .pick .facts {
+    height: 1.9rem;
+    margin: 0.4rem 0;
+    overflow: hidden;
+  }
+  .pick-bar {
+    gap: 0.4rem;
+  }
+  .pick-choices {
+    gap: 0.25rem;
+  }
+  .pick-go .spin {
+    min-height: 50px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pick-link .icon {
+    transition: none;
+  }
+}

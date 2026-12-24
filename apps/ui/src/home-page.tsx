@@ -4,10 +4,12 @@ import { SECTION_INFO } from "./browsing.ts";
 import { useCatalog } from "./catalog.ts";
 import { FrontRow } from "./front-row.tsx";
 import { homeRows, sectionOf } from "./front-rows.ts";
+import { ICONS } from "./icons.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
 import { href } from "./route.ts";
+import { Icon, InTopBar } from "./shell.tsx";
 import { usePersonalRows } from "./use-front-rows.ts";
 
 /** Everything there is to watch, a row for each section. */
@@ -32,7 +34,18 @@ export function HomePage() {
     },
     [catalog],
   );
-  if (rows.length > 0) return <FrontRow page="home" title="Home" rows={rows} wallOf={wallOf} />;
+  if (rows.length > 0)
+    return (
+      <>
+        <InTopBar>
+          <a className="pick-link" href={href("pick")} aria-label="Pick for me" title="Pick for me">
+            <Icon path={ICONS.pick} />
+            <span>Pick for me</span>
+          </a>
+        </InTopBar>
+        <FrontRow page="home" title="Home" rows={rows} wallOf={wallOf} />
+      </>
+    );
 
   return (
     <>
