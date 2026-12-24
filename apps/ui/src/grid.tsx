@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { focus } from "./arrows.ts";
 import { layOut } from "./grid-layout.ts";
 import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
@@ -229,7 +230,7 @@ export function GridOf<T extends { key: string }>({
         const element = grid.current?.querySelector<HTMLElement>(
           `[data-target="${CSS.escape(item.key)}"]`,
         );
-        element?.focus();
+        if (element) focus(element);
       });
     };
     window.addEventListener("keydown", onKeyDown);
