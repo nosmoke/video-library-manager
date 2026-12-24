@@ -229,6 +229,26 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - MPC reports its real position, and that decides whether the watched threshold was reached. For
   other players, the time they were open does.
 
+## Backup files
+
+- A backup is JSON, packed with gzip, with the records as they are in the database.
+  [`backup.ts`](../packages/core/src/backup.ts) makes and reads it. It has its own `version`.
+- Settings are in it only when `BACKUP_SETTINGS` lists them, so that a new key or password is never in a
+  file by mistake. Think of that list when adding a setting, and of `backup-records.ts` when adding a
+  collection.
+- Not in it: keys, the PIN, `youtube/` (which may be kept for only 30 days), `thumbnails/`, `devices/`,
+  `usage/`, and the index, which is made again from the records.
+- `planRestore` compares the backup with the index, so that only what differs is written. Running it
+  again after an interruption therefore does only the rest. Keep it that way.
+- A file that is in the library gets back only what identification and corrections write. Its place on
+  disk, tracks and still image stay as the scan last found them.
+- A title that is still there is only written when something differs that a person or identification
+  decides. Newer facts from TMDB and the like stay.
+- Marks are only added. In a map such as `watched`, only the missing keys are filled, each with its
+  whole value.
+- Reading and writing wait for the next day when 90% of a daily limit is used, and identification waits
+  meanwhile.
+
 ## Changing the format
 
 Unknown fields are kept, so adding an optional field with a default needs no new version. Anything

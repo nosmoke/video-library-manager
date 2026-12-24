@@ -1,3 +1,4 @@
+export * from "./backup.ts";
 export * from "./browse.ts";
 export * from "./capabilities.ts";
 export * from "./catalog.ts";
