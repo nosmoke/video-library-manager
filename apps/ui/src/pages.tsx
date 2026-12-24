@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PinSetting } from "./editing-parts.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
 import type { Account } from "./navigation.tsx";
-import { native } from "./platform.ts";
+import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
 import { ShortcutSettings } from "./shortcut-list.tsx";
 import { PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
@@ -17,6 +17,7 @@ export function SettingsPage({ account }: { account: Account }) {
       </p>
       <button onClick={account.signOut}>Sign out</button>
       <PinSetting />
+      {can("play") && <PlayerSettings />}
       <WatchedSetting />
       <RatingCountry />
       <ShortcutSettings />
@@ -40,7 +41,6 @@ export function ThisPcPage() {
         <dd data-testid="computer-name">{name}</dd>
       </dl>
       <LibraryFolders />
-      <PlayerSettings />
     </>
   );
 }

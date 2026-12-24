@@ -13,9 +13,16 @@ test.beforeEach(async ({ page }) => {
   await clearDatabase();
   folder = await mkdtemp(join(tmpdir(), "vlm-"));
   listsDiscs = true;
-  await standInForNative(page, () => folder, {}, { listsDiscs: () => listsDiscs });
+  await standInForNative(
+    page,
+    () => folder,
+    { find_player: findPlayer },
+    { listsDiscs: () => listsDiscs },
+  );
 });
 test.afterEach(() => rm(folder, { recursive: true, force: true }));
+
+const findPlayer = ({ preset }: { preset: string }) => `C:\\${preset}.exe`;
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -122,6 +129,29 @@ test("subtitle files are found, and followed when they change", async ({ page })
   await expect(page.getByText("Audio: English 5.1 · Subtitles: English")).toBeVisible();
   const [file] = await list(`libraries/${await ownerId()}/files`);
   expect(JSON.stringify(file!.fields.subtitles)).toContain("Up.en.srt");
+});
+
+test("the media player of this PC is chosen in Settings", async ({ page }) => {
+  await openThisPc(page);
+  await expect(page.getByText("Media player")).toHaveCount(0);
+
+  await openPage(page, "Settings");
+  await expect(page.getByText("This applies to this PC only.")).toBeVisible();
+  const path = page.getByTestId("player-path");
+  await expect(path).toHaveText("Found at C:\\mpc.exe");
+  await page.getByText("Extra options for the player").click();
+  const options = page.getByLabel(/^One option on each line/);
+  await options.fill("/fullscreen");
+  await options.blur();
+  await page.reload();
+  await openPage(page, "Settings");
+  const player = page.getByRole("combobox", { name: "Player" });
+  await expect(player).toHaveValue("mpc");
+  await expect(options).toHaveValue("/fullscreen");
+
+  await player.selectOption("vlc");
+  await expect(path).toHaveText("Found at C:\\vlc.exe");
+  await expect(options).toHaveValue("");
 });
 
 test("the usage counts match what the database received", async ({ page }) => {

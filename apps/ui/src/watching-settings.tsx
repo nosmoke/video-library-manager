@@ -20,7 +20,7 @@ const toLines = (text: string) =>
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
-/** For the This PC page: which player opens videos. */
+/** For the Settings page: which player opens videos on this PC. */
 export function PlayerSettings() {
   const { player } = useLocalSettings();
   const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
@@ -49,6 +49,7 @@ export function PlayerSettings() {
   return (
     <section>
       <h2>Media player</h2>
+      <p>This applies to this PC only. Each PC has its own player.</p>
       <label className="field">
         Player
         <select
