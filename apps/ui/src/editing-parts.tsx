@@ -21,6 +21,7 @@ import { href, replace, type Route } from "./route.ts";
 import { describeSignInError } from "./session.ts";
 import { useSharedSettings, type Store } from "./shared-settings.ts";
 import { Icon } from "./shell.tsx";
+import { useWatching } from "./watching.ts";
 
 /** For a page that manages the library. Without editing, it only says how to turn that on. */
 export function WhileEditing({ children }: { children: ReactNode }) {
@@ -103,6 +104,8 @@ export function EditButton({ route }: { route: Route }) {
 
 /** For the Settings page. */
 export function PinSetting() {
+  const hasPin = useWatching().shared.editingPin !== null;
+  const change = () => ask({ why: "choose", run: () => notify({ text: "The PIN was changed" }) });
   return (
     <section>
       <h2>Editing</h2>
@@ -110,10 +113,9 @@ export function PinSetting() {
         The same PIN turns on editing on every device. It goes off when the app is closed, or after
         half an hour without use.
       </p>
-      <button
-        onClick={() => ask({ why: "choose", run: () => notify({ text: "The PIN was changed" }) })}
-      >
-        Change the PIN…
+      {/* This page is there without editing, so the old PIN comes first. */}
+      <button onClick={() => whenEditing(hasPin ? change : () => {})}>
+        {hasPin ? "Change the PIN…" : "Choose a PIN…"}
       </button>
     </section>
   );
@@ -287,8 +289,8 @@ function ChoosePin({
     <form onSubmit={(event) => void submit(event)}>
       <h2>Choose a PIN for editing</h2>
       <p>
-        It is asked for before anything in the library or the settings can be changed, on every
-        device. Watching, favorites and the wishlist need no PIN.
+        It is asked for before anything in the library can be changed, on every device. Watching,
+        favorites, the wishlist and Settings need no PIN.
       </p>
       <PinField label="New PIN, 4 to 8 digits" autoFocus value={pin} onChange={setPin} />
       <PinField label="The same PIN again" value={again} onChange={setAgain} />

@@ -92,13 +92,12 @@ test("editing a title asks for the PIN, and the small button hides its buttons a
 test("what manages the library is hidden until editing is on", async ({ page }) => {
   const small = page.getByRole("navigation", { name: "Main" }).locator(".small a");
   await button(page, "Menu, now Home").click();
-  await expect(small).toHaveText(["Usage", "About"]);
+  await expect(small).toHaveText(["Usage", "Settings", "About"]);
   await page.keyboard.press("Escape");
-  for (const id of ["files", "ignored", "review", "settings"]) {
+  for (const id of ["files", "ignored", "review"]) {
     await page.goto(`/#/${id}`);
     await expect(page.getByRole("heading", { name: "Editing is off" })).toBeVisible();
   }
-  await expect(button(page, "Sign out")).toHaveCount(0);
   await page.goto("/#/movies?show=wall");
   const rate = button(page, "Set the age rating of these titles");
   await expect(page.locator("main .card")).toHaveCount(1);
@@ -118,13 +117,32 @@ test("what manages the library is hidden until editing is on", async ({ page }) 
   await button(page, "Change the PIN…").click();
   await choosePin(page, "8642");
   await expect(page.getByText("The PIN was changed")).toBeVisible();
+  await page.goto("/#/files");
+  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
   await button(page, "Turn off editing").click();
   await expect(page.getByRole("heading", { name: "Editing is off" })).toBeVisible();
   await button(page, "Turn on editing…").click();
   await enterPin(page, "13579");
   await expect(pinDialog(page).getByRole("alert")).toContainText("not the PIN");
   await enterPin(page, "8642");
-  await expect(button(page, "Sign out")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
+});
+
+test("Settings need no PIN, but changing the PIN needs the old one", async ({ page }) => {
+  await openPage(page, "Settings");
+  await expect(page.getByLabel(/counts as watched/)).toBeEnabled();
+  await button(page, "Choose a PIN…").click();
+  await choosePin(page, "2468");
+  await button(page, "Turn off editing").click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+
+  await button(page, "Change the PIN…").click();
+  await expect(pinDialog(page).getByLabel("New PIN, 4 to 8 digits")).toHaveCount(0);
+  await enterPin(page, "1357");
+  await expect(pinDialog(page).getByRole("alert")).toContainText("not the PIN");
+  await enterPin(page, "2468");
+  await choosePin(page, "8642");
+  await expect(page.getByText("The PIN was changed")).toBeVisible();
 });
 
 test("shortcuts that change a title ask for the PIN first", async ({ page, isMobile }) => {
