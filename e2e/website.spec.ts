@@ -9,7 +9,8 @@ import {
   signIn,
   writeIndex,
 } from "./emulator.ts";
-import { openPage } from "./library.ts";
+import { sampleLibrary } from "../packages/core/src/sample.ts";
+import { fill, openLibrary, openPage } from "./library.ts";
 
 test.beforeEach(clearDatabase);
 
@@ -164,4 +165,38 @@ test("the layout fits the screen", async ({ page, isMobile }) => {
   expect(await menu.evaluate((element) => element.scrollWidth)).toBe(viewport.width);
   for (const target of await menu.getByRole("link").all())
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
+});
+
+test("every page of a phone has a way back, also while searching", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "tested at phone size");
+  await fill(await openLibrary(page), sampleLibrary(200));
+  await page.goto("/#/home");
+  await expect(page.locator(".front-row")).toBeVisible();
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const menu = page.getByRole("button", { name: /^Menu/ });
+  for (const address of ["movies", "movies?show=wall", "movies?genre=Drama", "settings"]) {
+    await page.goto(`/#/${address}`);
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+  }
+
+  await page.goto("/#/movies");
+  const box = page.getByRole("searchbox");
+  await box.tap();
+  await box.fill("a");
+  await expect(page.getByRole("heading", { level: 1, name: "Search" })).toBeVisible();
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const clear = page.getByRole("button", { name: "Clear the search" });
+  await clear.tap();
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused();
+  // An empty box is left with the same button.
+  await clear.tap();
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await box.fill("a");
+  await back.tap();
+  await expect(page.locator(".front-row")).toBeVisible();
+  await expect(box).toHaveValue("");
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBe(page.viewportSize()!.width);
 });
