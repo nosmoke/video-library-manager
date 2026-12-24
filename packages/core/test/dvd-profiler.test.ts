@@ -15,6 +15,7 @@ import {
   packFile,
   packTitle,
   readExport,
+  repairHebrew,
   seriesIn,
   titleSchema,
   unpackAnswer,
@@ -121,6 +122,17 @@ describe("the export of DVD Profiler", () => {
     expect(readExport(decodeExport(bytes)).discs.get("1")?.title).toBe("Am\u00e9lie");
   });
 
+  test("Hebrew from an older Windows program is readable, and accents stay", () => {
+    expect(repairHebrew("\u00f9\u00ec\u00e5\u00ed: Part 2")).toBe("שלום: Part 2");
+    for (const name of [
+      "\u00c0 bient\u00f4t",
+      "\u00e9t\u00e9",
+      "No\u00ebl \u00e0 la mer",
+      "\u00cele",
+    ])
+      expect(repairHebrew(name)).toBe(name);
+  });
+
   test("is refused when it is cut off or something else", () => {
     const whole = collection(profile("1", "Lantern"));
     expect(() => readExport(whole.slice(0, -20))).toThrow("not a complete XML export");
@@ -128,17 +140,22 @@ describe("the export of DVD Profiler", () => {
   });
 
   test.each([
-    ["Lost: The Complete First Season", "Lost", [1]],
-    ["Lost - Season 2", "Lost", [2]],
-    ["Lost: Seasons 1-3", "Lost", [1, 2, 3]],
-    ["Lost: Season Four", "Lost", [4]],
-    ["Lost: The 10th Season", "Lost", [10]],
-    ["Lost Series Two", "Lost", [2]],
-    ["Lost: The Complete Series", "Lost", []],
+    ["Harbor: The Complete First Season", "Harbor", [1]],
+    ["Harbor - Season 2", "Harbor", [2]],
+    ["Harbor: Seasons 1-3", "Harbor", [1, 2, 3]],
+    ["Harbor: Season Four", "Harbor", [4]],
+    ["Harbor: The 10th Season", "Harbor", [10]],
+    ["Harbor Series Two", "Harbor", [2]],
+    ["Harbor: The Complete Series", "Harbor", []],
+    ["Harbor: The Complete Series: Season 3: Disc 2", "Harbor", [3]],
+    ["Harbor: The Fifth and Final Season", "Harbor", [5]],
+    ["Harbor: The First and Second Seasons", "Harbor", [1, 2]],
+    ["Harbor: Book 2: Storm", "Harbor", [2]],
+    ["נמל: עונה שנייה", "נמל", []],
   ])("%s is a series", (title, name, seasons) => {
     expect(seriesIn(title)).toEqual({ name, seasons });
   });
-  test.each(["Lost", "The Four Seasons", "Series 7"])("%s names no season", (title) => {
+  test.each(["Harbor", "The Four Seasons", "Series 7"])("%s names no season", (title) => {
     expect(seriesIn(title)).toBeNull();
   });
 
@@ -260,6 +277,87 @@ describe("matching discs", () => {
       posterPath: "/20.jpg",
       lookedOn: TODAY,
     });
+  });
+
+  test("one movie on several discs is no box set of movies", async () => {
+    const { sources } = sourcesWith([candidate(20, "Compass", 1990)]);
+    const found = await match(
+      {
+        known: facts("Lantern", { isSet: true }),
+        one: facts("Compass", { isSet: true }),
+        long: facts("Compass", { isSet: true, minutes: 200 }),
+        two: facts("Compass", { isSet: true, edition: "Double Feature" }),
+        extras: facts("Compass: Bonus Disc"),
+      },
+      sources,
+    );
+    const results = [...found.discs].map(([id, disc]) => [id, disc.match.title, disc.match.doubt]);
+    expect(results).toEqual([
+      ["known", "m1", null],
+      ["one", "m20", null],
+      ["long", "m20", "set"],
+      ["two", "m20", "set"],
+      ["extras", null, null],
+    ]);
+  });
+
+  test("another year is accepted only when it is near and the length is the same", async () => {
+    const { sources } = sourcesWith([candidate(20, "Compass", 1992)]);
+    const { discs } = await match(
+      {
+        near: facts("Compass"),
+        far: facts("Compass", { year: 1985 }),
+        length: facts("Compass", { minutes: 115 }),
+        unknown: facts("Compass", { minutes: null }),
+      },
+      sources,
+    );
+    expect([...discs.values()].map((disc) => disc.match.doubt)).toEqual([
+      null,
+      "year",
+      "year",
+      "year",
+    ]);
+  });
+
+  test("a series is found without the words of its package, when the year fits", async () => {
+    const tv = (id: number, name: string, year: number): Candidate => ({
+      ...candidate(id, name, year),
+      type: "tv",
+    });
+    const { sources } = sourcesWith([
+      tv(30, "Island", 1978),
+      tv(31, "Island", 2004),
+      tv(32, "Storm", 1999),
+      tv(33, "Valley", 1985),
+    ]);
+    const series = (name: string, year: number, seasons: number[] = []) =>
+      facts(name, { year, seasons, isSeries: true });
+    const { discs } = await match(
+      {
+        remake: series("Island: Season 3", 2006, [3]),
+        either: series("Island: Season 3", 1995, [3]),
+        volume: series("Valley: Volume Two", 1988),
+        subtitle: series("Island: Storm: Season 3", 2006, [3]),
+        other: series("Valley: The Return", 2011),
+      },
+      sources,
+    );
+    expect([...discs].map(([id, disc]) => [id, disc.match.title, disc.match.doubt])).toEqual([
+      ["remake", "t31", null],
+      ["either", "t30", "several"],
+      ["volume", "t33", null],
+      ["subtitle", "t31", null],
+      ["other", "t33", "several"],
+    ]);
+  });
+
+  test("a doubt is looked at again in the next update", async () => {
+    const first = await match({ a: facts("Compass") }, sourcesWith([]).sources);
+    expect(first.discs.get("a")!.match.doubt).toBe("not-found");
+    const { sources } = sourcesWith([candidate(20, "Compass", 1990)]);
+    const second = await match({ a: facts("Compass") }, sources, first.discs);
+    expect(second.discs.get("a")!.match).toMatchObject({ title: "m20", doubt: null });
   });
 
   test("an unchanged disc is looked up again only after months", async () => {

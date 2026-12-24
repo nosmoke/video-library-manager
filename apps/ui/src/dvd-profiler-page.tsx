@@ -117,6 +117,7 @@ export function DvdProfilerPage() {
           <Result
             preview={state.preview}
             isSaving={step === "saving"}
+            problem={step === "ready" ? state.problem : null}
             save={() => parts && void saveUpdate(parts, state.preview)}
           />
         )}
@@ -212,10 +213,12 @@ function Collections({
 function Result({
   preview,
   isSaving,
+  problem,
   save,
 }: {
   preview: Preview;
   isSaving: boolean;
+  problem: string | null;
   save: () => void;
 }) {
   const { discs, titles, changes, leftOut, notLookedUp } = preview;
@@ -264,6 +267,7 @@ function Result({
           </ul>
         </>
       )}
+      {problem && <p role="alert">{problem}</p>}
       <div className="buttons">
         <button className="primary" disabled={isSaving} onClick={save}>
           {isSaving ? "Saving…" : "Save"}

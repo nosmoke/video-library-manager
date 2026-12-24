@@ -29,10 +29,21 @@ export function decodeExport(bytes: Uint8Array): string {
   return new TextDecoder(encoding).decode(bytes);
 }
 
+/**
+ * On a PC with Hebrew as its language for older programs, the export still says "windows-1252", so
+ * its letters arrive as accented ones: "\u00f9\u00ec\u00e5\u00ed" for "שלום". No real word has only those.
+ */
+export function repairHebrew(text: string): string {
+  if (!/(?<!\p{L})[\u00e0-\u00fa]{3,}(?!\p{L})/u.test(text)) return text;
+  return text.replace(/(?<![\p{L}])[\u00e0-\u00fa]+(?!\p{L})/gu, (word) =>
+    word.replace(/./g, (letter) => String.fromCharCode(letter.charCodeAt(0) - 0xe0 + 0x5d0)),
+  );
+}
+
 const child = (parent: Element | undefined, name: string): Element | undefined =>
   parent && [...parent.children].find((element) => element.tagName === name);
 const textOf = (parent: Element | undefined, name: string): string | null =>
-  child(parent, name)?.textContent?.trim() || null;
+  repairHebrew(child(parent, name)?.textContent?.trim() ?? "") || null;
 /** "True", "true" and "1" are all in use. */
 const isTrue = (value: string | null | undefined) => /^(true|1)$/i.test(value?.trim() ?? "");
 const countOf = (value: string | null) => {
@@ -127,6 +138,7 @@ const ORDINALS =
   "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth".split(
     "|",
   );
+const NTH = `${ORDINALS.join("|")}|\\d{1,2}(?:st|nd|rd|th)`;
 const NUMBER = `\\d{1,2}|${COUNTS.join("|")}`;
 const BEFORE = String.raw`^(.+?)(?:\s*[:,–-]\s*|\s+)(?:the\s+)?(?:complete\s+)?`;
 const SEASONS = new RegExp(
@@ -134,9 +146,13 @@ const SEASONS = new RegExp(
   "i",
 );
 const NTH_SEASON = new RegExp(
-  String.raw`${BEFORE}(${ORDINALS.join("|")}|\d{1,2}(?:st|nd|rd|th))\s+(?:season|series)(?!\w)`,
+  String.raw`${BEFORE}(${NTH})(?:\s+(?:and|&)\s+(?:final|(${NTH})))?\s+(?:season|series)s?(?!\w)`,
   "i",
 );
+/** "Harbor: Book 2: Storm" */
+const BOOK = new RegExp(String.raw`^(.+?):\s*(?:book)\s+(${NUMBER}):`, "i");
+const AFTER_WHOLE = new RegExp(String.raw`^\W*(?:season|series)\s+(${NUMBER})(?!\w)`, "i");
+const HEBREW_SEASON = /^(.+?)\s*[:,–-]\s*עונה(?!\p{L})/u;
 const WHOLE = /^(.+?)(?:\s*[:,–-]\s*|\s+)(?:the\s+)?(?:complete|entire)\s+(?:tv\s+)?series(?!\w)/i;
 
 function numberIn(text: string): number {
@@ -145,12 +161,18 @@ function numberIn(text: string): number {
   return named >= 0 ? named + 1 : Number.parseInt(word, 10);
 }
 
-/** "Lost" and season 1 for "Lost: The Complete First Season". Null when no season is named. */
+/** "Harbor" and season 1 for "Harbor: The Complete First Season". Null when no season is named. */
 export function seriesIn(title: string): { name: string; seasons: number[] } | null {
   const whole = WHOLE.exec(title);
-  if (whole) return { name: whole[1]!, seasons: [] };
-  const match = NTH_SEASON.exec(title) ?? SEASONS.exec(title);
-  if (!match) return null;
+  if (whole) {
+    const season = AFTER_WHOLE.exec(title.slice(whole[0].length));
+    return { name: whole[1]!, seasons: season ? [numberIn(season[1]!)] : [] };
+  }
+  const match = NTH_SEASON.exec(title) ?? SEASONS.exec(title) ?? BOOK.exec(title);
+  if (!match) {
+    const hebrew = HEBREW_SEASON.exec(title);
+    return hebrew && { name: hebrew[1]!, seasons: [] };
+  }
   const from = numberIn(match[2]!);
   const to = match[3] ? numberIn(match[3]) : from;
   const length = to >= from && to - from < 40 ? to - from + 1 : 1;
@@ -164,6 +186,39 @@ const EDITION =
 export function namesOnDisc({ title, originalTitle }: DiscFacts): string[] {
   const names = [title, seriesIn(title)?.name, originalTitle];
   const plain = title.replace(/\s*(?:\([^()]*\)|\[[^[\]]*\])\s*$/, "").trim();
-  names.push(plain, plain.replace(EDITION, ""));
+  names.push(plain, plain.replace(EDITION, ""), title.replace(/:?\s+3-?D$/i, ""));
   return [...new Set(names.filter((name): name is string => Boolean(name)))];
 }
+
+const VOLUME = new RegExp(
+  String.raw`(?:\s*[:,–-]\s*|\s+)(?:dis[ck]|vol(?:ume|\.)?)\s*(?:${NUMBER})(?!\w).*$`,
+  "i",
+);
+const PACKAGE =
+  /(?:\s*[:,–-]\s*|\s+)(?:(?:the|an?)\s+)?(?:(?:complete|entire|original|limited|animated|event|tv)\s+)*(?:mini[ -]?series|series|collection)\W*$/i;
+
+/**
+ * What the series on a disc may be called. Those that are not `sure` leave out so much that the year
+ * must fit too: "Harbor" and "Storm" for "Harbor: Storm".
+ */
+export function seriesNamesOnDisc(disc: DiscFacts): { name: string; isSure: boolean }[] {
+  const named = seriesIn(disc.title)?.name;
+  const plain = (named ?? disc.title).replace(VOLUME, "");
+  const sure = [named, ...namesOnDisc(disc), plain];
+  const short = plain.replace(PACKAGE, "");
+  const [, head, tail] = /^(.+):\s+(.+)$/.exec(short) ?? [];
+  const names = new Map<string, boolean>();
+  for (const name of sure) if (name) names.set(name, true);
+  for (const name of [short, head, tail]) if (name && !names.has(name)) names.set(name, false);
+  return [...names].map(([name, isSure]) => ({ name, isSure }));
+}
+
+/** A disc with only extras, which is neither a movie nor a series. */
+export const isBonus = ({ title }: DiscFacts): boolean =>
+  /\bbonus (?:dis[ck]|features?|materials?)\b|\bspecial features\b|:\s*extras$/i.test(title);
+
+/** The package says that there is more than one movie in it. */
+export const saysSeveral = ({ title, edition }: DiscFacts): boolean =>
+  /\s\/|\/\s|\b(?:double|triple) feature\b|\btrilogy\b|\d[ -](?:film|movie)s?\b/i.test(
+    `${title} ${edition ?? ""}`,
+  );
