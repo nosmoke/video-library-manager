@@ -4,6 +4,8 @@
  * cannot mix.
  */
 import {
+  copyKey,
+  hasOwnVideo,
   historyEntrySchema,
   libraryPath,
   marksOf,
@@ -11,6 +13,7 @@ import {
   profileItemSchema,
   profileLimitsSchema,
   profileSchema,
+  stopKey,
   targetKey,
   watchKey,
   type HistoryEntry,
@@ -20,7 +23,9 @@ import {
   type ProfileItems,
   type ProfileLimits,
   type Stop,
+  type UnclearCopy,
   type ViewableFile,
+  type WatchedChange,
 } from "@vlm/core";
 import {
   arrayRemove,
@@ -38,6 +43,7 @@ import {
   setDoc,
   startAfter,
   updateDoc,
+  where,
   writeBatch,
   type Firestore,
   type FirestoreError,
@@ -215,65 +221,97 @@ export function setMark(
   return batch.commit();
 }
 
-const watchedChange = (keys: readonly string[], at: number | null) => ({
-  watched: Object.fromEntries(keys.map((key) => [key, at ?? deleteField()])),
+const orDeleted = (times: Readonly<Record<string, number | null>>) => ({
+  watched: Object.fromEntries(Object.entries(times).map(([key, at]) => [key, at ?? deleteField()])),
 });
 
 /** The history entry of something marked by hand. Marking it again changes the same one. */
 const byHandId = (target: string, key: string) => `hand_${target}_${key}`;
 
-/**
- * Marks one video as watched or unwatched by hand. This also adds it to the
- * history, or removes the entry that marking it had added; real viewings stay.
- */
-export function setFileWatched(
-  profile: ProfileRef,
-  items: ProfileItems,
-  file: ViewableFile,
-  watched: boolean,
-): Promise<void> {
-  const { target, keys } = marksOf(file);
-  const now = Date.now();
-  const batch = writeBatch(profile.db);
-  mark(batch, profile, target, watchedChange(keys, watched ? now : null));
-  // A mark from before the file was identified would keep it watched.
-  const early = targetKey({ type: "file", id: file.id });
-  if (!watched && target !== early && items.get(early)?.watched[watchKey({ type: "main" })])
-    mark(batch, profile, early, watchedChange([watchKey({ type: "main" })], null));
-
-  const history = doc(historyOf(profile), byHandId(target, keys[0]!));
-  if (watched) {
-    batch.set(history, {
-      fileId: file.id,
-      titleId: file.titleId,
-      watchKey: keys[0]!,
-      startedAt: now,
-      watchedSeconds: null,
-      completed: true,
-      deviceId: null,
-    } satisfies HistoryEntry);
-  } else batch.delete(history);
-  return batch.commit();
-}
+/** Before 0.9.12, all copies of a video shared one entry, under the key of the video. */
+const handKey = (file: ViewableFile) =>
+  hasOwnVideo(file) ? marksOf(file).keys[0]! : copyKey(file);
 
 /**
- * Sets when many parts of one title were watched, such as a season; null means
- * unwatched. This leaves the history alone, where it would only push out what
+ * Saves what changeWatched found. What was marked by hand, such as a movie, is also added to the
+ * history, or the entry that marking it had added is removed; real viewings stay. Marking many
+ * parts of a title, such as a season, leaves the history alone, where it would only push out what
  * was really watched.
  */
-export function setWatchedTimes(
+export function saveWatched(
   profile: ProfileRef,
-  target: string,
-  times: Readonly<Record<string, number | null>>,
+  change: WatchedChange,
+  byHand: readonly ViewableFile[] = [],
 ): Promise<void> {
-  if (Object.keys(times).length === 0) return Promise.resolve();
+  if (change.size === 0) return Promise.resolve();
   const batch = writeBatch(profile.db);
-  const watched = Object.fromEntries(
-    Object.entries(times).map(([key, at]) => [key, at ?? deleteField()]),
-  );
-  mark(batch, profile, target, { watched });
+  for (const [target, times] of change) mark(batch, profile, target, orDeleted(times));
+  const removed = new Set<string>();
+  for (const file of byHand) {
+    const { target, keys } = marksOf(file);
+    const times = change.get(target) ?? {};
+    const at = times[handKey(file)] ?? null;
+    if (at === null) {
+      removed.add(byHandId(target, handKey(file)));
+      if (times[keys[0]!] === null) removed.add(byHandId(target, keys[0]!));
+    } else
+      batch.set(doc(historyOf(profile), byHandId(target, handKey(file))), {
+        fileId: file.id,
+        titleId: file.titleId,
+        watchKey: keys[0]!,
+        startedAt: at,
+        watchedSeconds: null,
+        completed: true,
+        deviceId: null,
+      } satisfies HistoryEntry);
+  }
+  for (const id of removed) batch.delete(doc(historyOf(profile), id));
   return batch.commit();
 }
+
+/** The most that one query may ask for. */
+const IDS_IN_QUERY = 30;
+
+/**
+ * Gives the marks from before 0.9.12 to the files that were watched, as far as the history knows.
+ * The others stay with the file that markCopies chose.
+ */
+export async function settleCopies(
+  profile: ProfileRef,
+  unclear: readonly UnclearCopy[],
+): Promise<void> {
+  const ids = [...new Set(unclear.flatMap(({ fileIds }) => fileIds))];
+  const viewings: HistoryEntry[] = [];
+  for (let start = 0; start < ids.length; start += IDS_IN_QUERY) {
+    const some = ids.slice(start, start + IDS_IN_QUERY);
+    const found = await getDocs(query(historyOf(profile), where("fileId", "in", some)));
+    // Without a connection, the history looks empty.
+    if (found.metadata.fromCache) return;
+    for (const record of found.docs) {
+      const entry = historyEntrySchema.safeParse(record.data()).data;
+      if (entry?.completed) viewings.push(entry);
+    }
+  }
+  const changes = new Map<string, Record<string, number>>();
+  for (const { target, at, fileIds, chosen } of unclear) {
+    const times = changes.get(target) ?? {};
+    changes.set(target, times);
+    const seen = viewings.filter(({ fileId }) => fileId !== null && fileIds.includes(fileId));
+    for (const { fileId, startedAt } of seen) {
+      const key = copyKey({ id: fileId! });
+      times[key] = Math.max(times[key] ?? 0, Math.min(startedAt, at));
+    }
+    if (seen.length === 0) for (const id of chosen) times[copyKey({ id })] = at;
+  }
+  const all = [...changes];
+  for (let start = 0; start < all.length; start += WRITES_AT_ONCE) {
+    const batch = writeBatch(profile.db);
+    for (const [target, times] of all.slice(start, start + WRITES_AT_ONCE))
+      mark(batch, profile, target, { watched: times });
+    await batch.commit();
+  }
+}
+const WRITES_AT_ONCE = 200;
 
 /** Notes that a video was started, so that it is in the history whatever happens next. */
 export function startViewing(
@@ -303,8 +341,11 @@ export function setStop(
 ): Promise<void> {
   const { target, keys } = marksOf(file);
   const batch = writeBatch(profile.db);
-  mark(batch, profile, target, { stopped: { [keys[0]!]: stop ?? deleteField() } });
-  // One from before the file was identified would come back.
+  const stopped = { [stopKey(file)]: stop ?? deleteField() };
+  // One from before 0.9.12, or from before the file was identified, would come back.
+  if (!stop && items.get(target)?.stopped[keys[0]!]?.fileId === file.id)
+    stopped[keys[0]!] = deleteField();
+  mark(batch, profile, target, { stopped });
   const early = targetKey({ type: "file", id: file.id });
   if (!stop && target !== early && items.get(early)?.stopped[watchKey({ type: "main" })])
     mark(batch, profile, early, { stopped: { [watchKey({ type: "main" })]: deleteField() } });
@@ -330,12 +371,16 @@ export function endViewing(
   const now = Date.now();
   if (completed)
     mark(batch, profile, target, {
-      ...watchedChange(keys, now),
-      stopped: { [keys[0]!]: deleteField() },
+      ...orDeleted(
+        Object.fromEntries(
+          [...keys, ...(hasOwnVideo(file) ? [] : [copyKey(file)])].map((key) => [key, now]),
+        ),
+      ),
+      stopped: { [stopKey(file)]: deleteField() },
     });
   else if (place)
     mark(batch, profile, target, {
-      stopped: { [keys[0]!]: { ...place, fileId: file.id, at: now } satisfies Stop },
+      stopped: { [stopKey(file)]: { ...place, fileId: file.id, at: now } satisfies Stop },
     });
   return batch.commit();
 }

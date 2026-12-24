@@ -1,5 +1,6 @@
 import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
 import {
+  changeWatched,
   libraryPath,
   profileSchema,
   targetKey,
@@ -12,6 +13,7 @@ import {
   getDocs,
   memoryLocalCache,
   memoryLruGarbageCollector,
+  serverTimestamp,
   setDoc,
   type Firestore,
 } from "firebase/firestore";
@@ -69,6 +71,23 @@ const file = (more: Partial<ViewableFile> = {}): ViewableFile => ({
   ...more,
 });
 const profile = (db: Firestore, profileId = "p") => ({ db, uid: UID, profileId });
+/** Marks one file by hand, as the buttons do. */
+const setFileWatched = (
+  ref: ReturnType<typeof profile>,
+  items: ProfileItems,
+  one: ViewableFile,
+  watched: boolean,
+  others: ViewableFile[] = [],
+) => {
+  const files = [one, ...others].map((each) => ({
+    ...each,
+    path: `${each.id}.mkv`,
+    addedAt: 0,
+    missing: false,
+  }));
+  const times = new Map([[one.id, watched ? Date.now() : null]]);
+  return profiles.saveWatched(ref, changeWatched(items, files, times), [one]);
+};
 const failed = (error: unknown) => {
   throw error;
 };
@@ -104,7 +123,7 @@ test("two devices starting at once make one first profile", async () => {
 test("profiles stay separate", async () => {
   const db = device();
   await profiles.setMark(profile(db, "ann"), "title_t", "favoriteAt", true);
-  await profiles.setFileWatched(profile(db, "ann"), new Map(), file(), true);
+  await setFileWatched(profile(db, "ann"), new Map(), file(), true);
   await profiles.setMark(profile(db, "ben"), "title_t", "wishlistAt", true);
 
   const [ann, ben] = [follow(db, "ann"), follow(db, "ben")];
@@ -129,12 +148,12 @@ test("two devices can mark different episodes of one series", async () => {
   const episode = (number: number) =>
     file({ id: `f${number}`, type: "episode", season: 1, episode: number });
   await Promise.all([
-    profiles.setFileWatched(profile(a), new Map(), episode(1), true),
-    profiles.setFileWatched(profile(b), new Map(), episode(2), true),
+    setFileWatched(profile(a), new Map(), episode(1), true),
+    setFileWatched(profile(b), new Map(), episode(2), true),
   ]);
   const seen = follow(a);
-  await seen.has((items) => Object.keys(items.get("title_t")?.watched ?? {}).length === 2);
-  await profiles.setFileWatched(profile(b), new Map(), episode(1), false);
+  await seen.has((items) => Object.keys(items.get("title_t")?.watched ?? {}).length === 4);
+  await setFileWatched(profile(b), new Map(), episode(1), false);
   await seen.has((items) => items.get("title_t")?.watched.s1e1 === undefined);
   expect(seen.get()!.get("title_t")!.watched).toHaveProperty("s1e2");
   seen.stop();
@@ -210,7 +229,7 @@ test("where a video was stopped is saved with one write, and forgotten when it i
   };
   const place = { seconds: 2590, durationSeconds: 6000 };
   const seen = follow(elsewhere);
-  const stopOnAnotherPc = () => seen.get()?.get("title_t")?.stopped.main;
+  const stopOnAnotherPc = () => seen.get()?.get("title_t")?.stopped["f:f"];
   const end = (completed: boolean, where: typeof place | null) =>
     profiles.endViewing(profile(here), "h", file(), report, completed, where);
 
@@ -238,19 +257,74 @@ test("marking by hand adds one entry, and unmarking removes only that one", asyn
   const db = device();
   await profiles.startViewing(profile(db), file(), "pc").saved;
   const early = targetKey({ type: "file", id: "f" });
-  await profiles.setFileWatched(profile(db), new Map(), file({ titleId: null }), true);
+  await setFileWatched(profile(db), new Map(), file({ titleId: null }), true);
   const seen = follow(db);
   await seen.has((items) => items.has(early));
   // The file has been identified since, so its first mark is under the file.
-  await profiles.setFileWatched(profile(db), seen.get()!, file(), true);
-  await profiles.setFileWatched(profile(db), seen.get()!, file(), true);
+  await setFileWatched(profile(db), seen.get()!, file(), true);
+  await setFileWatched(profile(db), seen.get()!, file(), true);
   expect((await profiles.readHistory(profile(db))).entries).toHaveLength(3);
   await seen.has((items) => items.get("title_t")?.watched.main !== undefined);
 
-  await profiles.setFileWatched(profile(db), seen.get()!, file(), false);
+  await setFileWatched(profile(db), seen.get()!, file(), false);
   await seen.has((items) => [...items.values()].every((item) => item.watched.main === undefined));
   const { entries } = await profiles.readHistory(profile(db));
   expect(entries.filter((entry) => !entry.completed)).toHaveLength(1);
+  seen.stop();
+});
+
+test("each copy of a movie has its own mark, place and entry in the history", async () => {
+  const db = device();
+  const [cut, other] = [file({ id: "cut" }), file({ id: "other" })];
+  const seen = follow(db);
+  const report = {
+    openSeconds: 100, handedOver: false, playedSeconds: 90,
+    furthestSeconds: 95, stoppedSeconds: 95, durationSeconds: 100,
+  }; // prettier-ignore
+  const watched = () => Object.keys(seen.get()?.get("title_t")?.watched ?? {}).toSorted();
+  await profiles.endViewing(profile(db), "h", cut, report, true);
+  await seen.has(() => watched().length === 2);
+  expect(watched()).toEqual(["f:cut", "main"]);
+  await setFileWatched(profile(db), seen.get()!, other, true, [cut]);
+  await seen.has(() => watched().length === 3);
+  const place = { seconds: 2590, durationSeconds: 6000 };
+  await profiles.endViewing(profile(db), "h2", other, report, false, place);
+  await seen.has((items) => items.get("title_t")?.stopped["f:other"] !== undefined);
+
+  await setFileWatched(profile(db), seen.get()!, other, false, [cut]);
+  await seen.has(() => watched().length === 2);
+  expect(watched()).toEqual(["f:cut", "main"]);
+  const { entries } = await profiles.readHistory(profile(db));
+  expect(entries.map(({ id }) => id)).not.toContain("hand_title_t_f:other");
+  seen.stop();
+});
+
+test("marks from before 0.9.12 go to the files that the history knows", async () => {
+  const db = device();
+  const history = (id: string, fileId: string, startedAt: number, completed = true) =>
+    setDoc(doc(db, libraryPath(UID, "profiles", "p", "history", id)), {
+      fileId, titleId: "t", watchKey: "main", startedAt, completed,
+    }); // prettier-ignore
+  await history("1", "b", 7);
+  await history("2", "a", 8, false);
+  const old = (target: string) =>
+    setDoc(
+      doc(db, libraryPath(UID, "profiles", "p", "items", target)),
+      { watched: { main: 9 }, updatedAt: 1, syncedAt: serverTimestamp() },
+    ); // prettier-ignore
+  await old("title_t");
+  await old("title_u");
+  const unclear = (target: string, fileIds: string[]) => ({
+    target, key: "main", at: 9, fileIds, chosen: [fileIds[0]!],
+  }); // prettier-ignore
+  await profiles.settleCopies(profile(db), [
+    unclear("title_t", ["a", "b"]),
+    unclear("title_u", ["c", "d"]),
+  ]);
+  const seen = follow(db);
+  await seen.has((items) => items.size === 2);
+  expect(seen.get()!.get("title_t")!.watched).toEqual({ main: 9, "f:b": 7 });
+  expect(seen.get()!.get("title_u")!.watched).toEqual({ main: 9, "f:c": 9 });
   seen.stop();
 });
 
