@@ -131,6 +131,16 @@ test("filters and sorting change the address and what is shown", async ({ page }
   await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
 });
 
+test("a filter finds Dolby Atmos", async ({ page }) => {
+  await open(page, "movies?sound=Dolby+Atmos");
+  const wanted = movies.filter((m) => m.audio?.some((track) => track.endsWith("Atmos")));
+  expect(wanted.length).toBeGreaterThan(0);
+  await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
+  await cards(page).first().click();
+  // Another copy of the movie may not have it.
+  await expect(page.getByText("English 5.1 Atmos", { exact: true }).first()).toBeVisible();
+});
+
 test("each page opens with the sort last used on it", async ({ page }) => {
   await open(page, "movies");
   const sort = page.getByLabel("Sort by");

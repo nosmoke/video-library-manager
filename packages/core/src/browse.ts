@@ -1,7 +1,7 @@
 /** Sections, filters and sorting for the poster grid. */
 import type { Item } from "./catalog.ts";
 import type { TitleKind } from "./format.ts";
-import { languageName, trackLanguages } from "./tracks.ts";
+import { languageName, SOUNDS, trackLanguages, trackSounds } from "./tracks.ts";
 
 export const SECTIONS = {
   movies: (item: Item) => item.kind === "movie",
@@ -103,6 +103,12 @@ export const FACETS: Facet[] = [
     id: "audio",
     label: "Audio language",
     values: (item) => languagesOr("No audio", item.audio),
+  },
+  {
+    id: "sound",
+    label: "Sound",
+    values: (item) => trackSounds(item.audio ?? []),
+    order: SOUNDS,
   },
   {
     id: "subtitles",

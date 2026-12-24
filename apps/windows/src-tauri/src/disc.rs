@@ -277,6 +277,7 @@ mod tests {
             codec: Some(codec.into()),
             channels: Some(channels),
             title: title.map(Into::into),
+            atmos: false,
         };
         assert_eq!(
             tracks.audio,

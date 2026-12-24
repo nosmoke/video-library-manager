@@ -157,6 +157,8 @@ export const audioTrackSchema = z.looseObject({
   /** With the bass channel, so 6 means 5.1. */
   channels: count.nullable().default(null),
   title: z.string().nullable().default(null),
+  /** Dolby Atmos. False also when nobody has looked. */
+  atmos: z.boolean().default(false),
 });
 export type AudioTrack = z.infer<typeof audioTrackSchema>;
 

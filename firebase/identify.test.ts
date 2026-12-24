@@ -79,7 +79,7 @@ const found = (...fileIds: string[]) => [
 test("a file, its title and both index entries are saved together", async () => {
   await addFile("a");
   const [one] = found("a", "deleted-meanwhile");
-  const audio = [{ language: "en", codec: "AC-3", channels: 6, title: null }];
+  const audio = [{ language: "en", codec: "AC-3", channels: 6, title: null, atmos: true }];
   const links = one!.links.map((item) => ({ ...item, tracks: { audio, subtitles: [] } }));
   await save.saveIdentified(store, [{ ...one!, links }], 9);
   expect(await read("files", "a")).toMatchObject({
@@ -93,7 +93,7 @@ test("a file, its title and both index entries are saved together", async () => 
     titleId: "t",
     needsReview: true,
     path: "a.mkv",
-    audio: ["en 5.1"],
+    audio: ["en 5.1 Atmos"],
     subtitles: [],
   });
   expect(unpackTitle(await titleEntry("t"))).toMatchObject({ name: "The Matrix", tmdb: "m603" });

@@ -6,7 +6,7 @@ import type { FileEntry } from "./compact-index.ts";
 import { isDisc, isPartOf } from "./discs.ts";
 import { newFileId } from "./ids.ts";
 import { isInFolder, pathKey } from "./paths.ts";
-import type { Tracks, TracksInside } from "./tracks.ts";
+import { mayHaveAtmos, type Tracks, type TracksInside } from "./tracks.ts";
 
 /** What listing a folder tells about a video. */
 export interface ListedFile {
@@ -30,6 +30,8 @@ export interface FileFacts extends Content {
   height: number | null;
   /** Null for a format that cannot be read. Missing if an older version opened the file. */
   tracks?: TracksInside | null;
+  /** Whether the version that opened the file can tell Dolby Atmos. */
+  atmosRead?: boolean;
 }
 
 export interface ListedRoot {
@@ -204,6 +206,10 @@ export function needsTracks(
   const saved = subtitles?.filter((language) => language.endsWith("+")) ?? [];
   return expected.toSorted().join() !== saved.toSorted().join();
 }
+
+/** Whether an older version saved the audio of a file without looking for Dolby Atmos. */
+export const needsAtmos = ({ missing, audio }: FileEntry, facts: FileFacts | undefined): boolean =>
+  !missing && facts !== undefined && !facts.atmosRead && mayHaveAtmos(audio);
 
 /**
  * Compares the folders with the library:

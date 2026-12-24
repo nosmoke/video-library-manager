@@ -3,8 +3,9 @@
 //! writes them; packages/core/src/tracks.ts makes them comparable.
 
 mod avi;
+pub mod dolby;
 mod mp4;
-mod mpeg_ts;
+pub mod mpeg_ts;
 mod wmv;
 
 use crate::matroska;
@@ -27,6 +28,8 @@ pub struct Audio {
     pub codec: Option<String>,
     pub channels: Option<u32>,
     pub title: Option<String>,
+    /// False also when it could not be found out.
+    pub atmos: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -115,7 +118,7 @@ mod tests {
             language: language.map(Into::into),
             codec: Some(codec.into()),
             channels,
-            title: None,
+            ..Audio::default()
         }
     }
     fn subtitles(language: &str, format: &str) -> Subtitles {
@@ -178,6 +181,17 @@ mod tests {
         }
     }
 
+    /// The first track of these samples has the mark of Atmos, and the second does not.
+    /// ffmpeg made them, and names the first one "Dolby Digital Plus + Dolby Atmos" too.
+    #[test]
+    fn finds_atmos_in_each_format() {
+        for name in ["atmos.mkv", "atmos.mp4", "atmos.m2t"] {
+            let tracks = read_from(&mut Cursor::new(sample(name))).expect(name);
+            let atmos: Vec<_> = tracks.audio.iter().map(|track| track.atmos).collect();
+            assert_eq!(atmos, [true, false], "{name}");
+        }
+    }
+
     #[test]
     fn an_unknown_format_is_not_a_video_without_tracks() {
         for data in [vec![], vec![7; 5000], b"RIFF1234WAVE".to_vec()] {
@@ -193,6 +207,9 @@ mod tests {
             "tracks.m2t",
             "tracks.avi",
             "tracks.wmv",
+            "atmos.mkv",
+            "atmos.mp4",
+            "atmos.m2t",
         ] {
             let whole = sample(name);
             // Where each format keeps its list of tracks.

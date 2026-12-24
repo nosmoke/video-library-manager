@@ -16,6 +16,7 @@ import {
   isUnchanged,
   markerFileSchema,
   matchSubtitles,
+  needsAtmos,
   needsTracks,
   newFileId,
   partsOfDiscs,
@@ -502,8 +503,9 @@ export class Scanner {
 
   /**
    * Reads the audio tracks and subtitles of known videos where they are not
-   * saved yet, or where a subtitle file came or went. Returns how many videos
-   * have to wait for tomorrow.
+   * saved yet, or where a subtitle file came or went. Then looks for Dolby
+   * Atmos in videos that an older version read; only those that have it are
+   * written. Returns how many videos have to wait for tomorrow.
    */
   private async followTracks(
     writer: FileWriter,
@@ -515,6 +517,7 @@ export class Scanner {
     const library = this.library!;
     const places = filesByPlace(library);
     const wanted: (readonly [string, FileEntry])[] = [];
+    const unsure: (readonly [string, FileEntry])[] = [];
     for (const { rootId, files } of roots)
       for (const { path } of files) {
         const place = placeKey(rootId, path);
@@ -523,32 +526,45 @@ export class Scanner {
         const entry = library.get(id)!;
         if (needsTracks(entry, facts.get(place), shortSubtitles(beside.get(place) ?? [])))
           wanted.push([id, entry]);
+        else if (needsAtmos(entry, facts.get(place))) unsure.push([id, entry]);
       }
+    const needed = wanted.length;
+    // The names that promise it go first, so that a person soon sees it.
+    const order = ([id, { path }]: readonly [string, FileEntry]) =>
+      `${/\batmos\b/i.test(path) ? 0 : 1}${shardOf(id)}`;
     wanted.sort(([a], [b]) => shardOf(a).localeCompare(shardOf(b)));
+    wanted.push(...unsure.toSorted((a, b) => order(a).localeCompare(order(b))));
 
     const { folders, locations } = this.parts;
     for (let done = 0; done < wanted.length; done += TRACKS_PER_BATCH) {
       this.checkStopped();
       if (Math.min(this.writesLeft(), this.parts.room().reads) < TRACKS_PER_BATCH + SMALLEST_ROOM)
-        return wanted.length - done;
+        // Looking for Atmos is never a reason to wait; the next scan goes on with it.
+        return Math.max(0, needed - done);
       const batch = wanted.slice(done, done + TRACKS_PER_BATCH);
       const progress = { state: "tracks", done, total: wanted.length } as const;
       this.show({ ...progress, stalled: false });
       const found = await readTracks(batch, folders.readTracks, locations());
+      const read: string[] = [];
       for (const [id, { rootId, path, audio, subtitles }] of batch) {
         const tracks = found.get(id);
         if (!tracks) continue;
-        const known = facts.get(placeKey(rootId, path));
+        const place = placeKey(rootId, path);
+        read.push(place);
+        const known = facts.get(place);
         // Remembered, so that a format that cannot be read is not opened in each scan.
         if (known && tracks.audio === null) known.tracks = null;
         const now = shortTracks(tracks);
         if (String(now.audio) === String(audio) && String(now.subtitles) === String(subtitles))
           found.delete(id);
       }
-      if (found.size === 0) continue;
       try {
-        await this.confirmed(progress, () => writer.saveTracks(found));
+        if (found.size > 0) await this.confirmed(progress, () => writer.saveTracks(found));
         counts.tracks += found.size;
+        for (const place of read) {
+          const known = facts.get(place);
+          if (known) known.atmosRead = true;
+        }
       } catch (error) {
         if (error instanceof Stopped) throw error;
         // The rest of the scan is saved. The next one tries this again.
@@ -601,7 +617,7 @@ export class Scanner {
           if ("error" in answer) {
             facts.delete(place);
             problems.push({ rootId, path, reason: answer.error });
-          } else facts.set(place, answer);
+          } else facts.set(place, { ...answer, atmosRead: true });
         });
         done += some.length;
         await this.remember(uid, { facts, saved });

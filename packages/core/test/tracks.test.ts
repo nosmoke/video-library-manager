@@ -4,7 +4,11 @@ import {
   fileSchema,
   languageTag,
   matchSubtitles,
+  mayHaveAtmos,
   packFile,
+  trackLanguages,
+  trackNames,
+  trackSounds,
   unpackFile,
 } from "../src/index.ts";
 
@@ -132,6 +136,36 @@ test("the index holds the languages in short", () => {
   const entry = unpackFile(packFile(file(tracks)));
   expect(entry.audio).toEqual(["en 5.1", "und 2.0", "he", "de 3.0"]);
   expect(entry.subtitles).toEqual(["he", "en+"]);
+});
+
+test("Dolby Atmos is kept in the record and in the index", () => {
+  const tracks = describeTracks({
+    audio: [
+      { ...audio("eng", 6), atmos: true },
+      { ...audio("eng", null), atmos: true },
+      { ...audio("heb", 8), atmos: false },
+    ],
+    subtitles: [],
+  });
+  expect(tracks.audio?.map(({ atmos }) => atmos)).toEqual([true, true, false]);
+  const { audio: short } = unpackFile(packFile(file(tracks)));
+  expect(short).toEqual(["en 5.1 Atmos", "en Atmos", "he 7.1"]);
+  expect(trackNames({ audio: short, subtitles: null }).audio).toEqual([
+    "English 5.1 Atmos",
+    "English Atmos",
+    "Hebrew 7.1",
+  ]);
+  expect(trackLanguages(short!)).toEqual(["English", "Hebrew"]);
+  expect(trackSounds(short!)).toEqual(["5.1", "Dolby Atmos", "7.1"]);
+  expect(trackSounds(["en 2.0", "und", "he 3.0"])).toEqual(["Stereo"]);
+});
+
+test("only surround sound can turn out to be Dolby Atmos", () => {
+  expect(mayHaveAtmos(["en 2.0", "he 5.1"])).toBe(true);
+  // How many channels it has is not known.
+  expect(mayHaveAtmos(["en"])).toBe(true);
+  for (const known of [null, [], ["en 2.0", "he 1.0"], ["en 5.1 Atmos", "he 5.1"]])
+    expect(mayHaveAtmos(known)).toBe(false);
 });
 
 test("none is not the same as not known", () => {
