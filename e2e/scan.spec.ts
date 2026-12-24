@@ -154,7 +154,7 @@ test("the usage counts match what the database received", async ({ page }) => {
   );
 });
 
-test("a scan pauses at 80% of the daily writes", async ({ page }) => {
+test("a scan pauses at 90% of the daily writes", async ({ page }) => {
   await putVideos(
     folder,
     Array.from({ length: 300 }, (_, n) => `Video ${n}.mkv`),
@@ -165,7 +165,7 @@ test("a scan pauses at 80% of the daily writes", async ({ page }) => {
   // The page is loaded again below, which would cut off a write that is still being sent.
   const uid = await ownerId();
   await expect.poll(async () => (await list(`libraries/${uid}/roots`)).length).toBe(1);
-  await setUsedWrites(page, 15_800);
+  await setUsedWrites(page, 17_800);
 
   await page.getByRole("button", { name: "Scan now" }).click();
   await expect(page.getByText(/Paused to stay within .* [\d,]+ videos are left/)).toBeVisible();

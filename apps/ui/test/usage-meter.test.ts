@@ -72,7 +72,7 @@ test("totals add other devices and never count this one twice", () => {
   expect(meter.get().today.writes).toBe(110);
   expect(meter.get().month).toMatchObject({ writes: 119, downloadedBytes: 55 });
   expect(meter.room()).toMatchObject({
-    writes: 15_890,
+    writes: 17_890,
     resetsAt: new Date("2026-12-24T08:00:00Z"),
   });
 });
