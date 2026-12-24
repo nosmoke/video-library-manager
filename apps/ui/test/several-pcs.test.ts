@@ -211,6 +211,21 @@ test.each<[string, boolean, Parameters<typeof isScanDue>]>([
     false,
     [{ hours: 6, locations: { a: "D:" } }, new Map([["a", root()]]), NOW - HOUR, NOW],
   ],
+  [
+    "not that long ago, but by an older version",
+    true,
+    [{ hours: 8, locations: { a: "D:" }, isUpdated: true }, new Map([["a", root()]]), null, NOW],
+  ],
+  [
+    "already started by the new version",
+    false,
+    [
+      { hours: 8, locations: { a: "D:" }, isUpdated: true },
+      new Map([["a", root()]]),
+      NOW - HOUR,
+      NOW,
+    ],
+  ],
   ["only on another PC", false, [{ hours: 6, locations: {} }, new Map([["a", root()]]), null, NOW]],
   [
     "never scanned",

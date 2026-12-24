@@ -1,4 +1,5 @@
 import { formatMoment, formatNumber, plural } from "./text.ts";
+import { useRunnerState } from "./identify/identifier.ts";
 import { useLibrary } from "./library-index.ts";
 import { useLocalSettings } from "./local-settings.ts";
 import { scanner, useScanStatus, type ScanResult, type ScanStatus } from "./scanner.ts";
@@ -38,12 +39,6 @@ function describe(status: ScanStatus): string {
     case "removing":
       return `Removing from the library: ${progress}`;
     case "paused":
-      if (status.yields)
-        return (
-          `Paused, because new videos are being identified first within today’s free Firebase limit. ` +
-          `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +
-          `It continues by itself after that, or else ${formatMoment(new Date(status.until))}.`
-        );
       return (
         `Paused to stay within today’s free Firebase limit. ` +
         `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +
@@ -61,6 +56,7 @@ export function ScanControls() {
   const status = useScanStatus();
   const { rootLocations } = useLocalSettings();
   const { ready } = useLibrary();
+  const { waitsForScan } = useRunnerState();
   if (Object.keys(rootLocations).length === 0 && !isWorking(status)) return null;
   const text = describe(status);
   return (
@@ -86,6 +82,7 @@ export function ScanControls() {
         )}
         {/* Not announced for every number, which would never stop. */}
         <p role={isWorking(status) ? undefined : "status"}>{text}</p>
+        {waitsForScan && <p className="hint">New videos are identified after the scan.</p>}
         {"stalled" in status && status.stalled && (
           <p role="status">
             Firebase has not answered for a while. Check the internet connection. If it works, the

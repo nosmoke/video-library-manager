@@ -162,7 +162,6 @@ test("ignored videos are not identified, get no still and are not reviewed", asy
   expect(asked.flat()).toEqual(["Movies/Good.mkv"]);
   expect(saved).toHaveLength(1);
   expect(still).not.toHaveBeenCalled();
-  expect(runner.waits()).toBe(false);
 });
 
 test("tracks that are not known yet are saved together with the identification", async () => {
@@ -342,14 +341,90 @@ test("it stops before the daily limit without asking Claude, and goes on after t
   const runner = new Runner();
   runner.connect(backend);
   runner.update(library({ a: file("A.mkv") }), true);
-  expect(runner.waits()).toBe(true);
   await runner.start();
   expect(asked).toEqual([]);
-  expect(runner.waits()).toBe(true);
   expect(runner.getState().problem?.reason).toBe("daily-limit");
   writes = 10_000;
   await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
   expect(asked).toHaveLength(1);
+});
+
+test("a scan goes first, also in the middle, and nothing is lost or asked twice", async () => {
+  let isScanNext = true;
+  const many = Object.fromEntries(
+    Array.from({ length: 300 }, (_, i) => [`f${i}`, file(`Movie ${1000 + i}.mkv`)]),
+  );
+  const { backend, saved, asked } = fakeBackend();
+  const { ask } = backend;
+  backend.ask = (items, names) => {
+    isScanNext = asked.length < 3;
+    return ask(items, names);
+  };
+  const runner = new Runner(() => isScanNext);
+  runner.connect(backend);
+  runner.update(library(many), true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toEqual([]);
+  expect(runner.getState()).toMatchObject({ waitsForScan: true, working: null, problem: null });
+
+  isScanNext = false;
+  await vi.advanceTimersByTimeAsync(5_000);
+  // Another scan became due during the first round, which is still saved.
+  await vi.waitFor(() => expect(runner.getState().waitsForScan).toBe(true));
+  expect(saved).toHaveLength(120);
+  isScanNext = false;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.waitFor(() => expect(new Set(saved).size).toBe(300));
+  expect(asked.flat()).toHaveLength(300);
+  expect(runner.getState().waitsForScan).toBe(false);
+});
+
+test("updates for new features come before new videos, and one that fails holds up nothing", async () => {
+  const order: string[] = [];
+  const { backend, saved } = fakeBackend();
+  const { ask, settings } = backend;
+  const log =
+    <T>(name: string, result: () => Promise<T>) =>
+    () => {
+      order.push(name);
+      return result();
+    };
+  const show = (id: number) => ({
+    tmdb: { type: "movie", id, posterPath: "/p.jpg", fetchedAt: 1 },
+  });
+  const details = () => Promise.reject(new Error("odd answer"));
+  Object.assign(backend, {
+    settings: async () => ({
+      ...(await settings()),
+      findConcerts: true,
+      sources: { tmdb: { search: () => Promise.resolve([]), details }, tvmaze: {} },
+    }),
+    askConcerts: log("concerts", () => Promise.resolve([])),
+    song: log("song", () => Promise.resolve(noSong(1))),
+    toRefresh: log("refresh", () => Promise.resolve([])),
+    ask: (...all: Parameters<typeof ask>) => {
+      order.push("identify");
+      return ask(...all);
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {
+        a: file("A.mkv"),
+        m: file("M.mkv", { titleId: "m" }),
+        s: file("S.mkv", { titleId: "s", type: "music-video" }),
+      },
+      { m: title("M", show(8)), s: title("S", { kind: "music-video", performer: "P" }) },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(order).toEqual(["concerts", "song", "identify", "refresh"]);
+  expect(saved).toEqual(["a"]);
+  // Said at the end, and not kept quiet.
+  expect(runner.getState().problem?.message).toBe("odd answer");
 });
 
 test("a limit of the Claude plan is retried, and a missing sign-in waits for the person", async () => {
@@ -363,7 +438,6 @@ test("a limit of the Claude plan is retried, and a missing sign-in waits for the
     runner.update(library({ a: file("A.mkv") }), true);
     await runner.start();
     expect(runner.getState().retryAt !== null).toBe(retries);
-    expect(runner.waits()).toBe(false); // so that a scan may use the whole day
     await vi.advanceTimersByTimeAsync(31 * 60_000);
     expect(ask).toHaveBeenCalledTimes(retries ? 2 : 1);
     runner.stop();

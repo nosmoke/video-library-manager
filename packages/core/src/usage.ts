@@ -23,8 +23,6 @@ export const STORAGE_LIMIT = 2 ** 30;
 
 /** Work in the background stops here, so that browsing and history keep working. */
 export const BACKGROUND_SHARE = 0.9;
-/** A scan leaves the rest of that to identification while videos wait for it. */
-export const SCAN_SHARE_WHILE_IDENTIFYING = 0.4;
 
 export function addCounts(a: Counts, b: Partial<Counts>): Counts {
   return {
