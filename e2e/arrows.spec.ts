@@ -255,6 +255,8 @@ test("the arrow keys reach everything on every page", async ({ page }) => {
     await page.waitForTimeout(150);
     await open();
     await expect(page.locator("dialog:modal")).toBeVisible();
+    // Some fields wait for their record.
+    await expect(page.locator("dialog:modal select:disabled")).toHaveCount(0);
     const name = await page.locator("dialog:modal").getAttribute("aria-label");
     const found = await unreached(page);
     if (found.length > 0) missed[`${address}, ${name}`] = found.slice(0, 5);
