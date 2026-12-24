@@ -2,6 +2,7 @@
 import {
   FACETS,
   discFacet,
+  stopOf,
   targetKey,
   watchedAt,
   type EpisodeInfo,
@@ -10,6 +11,7 @@ import {
   type Gap,
   type Item,
   type ItemTarget,
+  type Stop,
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
 import { useCatalog } from "./catalog.ts";
@@ -18,13 +20,19 @@ import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { can } from "./platform.ts";
 import { Icon } from "./shell.tsx";
-import { formatDay } from "./text.ts";
+import { useLocalSettings } from "./local-settings.ts";
+import { canResume } from "./playback.ts";
+import { formatDay, formatDuration } from "./text.ts";
 import {
   commands,
+  describeStop,
   episodeLabel,
+  isNextStopped,
   isWatched,
+  nextFile,
   nextOf,
-  nextVideo,
+  partLabel,
+  stoppedIn,
   useWatching,
   type LibraryFile,
 } from "./watching.ts";
@@ -56,6 +64,22 @@ export function ItemMarks({ target }: { target: ItemTarget }) {
   );
 }
 
+/** How far a video was watched, for one that was stopped in the middle. */
+export function StopBar({ target }: { target: ItemTarget }) {
+  const { library, watching } = useCommands();
+  const stopped = stoppedIn(library, watching.items, target);
+  return stopped && <Bar stop={stopped.stop} />;
+}
+
+function Bar({ stop }: { stop: Stop }) {
+  if (!stop.durationSeconds) return null;
+  return (
+    <span className="stop-bar" role="img" aria-label={`Stopped at ${describeStop(stop)}`}>
+      <span style={{ width: `${Math.min(100, (stop.seconds / stop.durationSeconds) * 100)}%` }} />
+    </span>
+  );
+}
+
 /** Shown when every movie of a film series is watched. */
 export function FilmSeriesMark({ series }: { series: FilmSeries }) {
   const { library, watching } = useCommands();
@@ -74,11 +98,14 @@ export function ItemActions({
   target,
   episodes,
   inShort = false,
+  isNext = false,
   children,
 }: {
   target: ItemTarget;
   /** Only the buttons, and those that switch something without a word. */
   inShort?: boolean;
+  /** Offers what comes next in a series, also when another episode was stopped in the middle. */
+  isNext?: boolean;
   /** The episode list of a series, where it is loaded anyway. */
   episodes?: readonly EpisodeInfo[] | undefined;
   /** One more button. */
@@ -86,20 +113,23 @@ export function ItemActions({
 }) {
   const { library, watching, act } = useCommands();
   const { items, ready } = watching;
+  const { player } = useLocalSettings();
   const item = items.get(targetKey(target));
   const series = target.type === "title" && library.titles.get(target.id)?.kind === "series";
   const next = series ? nextOf(library, items, target, episodes) : null;
-  const other = next?.state === "none" ? nextVideo(library, items, target) : null;
-  const playLabel =
-    next?.state === "play"
-      ? `${next.started ? "Play next:" : "Play"} ${episodeLabel(next.episode)}`
-      : other
-        ? other.started
-          ? "Play the next video"
-          : "Play"
-        : next === null
-          ? "Play"
-          : null;
+  const following = next && nextFile(library, items, target, next);
+  const nextLabel =
+    next === null
+      ? "Play"
+      : following &&
+        (next.state === "play"
+          ? `${following.started ? "Play next:" : "Play"} ${episodeLabel(next.episode)}`
+          : following.started
+            ? "Play the next video"
+            : "Play");
+  const stopped = stoppedIn(library, items, target);
+  const resumes = stopped !== null && !isNext && canResume(player);
+  const part = series && stopped ? `${partLabel(library, stopped.file)} ` : "";
   const toggles = [
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
     ["Favorite", ICONS.star, item?.favoriteAt != null, act.toggleFavorite],
@@ -107,12 +137,41 @@ export function ItemActions({
   ] as const;
   return (
     <div className="item-actions">
-      {can("play") && playLabel && (
-        <button className="primary" disabled={!ready} onClick={() => act.playItem(target)}>
-          <Icon path={ICONS.play} />
-          {playLabel}
-        </button>
+      {can("play") && resumes && (
+        <>
+          <button
+            className="primary resume"
+            disabled={!ready}
+            onClick={() => void act.playFile(stopped.file)}
+          >
+            <Icon path={ICONS.play} />
+            <bdi>
+              Resume {part}from {formatDuration(stopped.stop.seconds)}
+            </bdi>
+          </button>
+          <button
+            aria-label="Play from the beginning"
+            title={inShort ? "Play from the beginning" : undefined}
+            disabled={!ready}
+            onClick={() => void act.playFile(stopped.file, true)}
+          >
+            <Icon path={ICONS.restart} />
+            {!inShort && "From the beginning"}
+          </button>
+        </>
       )}
+      {can("play") &&
+        nextLabel &&
+        (!resumes || (!inShort && series && !isNextStopped(following, stopped))) && (
+          <button
+            className={resumes ? undefined : "primary"}
+            disabled={!ready}
+            onClick={() => (series ? act.playNext(target) : act.playItem(target))}
+          >
+            <Icon path={ICONS.play} />
+            {nextLabel}
+          </button>
+        )}
       {toggles.map(([label, icon, on, toggle]) => (
         <button
           key={label}
@@ -127,6 +186,18 @@ export function ItemActions({
         </button>
       ))}
       {children}
+      {!inShort && stopped && (
+        <div className="stopped-at">
+          <Bar stop={stopped.stop} />
+          <span>
+            {part && <bdi>{part}</bdi>}
+            {part ? "stopped" : "Stopped"} at {describeStop(stopped.stop)}
+          </span>
+          <button disabled={!ready} onClick={() => act.forgetStop(stopped)}>
+            Remove from Resume watching
+          </button>
+        </div>
+      )}
       {!inShort && next && <NextNote next={next} />}
     </div>
   );
@@ -167,16 +238,29 @@ export function describeGaps(gaps: readonly Gap[]): string {
 export function FileActions({ file, name }: { file: LibraryFile; name: string }) {
   const { watching, act } = useCommands();
   const watched = watchedAt(watching.items, file) !== null;
+  const { player } = useLocalSettings();
+  const stop = canResume(player) ? stopOf(watching.items, file) : null;
+  const play = stop ? "Resume" : "Play";
   return (
     <span className="file-actions">
       {can("play") && !file.missing && (
         <button
-          aria-label={`Play ${name}`}
-          title="Play"
+          aria-label={`${play} ${name}`}
+          title={stop ? `Resume from ${formatDuration(stop.seconds)}` : play}
           disabled={!watching.ready}
           onClick={() => void act.playFile(file)}
         >
           <Icon path={ICONS.play} />
+        </button>
+      )}
+      {can("play") && !file.missing && stop && (
+        <button
+          aria-label={`Play ${name} from the beginning`}
+          title="Play from the beginning"
+          disabled={!watching.ready}
+          onClick={() => void act.playFile(file, true)}
+        >
+          <Icon path={ICONS.restart} />
         </button>
       )}
       <button

@@ -606,6 +606,15 @@ main.named h1 {
   border-radius: 0;
   box-shadow: none;
 }
+.strip .stop-bar {
+  position: absolute;
+  inset: auto 6px 6px;
+  box-shadow: 0 0 0 3px rgb(10 12 18 / 0.6);
+}
+.now .stop-bar {
+  width: min(320px, 100%);
+  margin-block: 0.7rem;
+}
 .strip .no-poster {
   padding: 0.4rem;
   font-size: 0.72rem;
@@ -1085,6 +1094,13 @@ main.named h1 {
   .now-buttons .item-actions .primary {
     flex: 1;
     width: auto;
+  }
+  /* The place needs room for its words, so the other buttons go below it, together with About. */
+  .now-buttons .item-actions:has(.resume) {
+    display: contents;
+  }
+  .now-buttons .item-actions .resume {
+    flex: 1 0 100%;
   }
   /* Only the quick filters stay while the posters scroll. */
   .wall-bar {

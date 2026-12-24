@@ -115,6 +115,25 @@ test("marking a series can be undone, and Home offers the next episode", async (
   await expect(page.getByText("Next: S1 E4")).toBeVisible();
 });
 
+test("the website shows where a video was stopped, but does not play it", async ({ page }) => {
+  const library = await open(page);
+  await write({
+    [`${library}/profiles/first/items/title_movie`]: {
+      stopped: { main: { fileId: "m", seconds: 2590, durationSeconds: 7200, at: 5 } },
+      updatedAt: 5,
+      syncedAt: new Date(),
+    },
+  });
+  await page.getByRole("tab", { name: "Resume watching" }).click();
+  await expect(page.getByText("Stopped at 43:10 of 2:00:00")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Play|Resume)/ })).toHaveCount(0);
+  await go(page, "movies?show=wall");
+  await expect(page.getByRole("img", { name: "Stopped at 43:10 of 2:00:00" })).toBeVisible();
+  await go(page, "title/movie");
+  await page.getByRole("button", { name: "Remove from Resume watching" }).click();
+  await expect(page.getByText("Stopped at")).toHaveCount(0);
+});
+
 test("a profile is renamed and deleted, but never the last one", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Switch profile" }).click();

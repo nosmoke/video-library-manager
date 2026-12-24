@@ -24,6 +24,7 @@
     { "collectionGroup": "titles", "fieldPath": "outline", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "people", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "song", "indexes": [] },
-    { "collectionGroup": "items", "fieldPath": "watched", "indexes": [] }
+    { "collectionGroup": "items", "fieldPath": "watched", "indexes": [] },
+    { "collectionGroup": "items", "fieldPath": "stopped", "indexes": [] }
   ]
 }

@@ -81,9 +81,16 @@ export const native = {
   /** Fails when there is a marker already, or when this PC may not write there. */
   writeMarker: (folder: string, contents: string) =>
     invoke<void>("write_marker", { folder, contents }),
-  /** Starts the player and returns a number for the two calls below. */
-  playVideo: (folder: string, file: string, player: LocalSettings["player"]) =>
-    invoke<number>("play_video", { folder, file, player }),
+  /**
+   * Starts the player, at `start` in seconds or where it wants to when that is null. Returns a number
+   * for the two calls below.
+   */
+  playVideo: (
+    folder: string,
+    file: string,
+    player: LocalSettings["player"],
+    start: number | null,
+  ) => invoke<number>("play_video", { folder, file, player, start }),
   /** Answers when the player has closed. */
   playbackReport: (id: number) => invoke<PlaybackReport>("playback_report", { id }),
   /** The app may close from now on; until then, closing it only hides its window. */

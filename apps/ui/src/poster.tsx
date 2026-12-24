@@ -13,7 +13,7 @@ import { ICONS } from "./icons.ts";
 import { Icon } from "./shell.tsx";
 import { plural } from "./text.ts";
 import { href } from "./route.ts";
-import { FilmSeriesMark, ItemMarks } from "./watching-parts.tsx";
+import { FilmSeriesMark, ItemMarks, StopBar } from "./watching-parts.tsx";
 
 /** The same color every time for the same title. */
 function hue(key: string): number {
@@ -194,6 +194,7 @@ export function Card({ item, more = subtitle(item) }: { item: Item; more?: strin
         )}
         {!item.owned && <span className="badge">Not in library</span>}
         <ItemMarks target={item.target} />
+        <StopBar target={item.target} />
       </span>
       <span className="card-name" dir="auto">
         {item.name}

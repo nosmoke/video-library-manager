@@ -18,7 +18,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
-| `profiles/{id}/items/{target}` | Favorite, wishlist, rating and watched marks for one title                                          |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, rating, watched marks and stops for one title                                   |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
@@ -223,6 +223,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{watchKey}`, so that unmarking can remove it.
+- `stopped` in an item says where a video was stopped, with the keys of `watched`. It is saved in the
+  batch that completes the viewing, so it costs one write at most. It counts only for its `fileId`, and
+  only while it is later than the time in `watched`; read it with `stopOf`. Finishing removes it.
 - MPC reports its real position, and that decides whether the watched threshold was reached. For
   other players, the time they were open does.
 

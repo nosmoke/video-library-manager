@@ -25,6 +25,7 @@ import {
   type FileLink,
   type FilmList,
   type ProfileItem,
+  type Stop,
   type Rating,
   type Resolution,
   type Song,
@@ -396,8 +397,10 @@ interface Marks {
 const itemAt = (store: Store, profileId: string, titleId: string) =>
   doc(store.db, libraryPath(store.uid, "profiles", profileId, "items", `title_${titleId}`));
 
+const isEmpty = (map: object) => Object.keys(map).length === 0;
+
 const isMarked = ({ favoriteAt, wishlistAt, rating, watched }: ProfileItem) =>
-  favoriteAt !== null || wishlistAt !== null || rating !== null || Object.keys(watched).length > 0;
+  favoriteAt !== null || wishlistAt !== null || rating !== null || !isEmpty(watched);
 
 async function readProfiles({ db, uid }: Store) {
   return (await getDocs(collection(db, libraryPath(uid, "profiles")))).docs;
@@ -417,12 +420,12 @@ async function readMarks(
   );
   return records.flatMap((record, i) => {
     const item = profileItemSchema.safeParse(record.data()).data;
-    return item && isMarked(item) ? [{ ...pairs[i]!, item }] : [];
+    return item && (isMarked(item) || !isEmpty(item.stopped)) ? [{ ...pairs[i]!, item }] : [];
   });
 }
 
 /**
- * Takes what was watched along to the series. A favorite makes the series one. The old records are
+ * Takes what was watched, and where somebody stopped, along to the series. A favorite makes the series one. The old records are
  * emptied and not deleted, so that other devices notice.
  */
 function moveMarks(
@@ -435,31 +438,47 @@ function moveMarks(
   const stamp = { updatedAt: now, syncedAt: serverTimestamp() };
   const added = new Map<
     string,
-    { profileId: string; to: string; watched: Record<string, number>; favoriteAt: number | null }
+    {
+      profileId: string;
+      to: string;
+      watched: Record<string, number>;
+      stopped: Record<string, Stop>;
+      favoriteAt: number | null;
+    }
   >();
   for (const { profileId, titleId, item } of marks) {
     const own = moves.filter(({ from }) => from === titleId);
     if (own.length === 0) continue;
     const { to } = own[0]!;
     const key = `${profileId} ${to}`;
-    const sum = added.get(key) ?? { profileId, to, watched: {}, favoriteAt: null };
+    const sum = added.get(key) ?? { profileId, to, watched: {}, stopped: {}, favoriteAt: null };
     added.set(key, sum);
     const watchedAt = item.watched.main;
     if (watchedAt !== undefined)
       for (const { keys } of own) for (const each of keys) sum.watched[each] = watchedAt;
+    const stop = item.stopped.main;
+    const stopped = stop && own.find(({ fileId }) => fileId === stop.fileId);
+    if (stopped) sum.stopped[stopped.keys[0]!] = stop;
     if (item.favoriteAt !== null) sum.favoriteAt = Math.max(sum.favoriteAt ?? 0, item.favoriteAt);
     transaction.update(itemAt(store, profileId, titleId), {
       favoriteAt: null,
       wishlistAt: null,
       rating: null,
       watched: {},
+      stopped: {},
       ...stamp,
     });
   }
-  for (const { profileId, to, watched, favoriteAt } of added.values())
+  for (const { profileId, to, watched, stopped, favoriteAt } of added.values())
     transaction.set(
       itemAt(store, profileId, to),
-      { watched, ...(favoriteAt === null ? {} : { favoriteAt }), ...stamp },
+      {
+        // An empty map would replace what the series has.
+        ...(isEmpty(watched) ? {} : { watched }),
+        ...(isEmpty(stopped) ? {} : { stopped }),
+        ...(favoriteAt === null ? {} : { favoriteAt }),
+        ...stamp,
+      },
       { merge: true },
     );
 }

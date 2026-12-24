@@ -27,6 +27,8 @@ struct Part {
     duration: Option<f64>,
     played: f64,
     furthest: Option<f64>,
+    /// Where it was last playing. MPC's stop button goes back to 0, which is not that.
+    stopped: Option<f64>,
 }
 
 /// Fastest playing speed still taken for watching.
@@ -77,6 +79,7 @@ impl Position {
             if step > 0.0 && step <= (now - then) * FASTEST + 0.5 {
                 part.played += step;
                 *furthest = furthest.max(at);
+                part.stopped = Some(at);
             }
         }
         self.last = Some((at, now));
@@ -100,6 +103,8 @@ impl Position {
             handed_over: !self.connected && open_seconds < super::HANDED_OVER_SECONDS,
             played_seconds: furthest.map(|_| main.map_or(0.0, |part| part.played)),
             furthest_seconds: furthest,
+            // A place in a DVD would also need the number of its title.
+            stopped_seconds: main.filter(|_| !self.is_dvd).and_then(|part| part.stopped),
             // The longest title that was played may still be only a trailer. Without
             // this, its position is compared with the length that the scan found.
             duration_seconds: main.filter(|_| !self.is_dvd).and_then(|part| part.duration),
@@ -395,6 +400,27 @@ mod tests {
         // Playing on from there does count, and so does double speed.
         position.position("97.000", 501.0);
         assert_eq!(position.report(501.0).furthest_seconds, Some(97.0));
+    }
+
+    #[test]
+    fn stopping_is_where_it_last_played() {
+        let mut position = Position::default();
+        position.now_playing(FILE);
+        position.position("0", 0.0);
+        assert_eq!(position.report(0.0).stopped_seconds, None);
+        play(&mut position, 1, 60);
+        // Back to an earlier scene, and then the stop button.
+        position.position("20.000", 61.0);
+        position.position("21.000", 62.0);
+        position.position("0", 63.0);
+        position.position("0", 64.0);
+        let report = position.report(64.0);
+        assert_eq!(report.stopped_seconds, Some(21.0));
+        assert_eq!(report.furthest_seconds, Some(60.0));
+        // The next file in the window changes nothing.
+        position.now_playing("Next|||D:\\Movies\\b.mkv|5000");
+        play(&mut position, 65, 80);
+        assert_eq!(position.report(80.0).stopped_seconds, Some(21.0));
     }
 
     #[test]
