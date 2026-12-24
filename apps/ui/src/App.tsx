@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
+import { useBackupLibrary } from "./backup.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
@@ -42,6 +43,7 @@ export function App() {
   useScanner(db, uid, library, roots);
   useFolderFinder(db, uid, library, roots);
   useAutomaticScans(roots);
+  useBackupLibrary(library, uid);
   useIdentifier(library, uid);
 
   const overlay = useOverlay();

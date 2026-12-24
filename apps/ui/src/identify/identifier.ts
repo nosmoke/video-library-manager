@@ -14,6 +14,7 @@ import {
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { isScanNext } from "../automatic-scans.ts";
+import { isBackupBusy } from "../backup.ts";
 import { services } from "../firebase.ts";
 import type { LibraryIndex } from "../library-index.ts";
 import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
@@ -45,7 +46,7 @@ import {
 } from "./save.ts";
 import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts";
 
-export const identifier = new Runner(isScanNext);
+export const identifier = new Runner(() => isBackupBusy() || isScanNext());
 
 /** The archive is a free service, and slow. */
 const COVERS_TOGETHER = 4;
