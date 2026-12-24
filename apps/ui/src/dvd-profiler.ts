@@ -3,6 +3,8 @@
  * result before anything is saved. It goes on while other pages are open.
  */
 import {
+  DAILY_LIMITS,
+  DISC_SHARDS,
   createTmdb,
   createTvmaze,
   decodeExport,
@@ -51,7 +53,8 @@ export type UpdateState =
   | { step: "idle" }
   | { step: "exporting" }
   | { step: "matching"; done: number; total: number }
-  | { step: "ready"; preview: Preview }
+  /** `problem` says why saving failed. The result stays, so that saving can be tried again. */
+  | { step: "ready"; preview: Preview; problem: string | null }
   | { step: "saving"; preview: Preview }
   | { step: "saved"; discs: number }
   | { step: "failed"; message: string };
@@ -81,6 +84,9 @@ export const useUpdateState = (): UpdateState =>
     () => state,
   );
 
+/** What the last try found, saved or not, so that the next one need not ask TMDB again. */
+let lastFound: { uid: string; discs: ReadonlyMap<string, Disc> } | null = null;
+
 const isBusy = () => ["exporting", "matching", "saving"].includes(state.step);
 
 function fail(error: unknown): void {
@@ -103,7 +109,12 @@ export async function updateFrom(
     if (source === "file" && new Uint8Array(bytes).length === 0) return;
     show({ step: "matching", done: 0, total: 0 });
     const preview = await match(new Uint8Array(bytes), parts);
-    show({ step: "ready", preview: { ...preview, source: source === "file" ? null : source } });
+    lastFound = { uid: parts.uid, discs: preview.discs };
+    show({
+      step: "ready",
+      preview: { ...preview, source: source === "file" ? null : source },
+      problem: null,
+    });
   } catch (error) {
     fail(error);
   }
@@ -111,12 +122,12 @@ export async function updateFrom(
 
 async function match(
   bytes: Uint8Array,
-  { library, catalog, saved, settings }: UpdateParts,
+  { uid, library, catalog, saved, settings }: UpdateParts,
 ): Promise<Omit<Preview, "source">> {
   const { discs: facts, ...leftOut } = readExport(decodeExport(bytes));
   const { discs, problem, notLookedUp } = await matchDiscs({
     discs: facts,
-    known: saved.discs,
+    known: lastFound?.uid === uid ? new Map([...saved.discs, ...lastFound.discs]) : saved.discs,
     titles: library.titles,
     sources: settings.tmdbKey
       ? { tmdb: createTmdb(settings.tmdbKey), tvmaze: createTvmaze(), tmdbForClaude: false }
@@ -152,8 +163,13 @@ export async function saveUpdate(
 ): Promise<void> {
   if (isBusy()) return;
   const changes = discChanges(saved.discs, preview.discs);
-  if (changes.size > 0 && usageMeter.room().writes === 0) {
-    fail(new Error("Today’s free Firebase limit is nearly used up. Try again after the reset."));
+  const stay = (problem: string) => show({ step: "ready", preview, problem });
+  // A person asks for this and it takes few writes, so it may use what background work leaves free.
+  if (changes.size > 0 && usageMeter.get().today.writes + DISC_SHARDS > DAILY_LIMITS.writes) {
+    stay(
+      "Today’s free Firebase limit is used up. Leave the app open, and save after " +
+        `${usageMeter.room().resetsAt.toLocaleString()}.`,
+    );
     return;
   }
   show({ step: "saving", preview });
@@ -171,7 +187,7 @@ export async function saveUpdate(
     show({ step: "saved", discs: preview.discs.size });
   } catch (error) {
     console.error("The discs could not be saved", error);
-    fail(new Error("The discs could not be saved. Try again in a moment."));
+    stay("The discs could not be saved. Try again in a moment.");
   }
 }
 

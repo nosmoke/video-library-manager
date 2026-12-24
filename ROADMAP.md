@@ -120,7 +120,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Only what is shown is stored: names, year, length, format, edition, seasons, number and box set. Prices,
   loans, notes and the wish list stay on the PC. Titles go to TMDB and TVmaze to be found, and never to Claude.
 - The counts are shown before anything is saved. A disc that fits nothing for certain is under "To check",
-  where a person says what is on it. No update changes that answer.
+  where a person says what is on it. No update changes that answer. Saving takes at most 8 writes, so it
+  may use the part of the daily limit that is kept free of background work.
 - A box set whose parts are listed counts as its parts. A disc without a video is not in the library: it is
   in no list but Discs.
 - Playing a video from the review list marks nothing as watched and stays out of the history, because its
