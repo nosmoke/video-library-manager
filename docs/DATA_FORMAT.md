@@ -145,7 +145,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
   which versions before 0.7.6 listed one by one.
-- Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
+- Where a folder is on each PC, the player, and whether the app starts in full screen stay on that PC
+  (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
 - A PC without a place for a library folder searches its drives, and the shares of servers it already

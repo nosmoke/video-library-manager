@@ -4,12 +4,14 @@ import "@fontsource-variable/archivo/wdth.css";
 import { App } from "./App.tsx";
 import "./styles.css";
 import "./front-row.css";
+import { startFullScreen } from "./full-screen.ts";
 import { goBy } from "./route.ts";
 import { startTheme } from "./theme.ts";
 import { watchForUpdates } from "./updates.ts";
 import { zoom } from "./zoom.ts";
 
 startTheme();
+startFullScreen();
 goBy(zoom);
 watchForUpdates();
 
