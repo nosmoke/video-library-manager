@@ -75,7 +75,7 @@ const ALL_PAGES: Page[] = [
     hue: 10,
     label: "Pick for me",
     icon: ICONS.pick,
-    goKey: "k",
+    goKey: "j",
     render: ({ route }) => <PickPage route={route} />,
   },
   section(
