@@ -455,6 +455,7 @@ for (const [name, size] of [
     await open(page, "home");
     for (const address of [
       "home",
+      "pick",
       "movies",
       "movies?genre=Drama",
       "stand-up?show=wall",
@@ -469,6 +470,8 @@ for (const [name, size] of [
       await page.goto(`/#/${address}`);
       await expect(page.locator("main h1")).toBeVisible();
       if (/show=|genre|search/.test(address)) await expect(cards(page).first()).toBeVisible();
+      if (address === "home") await expect(page.locator(".pick-link")).toBeVisible();
+      if (address === "pick") await expect(page.locator(".reel").first()).toBeVisible();
       const width = await page.evaluate(() =>
         Math.max(document.documentElement.scrollWidth, document.querySelector("main")!.scrollWidth),
       );

@@ -28,7 +28,7 @@ vi.mock("../src/notices.tsx", () => ({
   reportFailure: () => vi.fn(),
 }));
 const { updateLocalSettings } = await import("../src/local-settings.ts");
-const { commands, continueWatching, isWatched, resumeWatching, stoppedIn } =
+const { commands, continueWatching, isStarted, isWatched, resumeWatching, stoppedIn } =
   await import("../src/watching.ts");
 
 const title = (kind: "series" | "movie", name: string): TitleEntry =>
@@ -239,4 +239,16 @@ test("an ignored episode is not the next one, and does not count as unwatched", 
   const without = { ...library, ignored: new Set(["e2"]) };
   expect(continueWatching(without, marks)).toEqual([]);
   expect(isWatched(without, marks, show)).toBe(true);
+});
+
+test("a title is started once any of it was watched or stopped, but not its extras", () => {
+  expect(isStarted(library, items({}), show)).toBe(false);
+  expect(isStarted(library, items({ title_show: { "f:t": 5 } }), show)).toBe(false);
+  expect(isStarted(library, items({ title_show: { s1e1: 5 } }), show)).toBe(true);
+  expect(isStarted(library, items({ title_show: { s9e9: 5 } }), show)).toBe(true); // no longer here
+  expect(isStarted(library, items({ title_film: { main: 5 } }), film)).toBe(true);
+  expect(isStarted(library, items({ file_sd: { main: 5 } }), film)).toBe(true); // marked before it had a title
+  const stopped = { main: { fileId: "hd", seconds: 600, durationSeconds: 6000, at: 5 } };
+  const half = new Map([["title_film", profileItemSchema.parse({ stopped, updatedAt: 1 })]]);
+  expect(isStarted(library, half, film)).toBe(true);
 });
