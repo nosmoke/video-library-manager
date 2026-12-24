@@ -54,6 +54,11 @@ export const native = {
   /** Colors the title bar. */
   setTheme: async (theme: "system" | "light" | "dark") =>
     getCurrentWindow().setTheme(theme === "system" ? null : theme),
+  /** Covers the screen that the window is on, or goes back to the window; use full-screen.ts. */
+  setFullScreen: async (isOn: boolean) => getCurrentWindow().setFullscreen(isOn),
+  /** Whether Windows starts the app when the person signs in. */
+  startsWithWindows: () => invoke<boolean>("starts_with_windows"),
+  setStartsWithWindows: (on: boolean) => invoke<void>("set_starts_with_windows", { on }),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
     invoke<{
@@ -102,6 +107,9 @@ export const native = {
   exportDvdProfiler: (folder: string) => invoke<ArrayBuffer>("export_dvd_profiler", { folder }),
   /** An XML file that the person chooses. Empty when they cancel. */
   pickDvdExport: () => invoke<ArrayBuffer>("pick_dvd_export"),
+  /** Lets the person choose where to save a file. False when they cancel. */
+  saveFile: (name: string, contents: Uint8Array) =>
+    invoke<boolean>("save_file", contents, { headers: { name } }),
   /** Where a player is installed on this PC, or null. */
   findPlayer: (preset: LocalSettings["player"]["preset"]) =>
     invoke<string | null>("find_player", { preset }),
@@ -134,3 +142,16 @@ export const openLink = (url: string): Promise<unknown> =>
   platform === "windows"
     ? native.openLink(url)
     : Promise.resolve(window.open(url, "_blank", "noopener"));
+
+/** Saves a file where the person wants it, or in the browser's folder for downloads. False when they cancel. */
+export async function saveFile(name: string, contents: Blob): Promise<boolean> {
+  if (platform === "windows")
+    return native.saveFile(name, new Uint8Array(await contents.arrayBuffer()));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(contents);
+  link.download = name;
+  link.click();
+  // The browser reads it after this returns.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return true;
+}

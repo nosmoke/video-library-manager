@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { packFile, packTitle, profileItemSchema, unpackFile, unpackTitle } from "@vlm/core";
-import type { FileEntry, ProfileItems, TitleEntry } from "@vlm/core";
+import type { FileEntry, ProfileItems, TitleEntry, WatchedChange } from "@vlm/core";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LibraryIndex } from "../src/library-index.ts";
 import type { Watching } from "../src/watching.ts";
@@ -11,8 +11,7 @@ vi.stubGlobal("__FIREBASE_CONFIG__", null);
 const store = {
   setMark: vi.fn(),
   setStop: vi.fn(),
-  setFileWatched: vi.fn(),
-  setWatchedTimes: vi.fn(),
+  saveWatched: vi.fn(),
 };
 const play = vi.fn();
 const notify = vi.fn();
@@ -54,8 +53,8 @@ const library: LibraryIndex = {
     ["e1", file({ titleId: "show", season: 1, episode: 1 })],
     ["e2", file({ titleId: "show", season: 1, episode: 2 })],
     ["t", file({ titleId: "show", role: "trailer", type: "trailer" })],
-    ["sd", file({ titleId: "film", type: "movie", height: 480 })],
-    ["hd", file({ titleId: "film", type: "movie", height: 1080 })],
+    ["sd", file({ titleId: "film", type: "movie", path: "Film sd.mkv", height: 480 })],
+    ["hd", file({ titleId: "film", type: "movie", path: "Film hd.mkv", height: 1080 })],
     ["loose", file({ type: null, path: "a/home.mp4" })],
   ]),
   films: new Map(),
@@ -81,6 +80,14 @@ const show = { type: "title", id: "show" } as const;
 const film = { type: "title", id: "film" } as const;
 const lastNotice = () =>
   notify.mock.lastCall![0] as { text: string; actions?: { label: string; run: () => void }[] };
+
+const now = expect.any(Number) as number;
+/** What was saved last, by record. */
+const saved = () =>
+  Object.fromEntries(store.saveWatched.mock.lastCall![1] as WatchedChange) as Record<
+    string,
+    object
+  >;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -112,24 +119,53 @@ test("when nothing could be measured, the person is asked", async () => {
   lastNotice()
     .actions!.find(({ label }) => label === "Yes")!
     .run();
-  expect(store.setFileWatched.mock.lastCall![2]).toMatchObject({ id: "e1" });
-  expect(store.setFileWatched.mock.lastCall![3]).toBe(true);
+  expect(saved().title_show).toEqual({ s1e1: now, "f:e1": now });
+  expect(store.saveWatched.mock.lastCall![2]).toMatchObject([{ id: "e1" }]);
 });
 
 test("a series is marked without its extras, and undo restores the earlier marks", () => {
   const marks = items({ title_show: { s1e1: 5 } });
   act(marks).toggleWatched(show);
-  const [, target, times] = store.setWatchedTimes.mock.lastCall!;
-  expect(target).toBe("title_show");
-  expect(times).toEqual({ s1e2: expect.any(Number) as number });
+  expect(saved()).toEqual({ title_show: { s1e2: now, "f:e2": now } });
   lastNotice().actions![0]!.run();
-  expect(store.setWatchedTimes.mock.lastCall![2]).toEqual({ s1e2: null });
+  expect(saved()).toEqual({ title_show: { s1e2: null, "f:e2": null } });
 
   // Everything is watched, so the same key takes the marks away.
-  act(items({ title_show: { s1e1: 5, s1e2: 6 } })).toggleWatched(show);
-  expect(store.setWatchedTimes.mock.lastCall![2]).toEqual({ s1e1: null, s1e2: null });
+  act(items({ title_show: { s1e1: 5, "f:e1": 5, s1e2: 6, "f:e2": 6 } })).toggleWatched(show);
+  expect(lastNotice().text).toBe("Marked 2 episodes of Show as unwatched");
+  expect(saved()).toEqual({ title_show: { s1e1: null, "f:e1": null, s1e2: null, "f:e2": null } });
+  // Many at once do not go into the history.
+  expect(store.saveWatched.mock.lastCall![2]).toEqual([]);
   lastNotice().actions![0]!.run();
-  expect(store.setWatchedTimes.mock.lastCall![2]).toEqual({ s1e1: 5, s1e2: 6 });
+  expect(saved()).toEqual({ title_show: { s1e1: 5, "f:e1": 5, s1e2: 6, "f:e2": 6 } });
+});
+
+test("marking a movie marks its first file, and clearing it clears all of them", () => {
+  act(new Map()).toggleWatched(film);
+  expect(saved()).toEqual({ title_film: { main: now, "f:hd": now } });
+  act(items({ title_film: { main: 6, "f:hd": 5, "f:sd": 6 } })).toggleWatched(film);
+  expect(saved()).toEqual({ title_film: { main: null, "f:hd": null, "f:sd": null } });
+  lastNotice().actions![0]!.run();
+  expect(saved()).toEqual({ title_film: { main: 6, "f:hd": 5, "f:sd": 6 } });
+  // One that is no longer in the library.
+  act(new Map()).toggleWatched({ type: "title", id: "gone" });
+  expect(saved()).toEqual({ title_gone: { main: now } });
+});
+
+test("a copy is marked alone", () => {
+  const sd = { ...library.files.get("sd")!, id: "sd" };
+  const marks = items({ title_film: { main: 5, "f:hd": 5 } });
+  act(marks).setWatchedByHand(sd, true);
+  expect(saved()).toEqual({ title_film: { main: now, "f:hd": 5, "f:sd": now } });
+  act(items({ title_film: { main: 6, "f:hd": 5, "f:sd": 6 } })).setWatchedByHand(sd, false);
+  expect(saved()).toEqual({ title_film: { main: 5, "f:hd": 5, "f:sd": null } });
+});
+
+test("a movie that was finished in another copy is not resumed", () => {
+  const stopped = (at: number) =>
+    stoppedAt({ title_film: { "f:sd": ["sd", 5] } }, { title_film: { main: at, "f:hd": at } });
+  expect(stoppedIn(library, stopped(4), film)).toMatchObject({ file: { id: "sd" } });
+  expect(stoppedIn(library, stopped(6), film)).toBeNull();
 });
 
 test("one watched copy is enough for a movie, but a series needs every episode", () => {
