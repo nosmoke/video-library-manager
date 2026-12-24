@@ -444,7 +444,7 @@ main.named h1 {
 .now h2 {
   margin: 0 0 0 -0.03em;
   font-size: clamp(
-    2.3rem,
+    min(2.3rem, calc(140rem / var(--chars))),
     min(calc(150vw / var(--chars)), calc(105vw / var(--long)), 9.5vw, calc((100vh - 460px) / 2)),
     9.5rem
   );
@@ -455,7 +455,7 @@ main.named h1 {
 }
 .without-art .now h2 {
   font-size: clamp(
-    2rem,
+    min(2rem, calc(140rem / var(--chars))),
     min(calc(100vw / var(--chars)), calc(52vw / var(--long)), 7vw, calc((100vh - 460px) / 2.6)),
     7rem
   );
@@ -465,7 +465,7 @@ main.named h1 {
   padding: 0.08em 0.04em 0.16em 0;
   margin-block: -0.08em -0.14em;
   overflow: hidden;
-  white-space: pre;
+  white-space: pre-wrap;
   vertical-align: top;
 }
 .now h2 b {
@@ -1000,7 +1000,11 @@ main.named h1 {
   }
   .now h2,
   .without-art .now h2 {
-    font-size: clamp(2.1rem, min(calc(230vw / var(--chars)), calc(125vw / var(--long))), 5rem);
+    font-size: clamp(
+      min(2.1rem, calc(140rem / var(--chars))),
+      min(calc(230vw / var(--chars)), calc(125vw / var(--long))),
+      5rem
+    );
   }
   .own-poster {
     top: 14%;

@@ -434,6 +434,7 @@ test("a shortcut can be changed and reset", async ({ page, isMobile }) => {
   await expect(page.getByText("Saved on this device")).toBeVisible();
   await page.reload();
   await openPage(page, "Movies");
+  await expect(page.locator(".front-row")).toBeVisible();
   await keyboard.press("r");
   await expect(heading(page, "Movies")).toBeVisible();
   await keyboard.press("z");

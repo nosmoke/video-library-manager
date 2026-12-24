@@ -97,6 +97,13 @@ button.primary {
 button.primary:hover {
   filter: brightness(1.08);
 }
+/* Names of files and titles can be long, without a space. They wrap, and never widen a page. */
+body {
+  overflow-wrap: break-word;
+}
+:is(bdi, [dir="auto"], .chips > *, .facts li) {
+  overflow-wrap: anywhere;
+}
 :focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
