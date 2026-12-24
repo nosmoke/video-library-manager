@@ -39,12 +39,17 @@ interface Step {
 
 let lastDepth = -1;
 
+/** The depth of the newest step, which the browser does not tell. Kept for when the page reloads. */
+const NEWEST_STEP = "vlm.newest-step";
+
 /** The current step. It has the same key again after going back to it. */
 export function currentStep(): Step {
   let step = window.history.state as Step | null;
   if (typeof step?.key !== "string") {
     step = { key: crypto.randomUUID(), depth: lastDepth + 1 };
     window.history.replaceState(step, "");
+    // A new step replaces those that Forward would have gone to.
+    sessionStorage.setItem(NEWEST_STEP, String(step.depth));
   }
   lastDepth = step.depth;
   return step;
@@ -78,6 +83,20 @@ export function go(address: string): void {
 export function replace(address: string): void {
   window.history.replaceState(window.history.state, "", address);
   notify();
+}
+
+/** Whether there is a page in the app to go back to. */
+export const useCanGoBack = (): boolean =>
+  useSyncExternalStore(subscribe, () => currentStep().depth > 0);
+
+export const useCanGoForward = (): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => currentStep().depth < Number(sessionStorage.getItem(NEWEST_STEP)),
+  );
+
+export function goForward(): void {
+  window.history.forward();
 }
 
 /** Back within the app, and never out of it. */

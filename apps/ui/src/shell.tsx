@@ -1,8 +1,10 @@
 /** What surrounds every page: the menu, the top bar and the versions. */
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { ICONS } from "./icons.ts";
 import { DEFAULT_HUE, PAGES, phoneBar, type Page } from "./navigation.tsx";
 import { usePageHue } from "./page-colors.ts";
 import { appVersion, platform } from "./platform.ts";
+import { goBack, goForward, useCanGoBack, useCanGoForward } from "./route.ts";
 import { SearchBox } from "./search-box.tsx";
 import { UpdateButton } from "./update-button.tsx";
 import { LimitNotice } from "./usage-page.tsx";
@@ -87,6 +89,7 @@ export function Shell({
         </nav>
       )}
       <header className="top-bar">
+        <Steps />
         <SearchBox />
         {profile}
       </header>
@@ -95,6 +98,22 @@ export function Shell({
         {children}
       </main>
       <Versions databaseVersion={databaseVersion} />
+    </div>
+  );
+}
+
+/** Back and forward, for a mouse or a finger. */
+function Steps() {
+  const canGoBack = useCanGoBack();
+  const canGoForward = useCanGoForward();
+  return (
+    <div className="steps">
+      <button aria-label="Back" title="Back" disabled={!canGoBack} onClick={goBack}>
+        <Icon path={ICONS.back} />
+      </button>
+      <button aria-label="Forward" title="Forward" disabled={!canGoForward} onClick={goForward}>
+        <Icon path={ICONS.forward} />
+      </button>
     </div>
   );
 }

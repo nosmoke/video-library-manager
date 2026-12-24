@@ -254,6 +254,17 @@ dd {
   padding: 0.75rem 2rem;
   border-bottom: 1px solid var(--line);
 }
+.steps {
+  flex: none;
+  display: flex;
+  gap: 0.35rem;
+}
+.steps button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
 .top-bar form {
   position: relative;
   flex: 1;
@@ -279,6 +290,7 @@ select {
 .top-bar input[type="search"] {
   width: 100%;
   padding: 0 0.75rem 0 44px;
+  text-overflow: ellipsis;
 }
 ::placeholder {
   color: var(--quiet);
@@ -1566,7 +1578,12 @@ details {
     justify-content: center;
   }
   .top-bar {
+    gap: 0.5rem;
     padding: max(0.6rem, env(safe-area-inset-top)) 1rem 0.6rem;
+  }
+  /* Leaves the room to the search box. */
+  .steps button[aria-label="Forward"]:disabled {
+    display: none;
   }
   .page-header h1 {
     font-size: 1.8rem;
