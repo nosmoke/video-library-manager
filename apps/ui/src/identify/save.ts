@@ -1,5 +1,6 @@
 /** Everything that identification and corrections write to the database. */
 import {
+  copyKey,
   episodeListSchema,
   episodeOutline,
   fileSchema,
@@ -453,12 +454,18 @@ function moveMarks(
     const key = `${profileId} ${to}`;
     const sum = added.get(key) ?? { profileId, to, watched: {}, stopped: {}, favoriteAt: null };
     added.set(key, sum);
-    const watchedAt = item.watched.main;
-    if (watchedAt !== undefined)
-      for (const { keys } of own) for (const each of keys) sum.watched[each] = watchedAt;
-    const stop = item.stopped.main;
-    const stopped = stop && own.find(({ fileId }) => fileId === stop.fileId);
-    if (stopped) sum.stopped[stopped.keys[0]!] = stop;
+    const { main } = item.watched;
+    const watched = own.filter(({ fileId }) => item.watched[copyKey({ id: fileId })] !== undefined);
+    // Before 0.9.12, the mark did not say which file was watched.
+    if (main !== undefined)
+      for (const { fileId, keys } of watched.length > 0 ? watched : own)
+        for (const each of [...keys, copyKey({ id: fileId })])
+          sum.watched[each] = item.watched[copyKey({ id: fileId })] ?? main;
+    for (const { fileId } of own) {
+      const place = copyKey({ id: fileId });
+      const stop = item.stopped[place] ?? item.stopped.main;
+      if (stop?.fileId === fileId) sum.stopped[place] = stop;
+    }
     if (item.favoriteAt !== null) sum.favoriteAt = Math.max(sum.favoriteAt ?? 0, item.favoriteAt);
     transaction.update(itemAt(store, profileId, titleId), {
       favoriteAt: null,
