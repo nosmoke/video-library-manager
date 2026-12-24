@@ -50,9 +50,9 @@ const title = (kind: string, name: string, year: number) =>
   titleSchema.parse({ kind, name, year, source: "claude", createdAt: 1, updatedAt: 1 });
 
 const files = {
-  office1: file("TV/The Office/The.Office.S01E01.mkv", "office", { type: "episode", season: 1, episode: 1 }),
+  office1: file("TV/The Office/The.Office.S01E01.mkv", "office", { type: "episode", season: 1, episode: 1, durationSeconds: 1325 }),
   office2: file("TV/The Office/The.Office.S01E02.mkv", "office", { type: "episode", season: 1, episode: 2 }),
-  crash: file("Movies/Crash.avi", "crash", { type: "movie", reviewReason: "several" }),
+  crash: file("Movies/Crash.avi", "crash", { type: "movie", reviewReason: "several", durationSeconds: 6723 }),
 }; // prettier-ignore
 const titles = {
   office: title("series", "The Office", 2005),
@@ -116,6 +116,13 @@ test("a guess is confirmed for all episodes, and another one is corrected", asyn
   const items = page.getByRole("main").getByRole("listitem");
   await expect(page.getByText("Several titles have this name.")).toBeVisible();
   await expect(items).toHaveCount(2);
+  await expect(page.getByText("Movie · 2004 · 1:52:03")).toBeVisible();
+  await page.getByText("Show the 2 files").click();
+  await expect(page.getByText("Season 1, episode 1 · 22:05")).toBeVisible();
+  await expect(page.getByText("Season 1, episode 2 · Length not known")).toBeVisible();
+  // The website cannot play.
+  await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+  await page.getByText("Show the 2 files").click();
 
   await items.filter({ hasText: "The Office" }).getByRole("button", { name: "Correct" }).click();
   await expect(items).toHaveCount(1);
@@ -152,6 +159,7 @@ test("a guess is confirmed for all episodes, and another one is corrected", asyn
 
 test("the review list and its dialog fit the screen", async ({ page }) => {
   await openReview(page);
+  await page.getByText("Show the 2 files").click();
   await page.getByRole("button", { name: "Change…" }).first().click();
   const width = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

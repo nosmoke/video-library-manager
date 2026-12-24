@@ -66,6 +66,15 @@ test("the shared threshold decides", async () => {
   expect(await (await play({ profile, file, local })).ended).toBe("partly");
 });
 
+test("a look at a video leaves no trace, and still lets the app close", async () => {
+  native.playbackReport.mockResolvedValue(report(990));
+  const { ended } = await play({ profile: null, file, local });
+  await ended;
+  expect(startViewing).not.toHaveBeenCalled();
+  expect(endViewing).not.toHaveBeenCalled();
+  expect(native.playbackSaved).toHaveBeenCalledWith(7);
+});
+
 test("a video that did not start is not in the history", async () => {
   native.playVideo.mockRejectedValue({ code: "player-missing", detail: "x" });
   const error = await play({ profile, file, local }).catch((failure: unknown) => failure);

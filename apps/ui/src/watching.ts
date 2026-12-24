@@ -236,6 +236,21 @@ export function commands(library: LibraryIndex, watching: Watching) {
     });
   }
 
+  /** To see what a video is. Its title may be wrong, so nothing is marked or put in the history. */
+  async function previewFile(file: LibraryFile): Promise<void> {
+    const name = file.path.split("/").at(-1)!;
+    const notice = notify({ text: `Opening ${name} in your player`, stays: true });
+    try {
+      const { ended } = await play({ profile: null, file, local: getLocalSettings() });
+      setTimeout(() => closeNotice(notice), 3000);
+      await ended;
+    } catch (error) {
+      closeNotice(notice);
+      console.error("Could not play", error);
+      notify({ text: describePlayFailure(error), isProblem: true });
+    }
+  }
+
   async function playFile(file: LibraryFile): Promise<void> {
     if (!profile) return;
     const name = fileName(library, file);
@@ -298,6 +313,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     toggleWatched,
     setWatchedByHand,
     playFile,
+    previewFile,
     playNext,
     playItem,
   };

@@ -14,6 +14,7 @@ type Entry = {
   choices?: { key: string; about: string }[];
 };
 let questions: Entry[][];
+let played: string[];
 
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
@@ -42,7 +43,14 @@ function claude({ question }: { question: string }) {
         confidence: 0.9,
       };
     const role = path.includes("railer") ? "trailer" : "main";
-    return { n, kind: "movie", role, title: "The Matrix", year: 1999, confidence: 0.9 };
+    return {
+      n,
+      kind: "movie",
+      role,
+      title: "The Matrix",
+      year: 1999,
+      confidence: path.includes("unclear") ? 0.4 : 0.9,
+    };
   });
   return JSON.stringify({ is_error: false, structured_output: { items } });
 }
@@ -67,9 +75,15 @@ const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", rel
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
   questions = [];
+  played = [];
   folder = await mkdtemp(join(tmpdir(), "vlm-"));
   await standInForNative(page, () => folder, {
     has_claude_api_key: () => false,
+    play_video: ({ file }: { file: string }) => played.push(file),
+    playback_report: () => ({
+      openSeconds: 3700, handedOver: false, playedSeconds: null, furthestSeconds: null, durationSeconds: null,
+    }), // prettier-ignore
+    playback_saved: () => void played.push("closed"),
     ask_claude: claude,
     still_image: ({ path }: { path: string }) =>
       path.includes("damaged") ? null : { width: 1, height: 1, image: PIXEL },
@@ -235,4 +249,28 @@ test("scanned videos are identified, and a correction survives moving and rescan
   expect(JSON.stringify(questions)).not.toContain("Keanu Reeves");
   expect(titles).toContain('"minimumAge":{"integerValue":"14"}');
   expect(titles).toContain('"name":{"stringValue":"The Matrix"},"tmdbId":{"integerValue":"2344"}');
+});
+
+test("a video plays from the review list, and does not get into the history", async ({ page }) => {
+  await putVideos(folder, ["Movies/unclear.mkv"]);
+  await signIn(page, OWNER);
+  await page.getByRole("link", { name: "This PC" }).first().click();
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "1 new.");
+  await page.getByRole("link", { name: "Identification" }).click();
+  await page.getByLabel("TMDB key").fill("0".repeat(32));
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+
+  await page.goto("/#/review");
+  await expect(page.getByText("Movie · 1999 · 1:02:05")).toBeVisible();
+  await page.getByRole("button", { name: "Play unclear.mkv" }).click();
+  await expect(page.getByText("Opening unclear.mkv in your player")).toBeVisible();
+  await expect.poll(() => played).toEqual([`${folder}\\Movies\\unclear.mkv`, "closed"]);
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/play-review.png` });
+  await page.goto("/#/history");
+  await expect(page.getByRole("heading", { name: "History", exact: true })).toBeVisible();
+  await expect(page.locator(".rows li")).toHaveCount(0);
 });
