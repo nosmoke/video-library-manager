@@ -214,11 +214,17 @@ test("the watched threshold is changed for every device", async ({ page }) => {
 test("title pages have the buttons, and what is watched can be filtered", async ({ page }) => {
   await open(page);
   await go(page, "title/series");
-  await page.getByRole("button", { name: "Watched Episode 1" }).click();
-  await expect(page.getByRole("button", { name: "Watched Episode 1" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  const first = page.getByRole("button", { name: "Watched Episode 1" });
+  const second = page.getByRole("button", { name: "Watched Episode 2" });
+  const colors = (button: typeof first) =>
+    button.evaluate((it) => [getComputedStyle(it).backgroundColor, getComputedStyle(it).color]);
+  await expect(first).toBeVisible();
+  const [ground, sign] = await colors(first);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  // The check is filled in, and those of the other episodes are not.
+  await expect.poll(async () => (await colors(first))[0]).not.toBe(ground);
+  expect(await colors(second)).toEqual([ground, sign]);
   const all = page.locator(".item-actions").getByRole("button", { name: "Watched" });
   await expect(all).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
