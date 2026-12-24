@@ -21,7 +21,6 @@ import { href, replace, type Route } from "./route.ts";
 import { describeSignInError } from "./session.ts";
 import { useSharedSettings, type Store } from "./shared-settings.ts";
 import { Icon } from "./shell.tsx";
-import { useWatching } from "./watching.ts";
 
 /** For a page that manages the library. Without editing, it only says how to turn that on. */
 export function WhileEditing({ children }: { children: ReactNode }) {
@@ -102,10 +101,9 @@ export function EditButton({ route }: { route: Route }) {
   );
 }
 
-/** For the Settings page. */
+/** The settings page is there without editing, but its button to change the PIN is not. */
 export function PinSetting() {
-  const hasPin = useWatching().shared.editingPin !== null;
-  const change = () => ask({ why: "choose", run: () => notify({ text: "The PIN was changed" }) });
+  if (!useEditing()) return null;
   return (
     <section>
       <h2>Editing</h2>
@@ -113,9 +111,10 @@ export function PinSetting() {
         The same PIN turns on editing on every device. It goes off when the app is closed, or after
         half an hour without use.
       </p>
-      {/* This page is there without editing, so the old PIN comes first. */}
-      <button onClick={() => whenEditing(hasPin ? change : () => {})}>
-        {hasPin ? "Change the PIN…" : "Choose a PIN…"}
+      <button
+        onClick={() => ask({ why: "choose", run: () => notify({ text: "The PIN was changed" }) })}
+      >
+        Change the PIN…
       </button>
     </section>
   );

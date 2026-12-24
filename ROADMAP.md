@@ -72,8 +72,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with
-  its keys, and This PC. Settings are always there, and only changing the PIN asks for the old one. A title, a video or a disc keeps a small edit button, which asks for the PIN and then
-  shows its editing buttons. Watched marks, favorites, the wishlist and playing need no PIN.
+  its keys, and This PC. Settings are always there, without the button to change the PIN. A title, a
+  video or a disc keeps a small edit button, which asks for the PIN and then shows its editing buttons. Watched marks, favorites, the wishlist and playing need no PIN.
 - Editing goes off when the app or the browser tab is closed, by hand, or after half an hour without use.
   Scans and identification go on without it. A forgotten PIN is replaced after signing in with Google
   again. The PIN is for the people at home, and does not protect the data from who is signed in.
