@@ -16,7 +16,7 @@ import { showOverlay, useOverlay } from "./overlay.ts";
 import { platform } from "./platform.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
-import { go, goBack, href, useRoute } from "./route.ts";
+import { go, goBack, goForward, href, useCanGoForward, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { toggleTheme } from "./theme.ts";
@@ -30,6 +30,7 @@ export function App() {
   const { session, signIn, signOut, retry } = useSession();
   const route = useRoute();
   const page = findPage(route);
+  const canGoForward = useCanGoForward();
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
   const db = services?.db ?? null;
@@ -105,6 +106,13 @@ export function App() {
       run: toggleOnlyOwned,
     },
     { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
+    {
+      id: "forward",
+      label: "Go forward",
+      group: "Go to",
+      available: canGoForward,
+      run: goForward,
+    },
     {
       id: "theme",
       label: "Switch between light and dark",
