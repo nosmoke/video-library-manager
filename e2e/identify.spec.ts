@@ -28,6 +28,8 @@ function claude({ question, schema }: { question: string; schema: string }) {
     const series = [{ title: "Told by Otters", videos, confidence: 0.9 }];
     return JSON.stringify({ is_error: false, structured_output: { series } });
   }
+  if (schema.includes('"concerts"'))
+    return JSON.stringify({ is_error: false, structured_output: { concerts: [] } });
   questions.push(entries);
   const items = entries.map(({ n, path, episodes, choices }) => {
     if (path.includes("Otters"))

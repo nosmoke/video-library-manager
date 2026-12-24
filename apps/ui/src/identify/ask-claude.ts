@@ -1,17 +1,22 @@
 import {
   ANSWER_JSON_SCHEMA,
+  CONCERTS_JSON_SCHEMA,
+  CONCERT_INSTRUCTIONS,
   INSTRUCTIONS,
   RETRY_INSTRUCTIONS,
   RETRY_JSON_SCHEMA,
   WEB_SERIES_JSON_SCHEMA,
+  concertsQuestion,
   questionFor,
   retryQuestionFor,
   readAnswers,
+  readConcerts,
   readWebSeries,
   webSeriesInstructions,
   webSeriesQuestion,
   withKnownWebSeries,
   type Answer,
+  type FoundConcert,
   type QuestionItem,
   type Retry,
   type WebEntry,
@@ -80,6 +85,14 @@ export async function askWebSeries(entries: WebEntry[], webSeries: string[]): Pr
   const groups = readWebSeries(output, entries.length);
   if (!groups) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
   return groups;
+}
+
+/** Asks which of these movies are concerts. */
+export async function askConcerts(paths: string[]): Promise<FoundConcert[]> {
+  const output = await ask(CONCERT_INSTRUCTIONS, CONCERTS_JSON_SCHEMA, concertsQuestion(paths));
+  const concerts = readConcerts(output, paths.length);
+  if (!concerts) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
+  return concerts;
 }
 
 async function ask(instructions: string, schema: object, question: string): Promise<unknown> {

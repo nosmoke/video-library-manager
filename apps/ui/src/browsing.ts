@@ -1,6 +1,7 @@
 /** What a page of posters shows, worked out from its address alone. */
 import {
   FACETS,
+  CONCERT_LABEL,
   MUSIC_SORTS,
   SECTIONS,
   SORTS,
@@ -9,6 +10,8 @@ import {
   filterItems,
   gather,
   gatherMusic,
+  isGroupView,
+  isInMusicView,
   isMusicView,
   musicOf,
   searchCatalog,
@@ -52,6 +55,14 @@ export const SECTION_INFO: Record<SectionId, SectionInfo> = {
   other: { label: "Other", noun: "video", sort: "added", shape: "wide" },
 };
 
+/** What a page calls its items, and how it shows them. Music videos can be concerts too. */
+export function infoFor(page: string, view: MusicView | null, items: Item[]): SectionInfo | null {
+  if (!isSection(page)) return null;
+  const info = SECTION_INFO[page];
+  if (view === "concerts") return { ...info, noun: CONCERT_LABEL.toLowerCase(), shape: "poster" };
+  return view && items.some(({ isConcert }) => isConcert) ? { ...info, noun: "video" } : info;
+}
+
 export const isSection = (page: string): page is SectionId => Object.hasOwn(SECTIONS, page);
 
 export const isBrowsing = (page: string): boolean => page === "search" || isSection(page);
@@ -85,8 +96,12 @@ export interface Browsing {
 
 /** `facets` are the filters there are, those of the profile included. */
 export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS): Browsing {
+  const chosenView = query.get("view");
+  const view = page !== "music" ? null : isMusicView(chosenView) ? chosenView : "performers";
   const pool = isSection(page)
-    ? catalog.items.filter(SECTIONS[page])
+    ? catalog.items.filter(
+        (item) => SECTIONS[page](item) && (view === null || isInMusicView(item, view)),
+      )
     : searchCatalog(catalog, query.get("q") ?? "");
 
   const selection = new Map<string, ReadonlySet<string>>();
@@ -97,8 +112,6 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
   if (startsWithOwned(page) && !selection.has("library"))
     selection.set("library", new Set(["Yes"]));
 
-  const chosenView = query.get("view");
-  const view = page !== "music" ? null : isMusicView(chosenView) ? chosenView : "performers";
   const wanted = query.get("sort") ?? "";
   const chosenSort = Object.hasOwn(SORTS, wanted)
     ? (wanted as SortId)
@@ -106,7 +119,7 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
       ? SECTION_INFO[page].sort
       : null;
   const sort =
-    chosenSort && view && view !== "videos" && !MUSIC_SORTS[view].includes(chosenSort)
+    chosenSort && isGroupView(view) && !MUSIC_SORTS[view].includes(chosenSort)
       ? "name"
       : chosenSort;
   const descending =
@@ -114,10 +127,9 @@ export function browse(catalog: Catalog, { page, query }: Route, facets = FACETS
   const filtered = filterItems(pool, facets, selection);
   // Search results by name need the alphabet, not the order of relevance.
   const base = sort !== null && !isSection(page) ? inOrder(catalog, filtered) : filtered;
-  const music =
-    view && view !== "videos"
-      ? gatherMusic(musicOf(catalog), base, view, sort ?? "name", descending)
-      : null;
+  const music = isGroupView(view)
+    ? gatherMusic(musicOf(catalog), base, view, sort ?? "name", descending)
+    : null;
   return {
     pool,
     items: sort === null ? base : sortItems(base, sort, descending),

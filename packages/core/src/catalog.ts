@@ -26,6 +26,8 @@ export interface Item {
   kind: TitleKind | null;
   /** A series made for the internet. */
   isWeb: boolean;
+  /** A recorded concert, which is of the kind "movie". */
+  isConcert: boolean;
   performer: string | null;
   /** The album of a song. */
   album: string | null;
@@ -114,6 +116,7 @@ function fileItem(file: CatalogFile): Item {
     otherNames: [],
     kind: null,
     isWeb: false,
+    isConcert: false,
     performer: null,
     album: null,
     albumYear: null,
@@ -154,6 +157,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
+    isConcert: title.kind === "movie" && title.isConcert,
     performer: title.performer,
     album: title.album || null,
     albumYear: title.albumYear,

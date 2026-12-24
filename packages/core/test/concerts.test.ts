@@ -1,0 +1,104 @@
+import { expect, test } from "vitest";
+import {
+  buildCatalog,
+  discography,
+  isInMusicView,
+  kindLabel,
+  limitLibrary,
+  musicOf,
+  packTitle,
+  placeItem,
+  profileLimitsSchema,
+  readConcerts,
+  SECTIONS,
+  TitleFinder,
+  titleSchema,
+  unpackFile,
+  unpackTitle,
+  type Answer,
+} from "../src/index.ts";
+
+const title = (kind: string, name: string, fields: object = {}) =>
+  unpackTitle(
+    packTitle(
+      titleSchema.parse({ kind, name, source: "claude", createdAt: 1, updatedAt: 1, ...fields }),
+    ),
+  );
+const titles = new Map([
+  ["film", title("movie", "Harbor", { filmSeries: { name: "Harbor" } })],
+  ["film2", title("movie", "Harbor 2", { filmSeries: { name: "Harbor" } })],
+  ["live", title("movie", "Live", { isConcert: true, performer: "The Lanterns", filmSeries: { name: "Harbor" } })],
+  ["song", title("music-video", "Glass Rain", { performer: "The Lanterns" })],
+  // Damaged: only a movie can be a concert.
+  ["show", title("series", "Show", { isConcert: true })],
+]); // prettier-ignore
+const files = new Map(
+  [...titles.keys()].map((id) => [id, unpackFile(JSON.stringify(["r", `${id}.mkv`, 1, id]))]),
+);
+const catalog = buildCatalog(titles, files);
+const names = (items: Iterable<{ name: string }>) => [...items].map(({ name }) => name);
+
+test("a concert is in Music videos and with its performer, and not in Movies", () => {
+  expect(names(catalog.items.filter(SECTIONS.movies))).toEqual(["Harbor", "Harbor 2"]);
+  const music = catalog.items.filter(SECTIONS.music);
+  expect(names(music)).toEqual(["Glass Rain", "Live"]);
+  expect(names(music.filter((item) => isInMusicView(item, "concerts")))).toEqual(["Live"]);
+  expect(names(music.filter((item) => isInMusicView(item, "albums")))).toEqual(["Glass Rain"]);
+  expect(music.map(kindLabel)).toEqual(["Music video", "Concert"]);
+  const found = musicOf(catalog);
+  const { others, concerts } = discography(found, found.performerOf.get("title_live")!);
+  expect([names(others), names(concerts)]).toEqual([["Glass Rain"], ["Live"]]);
+  expect([...catalog.filmSeries.values()].map(({ movies }) => names(movies))).toEqual([
+    ["Harbor", "Harbor 2"],
+  ]);
+  expect(SECTIONS.series(catalog.byKey.get("title_show")!)).toBe(true);
+});
+
+test("the limits of a profile count a concert as a music video", () => {
+  const seen = (type: string) => {
+    const limits = profileLimitsSchema.parse({ filter: { types: [type] } });
+    return [...limitLibrary({ titles, files }, limits).titles.keys()];
+  };
+  expect(seen("music-video")).toEqual(["live", "song"]);
+  expect(seen("movie")).toEqual(["film", "film2"]);
+});
+
+test("a new concert keeps its performer, and its trailer finds it", async () => {
+  const finder = new TitleFinder();
+  const place = (answer: Partial<Answer>) =>
+    placeItem(
+      { isSeries: false, files: [{ id: "f", rootId: "r", rootName: "Movies", path: "Live.mkv" }] },
+      { kind: "movie", role: "main", title: "Live", year: 1999, confidence: 0.9, ...answer },
+      { details: null, doubt: null, confirmed: false },
+      finder,
+      1,
+    );
+  const { titleId, newTitle } = await place({ concert: true, performer: "The Lanterns" });
+  expect(newTitle).toMatchObject({ kind: "movie", isConcert: true, performer: "The Lanterns" });
+  expect(await place({ role: "trailer" })).toMatchObject({ titleId, newTitle: null });
+  const film = await place({ title: "Harbor", performer: "The Lanterns" });
+  expect(film.newTitle).toMatchObject({ isConcert: false, performer: null });
+  const song = await place({ kind: "music-video", concert: true, performer: "The Lanterns" });
+  expect(song.newTitle).toMatchObject({ kind: "music-video", isConcert: false });
+});
+
+test("answers about concerts are checked", () => {
+  expect(readConcerts({ nothing: 1 }, 5)).toBeNull();
+  expect(
+    readConcerts(
+      {
+        concerts: [
+          { n: 1, performer: " The Lanterns ", confidence: 0.9 },
+          { n: 1, confidence: 1 },
+          { n: 7, confidence: 1 },
+          { n: 2, performer: "", confidence: 0.8 },
+          { n: "3" },
+        ],
+      },
+      5,
+    ),
+  ).toEqual([
+    { n: 1, performer: "The Lanterns", confidence: 0.9 },
+    { n: 2, performer: null, confidence: 0.8 },
+  ]);
+});

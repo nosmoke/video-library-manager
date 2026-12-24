@@ -6,7 +6,8 @@
  *
  * It uses the sign-in and the plan of whoever runs it, so CI does not run it.
  * TVmaze and TMDB are left out, which makes the app itself more careful than this result.
- * Another question finds the web series among what was identified before, where only a mistake counts.
+ * Two other questions find the web series and the concerts among what was identified before, where only
+ * a mistake counts.
  * With --look-up, it also takes the second look, with the real TVmaze and a stand-in for TMDB
  * that has only the movies of names.tsv.
  */
@@ -19,7 +20,10 @@ import {
   REVIEW_BELOW,
   RETRY_INSTRUCTIONS,
   RETRY_JSON_SCHEMA,
+  CONCERTS_JSON_SCHEMA,
+  CONCERT_INSTRUCTIONS,
   answerFromName,
+  concertsQuestion,
   createTvmaze,
   findTitle,
   groupItems,
@@ -28,6 +32,7 @@ import {
   placeItem,
   questionFor,
   readAnswers,
+  readConcerts,
   readWebSeries,
   retryQuestionFor,
   webSeriesInstructions,
@@ -89,7 +94,7 @@ const answers = await Promise.all(
   batches.map(async (batch) => readAnswers(await ask(questionFor(batch)), batch)),
 );
 
-const MOVIES = new Set(["movie", "short", "stand-up"]);
+const MOVIES = new Set(["movie", "concert", "short", "stand-up"]);
 /** Every movie of the list once, as if TMDB had only these. */
 const movies = [
   ...new Map(
@@ -240,3 +245,25 @@ const mistakes = single.flatMap(({ path, kind, titles }, n) => {
 console.log(`\nWeb series: ${single.length - mistakes.length} of ${single.length} placed right`);
 for (const mistake of mistakes) console.log(`  ${mistake}`);
 if (mistakes.length > 0) process.exitCode = 1;
+
+/** The same for concerts, in a library from before 0.8.16. */
+const films = cases.filter(
+  ({ kind, role }) => ["movie", "concert"].includes(kind) && role === "main",
+);
+const concerts = readConcerts(
+  await ask(
+    concertsQuestion(films.map(({ path }) => path)),
+    CONCERT_INSTRUCTIONS,
+    CONCERTS_JSON_SCHEMA,
+  ),
+  films.length,
+);
+const isFound = (n: number) =>
+  concerts?.some((concert) => concert.n === n && concert.confidence >= REVIEW_BELOW) ?? false;
+const misplaced = films.filter(({ kind }, n) => isFound(n) !== (kind === "concert"));
+console.log(
+  `\nConcerts: ${films.length - misplaced.length} of ${films.length} movies placed right`,
+);
+for (const { path } of misplaced) console.log(`  ${path}`);
+console.log(`  ${(concerts ?? []).map(({ performer }) => performer).join(", ")}`);
+if (misplaced.length > 0) process.exitCode = 1;

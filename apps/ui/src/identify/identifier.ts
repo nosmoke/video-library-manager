@@ -22,7 +22,7 @@ import { setIdentificationWaits } from "../scanner.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { findCover } from "./covers.ts";
-import { askClaude, askClaudeAgain, askWebSeries } from "./ask-claude.ts";
+import { askClaude, askClaudeAgain, askConcerts, askWebSeries } from "./ask-claude.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import {
@@ -37,6 +37,7 @@ import {
   saveSongs,
   saveStills,
   saveYoutube,
+  setConcerts,
   setWebSeries,
   titlesToRefresh,
   youtubeToRefresh,
@@ -80,6 +81,7 @@ function backendFor(store: Store): Backend {
         ratingCountry,
         webSeriesCheckedAt,
         coversCheckedAt,
+        concertsCheckedAt,
         youtubeKey,
       } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
@@ -88,6 +90,7 @@ function backendFor(store: Store): Backend {
         country: ratingCountry,
         groupWebSeries: webSeriesCheckedAt === null,
         findCovers: coversCheckedAt === null,
+        findConcerts: concertsCheckedAt === null,
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
       };
     },
@@ -106,6 +109,9 @@ function backendFor(store: Store): Backend {
     setWebSeries: (titleIds) => setWebSeries(store, titleIds, true, "claude"),
     saveGrouped: (group) => saveGrouped(store, group),
     webSeriesChecked: () => changeSharedSettings(store, { webSeriesCheckedAt: Date.now() }),
+    askConcerts,
+    setConcerts: (concerts) => setConcerts(store, concerts, true, "claude"),
+    concertsChecked: () => changeSharedSettings(store, { concertsCheckedAt: Date.now() }),
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),

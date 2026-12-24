@@ -1,5 +1,5 @@
-/** Music videos by album and by performer. */
-import { sortItems, type SortId } from "./browse.ts";
+/** Music videos by album and by performer, and the concerts of a performer. */
+import { SECTIONS, sortItems, type SortId } from "./browse.ts";
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
 import { normalizeName } from "./identify/names.ts";
 import { withoutGuests } from "./identify/wikipedia.ts";
@@ -81,7 +81,7 @@ const bestPicture = (videos: Item[], isPreferred: (video: Item) => unknown): Ite
   videos[0]!;
 
 function findMusic(items: readonly Item[]): Music {
-  const videos = items.filter((item) => item.kind === "music-video" && item.owned);
+  const videos = items.filter((item) => SECTIONS.music(item) && item.owned);
   const nameKey = (item: Item) =>
     item.album === null ? null : `${performerId(item) ?? ""}/${idOf(item.album)}`;
   // MusicBrainz tells albums of the same name apart, and knows the one that several performers share.
@@ -141,13 +141,15 @@ export function musicOf(catalog: Catalog): Music {
   return music;
 }
 
-/** The videos of a performer by album, the oldest first, and those without a known album. */
+/** The videos of a performer by album, the oldest first, those without a known album, and concerts. */
 export function discography({ albumOf }: Music, { videos }: Performer) {
   const albums = new Map<Album, Item[]>();
   const others: Item[] = [];
+  const concerts: Item[] = [];
   for (const video of videos) {
     const album = albumOf.get(video.key);
-    if (album) albums.set(album, [...(albums.get(album) ?? []), video]);
+    if (video.isConcert) concerts.push(video);
+    else if (album) albums.set(album, [...(albums.get(album) ?? []), video]);
     else others.push(video);
   }
   return {
@@ -155,20 +157,31 @@ export function discography({ albumOf }: Music, { videos }: Performer) {
       .map(([album, own]) => ({ album, videos: own }))
       .toSorted((a, b) => byYear(a.album, b.album)),
     others,
+    concerts,
   };
 }
 
 export const MUSIC_VIEWS = {
   performers: "Performers",
   albums: "Albums",
+  concerts: "Concerts",
   videos: "All videos",
 } as const;
 export type MusicView = keyof typeof MUSIC_VIEWS;
 export const isMusicView = (view: string | null): view is MusicView =>
   view !== null && Object.hasOwn(MUSIC_VIEWS, view);
 
-/** What each view can be sorted by. Any other choice sorts it by name. */
-export const MUSIC_SORTS: Record<Exclude<MusicView, "videos">, SortId[]> = {
+/** The views that show several videos as one. */
+export type GroupView = "performers" | "albums";
+export const isGroupView = (view: MusicView | null): view is GroupView =>
+  view === "performers" || view === "albums";
+
+/** What each view is about. Concerts are on no album. */
+export const isInMusicView = ({ isConcert }: Item, view: MusicView): boolean =>
+  view === "concerts" ? isConcert : view !== "albums" || !isConcert;
+
+/** What each of these views can be sorted by. Any other choice sorts it by name. */
+export const MUSIC_SORTS: Record<GroupView, SortId[]> = {
   performers: ["name", "added"],
   albums: ["name", "added", "year", "performer"],
 };
@@ -180,7 +193,7 @@ export const MUSIC_SORTS: Record<Exclude<MusicView, "videos">, SortId[]> = {
 export function gatherMusic(
   music: Music,
   items: Item[],
-  view: Exclude<MusicView, "videos">,
+  view: GroupView,
   sort: SortId,
   descending: boolean,
 ): { groups: MusicGroup[]; others: Item[] } {

@@ -99,6 +99,8 @@ export const sharedSettingsSchema = z.looseObject({
    * again after covers could not be reached, so that those songs get another look.
    */
   coversCheckedAt: timestamp.nullable().default(null),
+  /** When the movies identified before 0.8.16 were searched for concerts. Null when never. */
+  concertsCheckedAt: timestamp.nullable().default(null),
 });
 export type SharedSettings = z.infer<typeof sharedSettingsSchema>;
 
@@ -292,6 +294,11 @@ export const titleSchema = z.looseObject({
    * kind of its own, because older apps could not read that.
    */
   isWeb: z.boolean().default(false),
+  /**
+   * For a movie: a recorded concert, so it is in Music videos and not in Movies. A mark for the same
+   * reason.
+   */
+  isConcert: z.boolean().default(false),
   /** The name to show. */
   name: z.string().min(1),
   originalName: z.string().nullable().default(null),
@@ -299,7 +306,7 @@ export const titleSchema = z.looseObject({
   /** Original language, as a BCP 47 tag such as "he" or "en". */
   language: z.string().nullable().default(null),
   year: z.number().int().min(1870).max(2200).nullable().default(null),
-  /** The comedian or band; groups stand-up and music videos. */
+  /** The comedian or band; groups stand-up, music videos and concerts. */
   performer: z.string().nullable().default(null),
   genres: z.array(z.string()).default([]),
   overview: z.string().nullable().default(null),

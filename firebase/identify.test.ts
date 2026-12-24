@@ -431,6 +431,29 @@ test("a person moves a series to the web and back, and Claude cannot undo it", a
   expect(unpackTitle(await titleEntry("s"))).toMatchObject({ isWeb: false });
 });
 
+test("a movie becomes a concert, and Claude changes nothing that a person decided", async () => {
+  const entry = async () => unpackTitle(await titleEntry("m"));
+  const set = (performer: string | null, isConcert: boolean, by: "user" | "claude") =>
+    save.setConcerts(store, new Map([["m", performer]]), isConcert, by);
+  const movie = { ...title, kind: "movie", performer: null, userFields: ["minimumAge"], minimumAge: 7 };
+  await setDoc(ref("titles", "m"), titleSchema.parse(movie));
+  await setDoc(ref("titles", "s"), titleSchema.parse({ ...title, kind: "series" }));
+  await save.setConcerts(store, new Map([["s", "X"]]), true, "claude");
+  expect(await read("titles", "s")).toMatchObject({ isConcert: false });
+  await set("The Lanterns", true, "claude");
+  expect(await entry()).toMatchObject({ isConcert: true, performer: "The Lanterns", minimumAge: 7 });
+  await set(null, false, "user");
+  await set("Someone", true, "claude");
+  expect(await read("titles", "m")).toMatchObject({
+    isConcert: false,
+    performer: "The Lanterns",
+    userFields: ["minimumAge", "isConcert"],
+  });
+  expect(await entry()).toMatchObject({ isConcert: false });
+  await set("Ada Reed", true, "user");
+  expect(await entry()).toMatchObject({ isConcert: true, performer: "Ada Reed" });
+}); // prettier-ignore
+
 test("marks follow a video that a person puts into a series", async () => {
   await addFile("a", { titleId: "sa", type: "short" });
   await setDoc(ref("titles", "sa"), short("A"));
