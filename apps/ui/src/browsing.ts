@@ -54,6 +54,9 @@ export const isBrowsing = (page: string): boolean => page === "search" || isSect
 /** In the address, for a filter that was emptied although it starts with a value. */
 const ANY = "any";
 
+/** In the address, for search results in order of relevance. */
+export const BEST_MATCH = "match";
+
 /** Sections start with what is in the library. Trailers are often all there is of a movie. */
 const startsWithOwned = (page: string) => isSection(page) && page !== "trailers";
 
