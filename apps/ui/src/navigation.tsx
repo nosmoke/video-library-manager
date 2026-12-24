@@ -188,7 +188,6 @@ const ALL_PAGES: Page[] = [
   {
     id: "settings",
     label: "Settings",
-    manages: true,
     icon: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
     goKey: ",",
     render: ({ account }) => <SettingsPage account={account} />,

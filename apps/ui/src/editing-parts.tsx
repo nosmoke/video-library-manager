@@ -101,8 +101,9 @@ export function EditButton({ route }: { route: Route }) {
   );
 }
 
-/** For the Settings page. */
+/** The settings page is there without editing, but its button to change the PIN is not. */
 export function PinSetting() {
+  if (!useEditing()) return null;
   return (
     <section>
       <h2>Editing</h2>
@@ -287,8 +288,8 @@ function ChoosePin({
     <form onSubmit={(event) => void submit(event)}>
       <h2>Choose a PIN for editing</h2>
       <p>
-        It is asked for before anything in the library or the settings can be changed, on every
-        device. Watching, favorites and the wishlist need no PIN.
+        It is asked for before anything in the library can be changed, on every device. Watching,
+        favorites, the wishlist and Settings need no PIN.
       </p>
       <PinField label="New PIN, 4 to 8 digits" autoFocus value={pin} onChange={setPin} />
       <PinField label="The same PIN again" value={again} onChange={setAgain} />
