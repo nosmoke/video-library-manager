@@ -212,6 +212,35 @@ footer button {
   padding: 0 0.75rem;
   border-radius: 14px;
 }
+.theme-switch {
+  display: flex;
+}
+.theme-switch button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  margin-block-start: -0.2rem;
+  padding: 0;
+  border-radius: 0;
+}
+.theme-switch button:first-child {
+  border-radius: 14px 0 0 14px;
+}
+.theme-switch button:last-child {
+  border-radius: 0 14px 14px 0;
+}
+.theme-switch button + button {
+  border-inline-start: 0;
+}
+.theme-switch [aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: transparent;
+}
+.theme-switch .icon {
+  width: 16px;
+  height: 16px;
+}
 
 .page-header {
   display: flex;
@@ -1540,7 +1569,7 @@ details {
 .gate footer {
   grid-area: auto;
 }
-.gate button {
+.gate button:not(footer *) {
   display: block;
   margin-top: 1.25rem;
 }
@@ -1612,6 +1641,10 @@ details {
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
+  }
+  .theme-switch button {
+    width: 44px;
+    min-height: 36px;
   }
   .top-bar {
     gap: 0.5rem;

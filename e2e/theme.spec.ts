@@ -18,9 +18,11 @@ test("the theme follows the system until one is chosen", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await ground(page)).toBe(DARK);
 
-  await page.goto("/#/settings");
   const choice = (name: string) =>
-    page.getByRole("group", { name: "Theme" }).getByRole("button", { name });
+    page
+      .getByRole("contentinfo")
+      .getByRole("group", { name: "Theme" })
+      .getByRole("button", { name });
   await expect(choice("Same as the system")).toHaveAttribute("aria-pressed", "true");
   await choice("Light").click();
   expect(await ground(page)).toBe(LIGHT);

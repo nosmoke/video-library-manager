@@ -1,5 +1,9 @@
 /** SVG paths in a 24 × 24 box, drawn as lines. Show them with Icon. */
 export const ICONS = {
+  light:
+    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4",
+  dark: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
+  system: "M3 5h18v11H3zM9 20h6M12 16v4",
   back: "M19 12H5M11 6l-6 6 6 6",
   forward: "M5 12h14M13 6l6 6-6 6",
   play: "M7 4.5v15l12-7.5z",

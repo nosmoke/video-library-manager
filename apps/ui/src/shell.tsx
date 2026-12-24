@@ -6,6 +6,7 @@ import { usePageHue } from "./page-colors.ts";
 import { appVersion, platform } from "./platform.ts";
 import { goBack, goForward, useCanGoBack, useCanGoForward } from "./route.ts";
 import { SearchBox } from "./search-box.tsx";
+import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
 import { UpdateButton } from "./update-button.tsx";
 import { LimitNotice } from "./usage-page.tsx";
 
@@ -170,6 +171,26 @@ export function Versions({
       </span>
       {databaseVersion !== null && <span>Database {databaseVersion}</span>}
       {link && <a href="#/about">About</a>}
+      <ThemeSwitch />
     </footer>
+  );
+}
+
+function ThemeSwitch() {
+  const theme = useTheme();
+  return (
+    <div className="theme-switch" role="group" aria-label="Theme" data-arrows>
+      {(Object.keys(THEMES) as Theme[]).map((id) => (
+        <button
+          key={id}
+          aria-label={THEMES[id]}
+          title={THEMES[id]}
+          aria-pressed={id === theme}
+          onClick={() => setTheme(id)}
+        >
+          <Icon path={ICONS[id]} />
+        </button>
+      ))}
+    </div>
   );
 }
