@@ -69,7 +69,8 @@ test("editing a title asks for the PIN, and the small button hides its buttons a
   await choosePin(page, "2468");
   await expect(change).toBeVisible();
   await expect(button(page, "Visibility")).toBeVisible();
-  expect(JSON.stringify(await list(`${library}/settings`))).not.toContain("2468");
+  // As a value of its own: the digits can also turn up in a time or in the hash by chance.
+  expect(JSON.stringify(await list(`${library}/settings`))).not.toContain('"2468"');
 
   await button(page, "Edit").click();
   await expect(change).toHaveCount(0);
