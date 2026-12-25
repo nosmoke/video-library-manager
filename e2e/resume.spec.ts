@@ -90,6 +90,20 @@ test("a video that was stopped is resumed, and Home has it apart from the next e
   await page.getByRole("button", { name: "Resume S1 E2 from 43:10" }).click();
   await expect.poll(() => played.at(-1)).toEqual({ file: "/videos\\two2.mkv", start: 2590 });
 
+  await go(page, "title/two");
+  const beginning = page.getByRole("button", { name: "Play from the beginning", exact: true });
+  await expect(beginning).toHaveAttribute("title", "Play from the beginning (Shift+P)");
+  await page.keyboard.press("Shift+P");
+  await expect.poll(() => played.at(-1)).toEqual({ file: "/videos\\two2.mkv", start: 0 });
+  await page.keyboard.press("p");
+  await expect.poll(() => played.at(-1)).toEqual({ file: "/videos\\two2.mkv", start: 2590 });
+  // The viewing takes the report below if it has not ended yet.
+  const ended = async () =>
+    (await list(`${library}/profiles/first/history`)).filter(
+      ({ fields }) => JSON.stringify(fields.watchedSeconds) !== '{"integerValue":"0"}',
+    ).length;
+  await expect.poll(ended).toBe(5);
+
   // To the end this time.
   report = { ...report, furthestSeconds: 7000, stoppedSeconds: 7000 };
   await go(page, "title/movie");
@@ -103,6 +117,5 @@ test("a video that was stopped is resumed, and Home has it apart from the next e
   await expect(page.getByRole("button", { name: "Play next: S1 E2" })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("button", { name: "Resume S1 E2 from 43:10" })).toBeVisible();
-  // One more for each viewing than before.
-  expect(await list(`${library}/profiles/first/history`)).toHaveLength(4);
+  expect(await list(`${library}/profiles/first/history`)).toHaveLength(6);
 });
