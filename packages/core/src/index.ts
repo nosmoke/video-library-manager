@@ -31,6 +31,7 @@ export * from "./search-episodes.ts";
 export * from "./series.ts";
 export * from "./usage.ts";
 export * from "./scan.ts";
+export * from "./statistics.ts";
 export * from "./tracks.ts";
 export * from "./video-names.ts";
 export * from "./viewing.ts";

@@ -25,13 +25,13 @@ export default defineConfig({
     {
       name: "desktop",
       testMatch:
-        /(website|about|browsing|episode-search|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|poster-review|duplicates|theme|web-series|concerts|music-files|discs-collection|editing|pick|backup|omdb)\.spec\.ts/,
+        /(website|about|browsing|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|limits|correct|review|poster-review|duplicates|theme|web-series|concerts|music-files|discs-collection|editing|pick|backup|omdb)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|about|browsing|episode-search|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|poster-review|duplicates|theme|web-series|concerts|music-files|discs-collection|editing|pick|backup|omdb)\.spec\.ts/,
+        /(website|about|browsing|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|limits|correct|review|poster-review|duplicates|theme|web-series|concerts|music-files|discs-collection|editing|pick|backup|omdb)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {

@@ -65,6 +65,13 @@ export async function getDocs<T extends DocumentData>(query: Query<T>): Promise<
   return snapshot;
 }
 
+/** How many records a query finds. Google charges one read for each 1,000 of them. */
+export async function countRecords(query: Query): Promise<number> {
+  const { count } = (await firestore.getCountFromServer(query)).data();
+  usageMeter.record({ reads: Math.max(1, Math.ceil(count / 1000)) });
+  return count;
+}
+
 export function setDoc<T extends DocumentData>(
   ref: DocumentReference<T>,
   data: PartialWithFieldValue<T>,
