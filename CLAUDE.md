@@ -13,4 +13,5 @@
   `example.com` addresses.
 - Each change updates `ROADMAP.md`, and the release notes when a person would notice it. Versions are
   in `versions.json` only; see `docs/RELEASING.md`.
+- Each bug fix comes with a test that fails without the fix. Check that by running it without the fix.
 - Before pushing: `npm run check && npm test`. `docs/SETUP.md` has the emulator and Windows tests.

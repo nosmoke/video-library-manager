@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { unpackFile, type Content, type FileEntry, type LibraryRoot } from "@vlm/core";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { Search } from "../src/folder-finder.ts";
 import type { FolderCandidate } from "../src/platform.ts";
 
 vi.stubGlobal("__PLATFORM__", "windows");
@@ -111,6 +112,28 @@ test("a marked folder is certain, and a similar one is offered", async () => {
   expect(usableAtOnce(found, { movies: "D:\\Movies" })).toEqual([]);
   const twice = [...found, { rootId: "movies", location: "G:\\Copy", isMarked: true }];
   expect(usableAtOnce(twice, {})).toEqual([]);
+});
+
+test("a PC that never answers hides nothing, and the search ends without it", async () => {
+  vi.useFakeTimers();
+  try {
+    candidates = [{ location: "E:\\Movies", marker: markerFor("movies"), resembles: [] }];
+    const searchPlace = (place: string, wanted: string[][]) =>
+      place === "\\\\OFF" ? new Promise<never>(() => {}) : parts.native.searchPlace(place, wanted);
+    const silent = { ...parts, native: { ...parts.native, searchPlace } };
+    const steps: Search[] = [];
+    let result: Search | undefined;
+    void findFolders(["movies"], {}, silent, (step) => steps.push(step)).then(
+      (search) => (result = search),
+    );
+    const found = [{ rootId: "movies", location: "E:\\Movies", isMarked: true }];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(steps.at(-1)).toEqual({ found, looking: ["\\\\OFF"], unanswered: [] });
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(result).toEqual({ found, looking: [], unanswered: ["\\\\OFF"] });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a typed place is understood as people write it", () => {
