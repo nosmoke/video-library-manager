@@ -7,6 +7,7 @@ import {
   heldEpisodes,
   isOut,
   seriesReleases,
+  TVDB_ADDRESS,
   type Catalog,
   type FileEntry,
   type FilmSeries,
@@ -60,6 +61,16 @@ interface TrackedSeries {
   item: Item;
   releases: SeriesReleases;
 }
+
+/** TheTVDB asks for this wherever something from it is shown. */
+export const TvdbCredit = () => (
+  <p className="hint">
+    With episode lists from{" "}
+    <a href={TVDB_ADDRESS} target="_blank" rel="noreferrer">
+      TheTVDB
+    </a>
+  </p>
+);
 
 /** Everything that is tracked, and how many titles nobody has looked up yet. */
 function track(library: LibraryIndex, whole: LibraryIndex, catalog: Catalog, today: string) {
@@ -223,7 +234,8 @@ function ReleaseList({ title, releases }: { title: string; releases: Release[] }
 }
 
 export function MissingPage() {
-  const { ready } = useLibrary();
+  const library = useLibrary();
+  const { ready } = library;
   const tracked = useTracked();
   const { series, films, unchecked, today } = tracked;
   const [out, soon] = useMemo(() => [justOut(tracked), comingUp(tracked)], [tracked]);
@@ -231,6 +243,9 @@ export function MissingPage() {
   const partial = films
     .map((each) => ({ ...each, missing: each.others.filter(({ date }) => isOut(date, today)) }))
     .filter(({ missing }) => missing.length > 0);
+  const hasTvdb = [...soon, ...out, ...incomplete.map(({ item }) => ({ series: item }))].some(
+    ({ series: item }) => item && typeof library.titles.get(item.target.id)?.tvdb === "string",
+  );
   const nothing = soon.length + incomplete.length + partial.length === 0;
   return (
     <>
@@ -302,6 +317,7 @@ export function MissingPage() {
           </ul>
         </section>
       )}
+      {hasTvdb && <TvdbCredit />}
     </>
   );
 }

@@ -84,6 +84,11 @@ export interface TitleEntry {
    * videos there were when none was found, and null that nobody looked.
    */
   youtube: string | number | null;
+  /**
+   * The series in TheTVDB that the episodes are from, as text. A number says how many of its videos
+   * were in no list when TheTVDB had no better one, and null that nobody looked.
+   */
+  tvdb: string | number | null;
 }
 
 export interface FileEntry {
@@ -152,6 +157,7 @@ export function packTitle(title: Title): string {
     title.isConcert ? 1 : null,
     title.art && (title.art.path ?? ""),
     unlessSame(title.listedName, title.name),
+    title.tvdb && (title.tvdb.id === null ? title.tvdb.videos : String(title.tvdb.id)),
   ]);
 }
 
@@ -188,6 +194,7 @@ export function unpackTitle(packed: string): TitleEntry {
     isWeb: at(21) === 1,
     isConcert: at(24) === 1,
     youtube: text(at(22)) ?? number(at(22)),
+    tvdb: text(at(27)) ?? number(at(27)),
   };
 }
 

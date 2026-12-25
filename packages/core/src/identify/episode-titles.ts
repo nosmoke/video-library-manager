@@ -18,6 +18,9 @@ const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ .
 /** At the end it is the year of the video. After the name of the show it would be the show's. */
 const LAST_YEAR = /\(((?:19|20)\d{2})\)$/;
 
+/** Whether a title says which episode it is, unlike "Episode 3". */
+export const isTelling = (key: string): boolean => /\p{L}/u.test(key) && !GENERIC.test(key);
+
 const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
 /** Spaces and the word "part" are written in many ways, so they do not count. */
@@ -67,7 +70,7 @@ export function fileKeys(path: string, shows: string[]): string[] {
     const title = plain.replace(new RegExp(`^${escape(show)}s? in (?=.)`, "u"), "");
     if (title !== plain) wanted.push(title);
   }
-  return [...new Set(wanted.map(keyOf))].filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
+  return [...new Set(wanted.map(keyOf))].filter(isTelling);
 }
 
 /** The file name to compare: with what is in brackets, and without it. */
@@ -140,7 +143,7 @@ function keysWithoutEnding(
   return (repeated.has(bare) ? [whole] : [whole, bare])
     .filter((name) => name.endsWith(tail))
     .map((name) => keyOf(withoutShow(name.slice(0, -tail.length), shows)))
-    .filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
+    .filter(isTelling);
 }
 
 /**

@@ -75,6 +75,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
           tvmaze: { search: () => Promise.resolve([]) },
@@ -114,6 +115,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     coversChecked: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
+    saveTvdb: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
     youtubeDue: () => Promise.resolve([]),
     saveYoutube: () => Promise.resolve(),
@@ -230,6 +232,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         findCovers: false,
         findConcerts: false, findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
@@ -303,6 +306,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources,
       }),
     ask: (items) =>
@@ -578,6 +582,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
     saveFilms: (lists) => {
@@ -621,6 +626,7 @@ test("titles that an older version saved are looked up once more for what is mis
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
     saveRefreshed,
@@ -1294,4 +1300,127 @@ test("with identification on, the review list comes before new videos", async ()
   runner.update(reviewList(), true);
   await runner.retry(["a"]);
   expect(asked).toEqual([["A.mkv"], ["New.mkv"]]);
+});
+
+const day = (name: string, season: number, number: number) => ({
+  season, episode: number, name, airDate: null, overview: null, runtimeMinutes: null,
+}); // prettier-ignore
+const withTvdb = (tvdb: object, change: Partial<Backend> = {}) => {
+  const { backend, asked } = fakeBackend(change);
+  const saveTvdb = vi.fn<Backend["saveTvdb"]>(() => Promise.resolve());
+  const settings = async () => ({ ...(await backend.settings()), tvdb: tvdb as never });
+  const runner = new Runner();
+  runner.connect({ ...backend, settings, saveTvdb, ...change });
+  return { runner, saveTvdb, asked };
+};
+
+test("series in the library with videos outside their list are looked for in TheTVDB once, without Claude", async () => {
+  const lists: Record<number, object[]> = {
+    1: [day("Harbor", 1, 1)],
+    2: [day("The Mill", 1, 1), day("The Tower", 1, 2)],
+  };
+  const search = vi.fn(() =>
+    Promise.resolve([1, 2].map((id) => ({ id, names: ["Lantern Reviews"], year: null }))),
+  );
+  const episodes = vi.fn((id: number) => Promise.resolve(lists[id]));
+  const { runner, saveTvdb, asked } = withTvdb({ search, episodes });
+  const files = {
+    a: episode("Lantern Reviews - The Mill.mp4"),
+    b: episode("Lantern Reviews S01E01.mp4", { season: 1, episode: 1 }),
+    gone: episode("Lantern Reviews - The Pond.mp4", { status: "missing" }),
+    whole: file("Harbor S01E01.mp4", { titleId: "tv", type: "episode", season: 1, episode: 1 }),
+  };
+  const tv = title("Harbor", { kind: "series", outline: ["1x1-9"] });
+  runner.update(library(files, { w: web({ outline: ["1x1"] }), tv }), false);
+  await runner.start();
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(saveTvdb.mock.calls).toEqual([
+    [
+      "w",
+      { id: 2, isGuess: true, episodes: lists[2] },
+      { all: ["a", "b", "gone"], counted: new Set(["a", "b"]) },
+    ],
+  ]);
+
+  // TheTVDB had no better list for one video, and now there are two.
+  const more = { ...files, c: episode("Lantern Reviews - The Tower.mp4") };
+  const looked = (videos: number, id: number | null = null) => ({
+    w: web({ outline: ["1x1"], tvdb: { id, videos } }),
+  });
+  runner.connect(null);
+  const again = withTvdb({ search, episodes });
+  again.runner.update(library(more, looked(2)), false);
+  await again.runner.start();
+  again.runner.update(library(more, looked(0, 2)), false);
+  await again.runner.start();
+  expect(again.saveTvdb).not.toHaveBeenCalled();
+  again.runner.update(library(more, looked(1)), false);
+  await again.runner.start();
+  expect(again.saveTvdb).toHaveBeenCalledTimes(1);
+});
+
+test("a key for TheTVDB that stopped working holds up nothing and changes no list", async () => {
+  const refuse = vi.fn(() => Promise.reject(new LookupError("key", "Refused.")));
+  const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
+  const due = [{ id: "w", tmdb: null, tvmaze: null, tvdb: 5 }];
+  const toRefresh = vi.fn(() => Promise.resolve([] as typeof due)).mockResolvedValueOnce(due);
+  const { runner, saveTvdb, asked } = withTvdb(
+    { search: refuse, episodes: refuse },
+    { toRefresh, saveRefreshed },
+  );
+  const files = {
+    a: episode("Lantern Reviews - The Mill.mp4"),
+    b: file("Harbor - The Tower.mp4", { titleId: "tv", type: "episode" }),
+    new: file("New.mp4"),
+  };
+  runner.update(
+    library(files, { w: web({ tvdb: { id: 5 } }), tv: title("Harbor", { kind: "series" }) }),
+    false,
+  );
+  await runner.start();
+  await runner.start();
+  expect(refuse).toHaveBeenCalledTimes(1);
+  expect(asked).toHaveLength(1);
+  expect(saveTvdb).not.toHaveBeenCalled();
+  expect(saveRefreshed.mock.calls).toEqual([
+    [[{ id: "w", details: null, tvdb: 5, episodes: null }]],
+  ]);
+  expect(runner.getState()).toMatchObject({ problem: null, tvdbProblem: "Refused." });
+
+  // Another key is tried at once.
+  runner.tvdbChanged();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(refuse).toHaveBeenCalledTimes(2);
+});
+
+test("a new video of a series with the list of TheTVDB gets its number from there", async () => {
+  const links: unknown[] = [];
+  const { runner } = withTvdb(
+    {},
+    {
+      ask: (items) =>
+        Promise.resolve(
+          items.map((): Answer => ({
+            kind: "series", web: true, role: "main", title: "Lantern Reviews", season: 1, episode: 7, confidence: 0.9,
+          })),
+        ),
+      episodes: () => Promise.resolve([day("The Mill", 3, 2)]),
+      save: (found) => {
+        links.push(...found.flatMap((one) => one.links.map(({ fileId, link }) => [fileId, link.season, link.episode])));
+        return Promise.resolve();
+      },
+    },
+  ); // prettier-ignore
+  const files = {
+    a: file("Lantern Reviews - The Mill.mp4"),
+    b: file("Lantern Reviews - Pond.mp4"),
+  };
+  runner.update(library(files, { w: web({ tvdb: { id: 5 } }) }), false);
+  await runner.start();
+  expect(links.toSorted()).toEqual([
+    ["a", 3, 2],
+    ["b", null, null],
+  ]);
 });

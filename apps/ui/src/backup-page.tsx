@@ -42,8 +42,8 @@ export function BackupPage() {
       <ul>
         <li>The videos themselves.</li>
         <li>
-          Your PIN, and your keys for TMDB, YouTube and Claude. If you ever restore into an empty
-          library, you enter the keys again.
+          Your PIN, and your keys for TMDB, TheTVDB, YouTube and Claude. If you ever restore into an
+          empty library, you enter the keys again.
         </li>
         <li>Still images and the lists from YouTube. The app gets them again by itself.</li>
         <li>What belongs to one PC, such as its media player and where its folders are.</li>

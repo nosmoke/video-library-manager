@@ -155,3 +155,31 @@ test("a person chooses a playlist, and the page shows its videos by year", async
   await expect(years).toBeHidden();
   await expect.poll(async () => (await list(`${library}/youtube`)).length).toBe(0);
 });
+
+test("episodes from TheTVDB are shown with a link to it, also among the missing ones", async ({
+  page,
+  isMobile,
+}) => {
+  const credit = page.getByRole("link", { name: "TheTVDB" });
+  await page.goto("/#/title/harbor");
+  await expect(heading(page, "Harbor")).toBeVisible();
+  await expect(credit).toBeHidden();
+
+  const known = ["The Kite", "Rain"].map((name, i) => ({
+    season: 1, episode: i + 1, name, airDate: "2020-01-01", overview: null, runtimeMinutes: null,
+  })); // prettier-ignore
+  const change = { tvdb: { id: 7 }, outline: ["1x1-2"] };
+  const own = { titles: new Map([["harbor", title("series", "Harbor", change)]]), files };
+  await fill(
+    library,
+    { ...own, episodes: new Map([["harbor", { episodes: known, updatedAt: 1 }]]) },
+    ["harbor"],
+  );
+  await page.reload();
+  await expect(page.locator(".episodes .file-name")).toHaveText(["The Kite", "Rain"]);
+  await expect(credit).toHaveAttribute("href", "https://thetvdb.com");
+  await shot(page, "tvdb", isMobile);
+  await page.goto("/#/missing");
+  await expect(page.getByRole("heading", { name: "Missing episodes" })).toBeVisible();
+  await expect(credit).toHaveAttribute("href", "https://thetvdb.com");
+});
