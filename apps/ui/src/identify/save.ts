@@ -14,8 +14,10 @@ import {
   profileSchema,
   refreshTitle,
   shardOf,
+  targetKey,
   TITLE_CONFIDENCE,
   titleSchema,
+  watchedAt,
   withoutDetails,
   withSong,
   youtubeListSchema,
@@ -209,21 +211,35 @@ export type Numbered = EpisodeNumber & { fileId: string; titleId: string };
 /** What the title of the episode settles. Other doubts are about the series itself. */
 const SETTLED = new Set<VideoFile["reviewReason"]>(["no-number", "episodes", "unsure"]);
 
-/** Saves the numbers of episodes that were found by their titles, but never over a person's. */
+/**
+ * Saves the numbers of episodes that were found by their titles, but never over a person's. What
+ * was watched counts for the new number too.
+ */
 export async function saveNumbers(
   store: Store,
   found: Numbered[],
   now = Date.now(),
 ): Promise<void> {
+  if (found.length === 0) return;
+  const profileIds = (await readProfiles(store)).map(({ id }) => id);
   for (let start = 0; start < found.length; start += FILES_AT_ONCE) {
     const part = found.slice(start, start + FILES_AT_ONCE);
     await runTransaction(store.db, async (transaction) => {
-      const files = await readFiles(
-        transaction,
-        store,
-        part.map(({ fileId }) => fileId),
-      );
+      const [files, marks] = await Promise.all([
+        readFiles(
+          transaction,
+          store,
+          part.map(({ fileId }) => fileId),
+        ),
+        readMarks(
+          transaction,
+          store,
+          profileIds,
+          part.map(({ titleId }) => titleId),
+        ),
+      ]);
       const index = new IndexChanges();
+      const watched = marks.map((): Record<string, number> => ({}));
       for (const { fileId, titleId, season, episode } of part) {
         const file = files.get(fileId);
         if (!file || file.titleId !== titleId || file.identifiedBy === "user") continue;
@@ -237,8 +253,25 @@ export async function saveNumbers(
           updatedAt: now,
         };
         transaction.set(at(store, "files", fileId), change, { merge: true });
-        index.file(fileId, { ...file, ...change });
+        const next = { ...file, ...change };
+        index.file(fileId, next);
+        for (const [i, { titleId: marked, item }] of marks.entries()) {
+          if (marked !== titleId) continue;
+          const items = new Map([[targetKey({ type: "title", id: titleId }), item]]);
+          const time = watchedAt(items, { ...file, id: fileId });
+          if (time === null) continue;
+          for (const key of marksOf({ ...next, id: fileId }).keys)
+            if (item.watched[key] === undefined)
+              watched[i]![key] = Math.max(watched[i]![key] ?? 0, time);
+        }
       }
+      for (const [i, { profileId, titleId }] of marks.entries())
+        if (!isEmpty(watched[i]!))
+          transaction.set(
+            itemAt(store, profileId, titleId),
+            { watched: watched[i], updatedAt: now, syncedAt: serverTimestamp() },
+            { merge: true },
+          );
       index.write(transaction, store);
     });
   }
