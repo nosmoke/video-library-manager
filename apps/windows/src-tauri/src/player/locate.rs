@@ -8,6 +8,12 @@ use std::path::PathBuf;
 pub enum Preset {
     Mpc,
     Vlc,
+    PotPlayer,
+    Mpv,
+    SmPlayer,
+    KmPlayer,
+    Gom,
+    Wmp,
     Custom,
 }
 
@@ -21,13 +27,26 @@ const MPC_FOLDERS: [&str; 6] = [
     "MPC-BE",
     "K-Lite Codec Pack\\MPC-HC",
 ];
-const VLC: [&str; 1] = ["vlc.exe"];
-const VLC_FOLDERS: [&str; 1] = ["VideoLAN\\VLC"];
 
 pub fn find(preset: Preset) -> Option<PathBuf> {
     let (programs, folders): (&[&str], &[&str]) = match preset {
         Preset::Mpc => (&MPC, &MPC_FOLDERS),
-        Preset::Vlc => (&VLC, &VLC_FOLDERS),
+        Preset::Vlc => (&["vlc.exe"], &["VideoLAN\\VLC"]),
+        Preset::PotPlayer => (
+            &["PotPlayerMini64.exe", "PotPlayerMini.exe"],
+            &["DAUM\\PotPlayer", "Kakao\\PotPlayer", "PotPlayer"],
+        ),
+        Preset::Mpv => (&["mpv.exe"], &["mpv"]),
+        Preset::SmPlayer => (&["smplayer.exe"], &["SMPlayer"]),
+        Preset::KmPlayer => (
+            &["KMPlayer64.exe", "KMPlayer.exe"],
+            &["KMPlayer 64X", "The KMPlayer", "KMPlayer"],
+        ),
+        Preset::Gom => (
+            &["GOM64.exe", "GOM.exe"],
+            &["GOM\\GOMPlayer", "GRETECH\\GomPlayer", "GOMPlayer"],
+        ),
+        Preset::Wmp => (&["wmplayer.exe"], &["Windows Media Player"]),
         Preset::Custom => return None,
     };
     installed(programs, folders)
@@ -83,4 +102,29 @@ fn registered(programs: &[&str]) -> Vec<PathBuf> {
 #[cfg(not(windows))]
 fn registered(_programs: &[&str]) -> Vec<PathBuf> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::de::{value::Error, IntoDeserializer};
+
+    /// The names in localSettingsSchema, packages/core/src/format.ts.
+    #[test]
+    fn knows_every_player_of_the_settings() {
+        for name in [
+            "mpc",
+            "vlc",
+            "potplayer",
+            "mpv",
+            "smplayer",
+            "kmplayer",
+            "gom",
+            "wmp",
+            "custom",
+        ] {
+            let preset: Result<Preset, Error> = Preset::deserialize(name.into_deserializer());
+            assert!(preset.is_ok(), "{name}");
+        }
+    }
 }

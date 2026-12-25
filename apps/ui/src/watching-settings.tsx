@@ -3,15 +3,11 @@ import { useEffect, useState } from "react";
 import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { reportFailure } from "./notices.tsx";
 import { native } from "./platform.ts";
+import { PLAYERS, choosePreset, chooseProgram, knownPlayer } from "./players.ts";
 import { changeSharedSettings } from "./shared-settings.ts";
 import { useWatching } from "./watching.ts";
 
 type Player = LocalSettings["player"];
-const PRESETS: Record<Player["preset"], string> = {
-  mpc: "MPC (MPC-HC or MPC-BE)",
-  vlc: "VLC",
-  custom: "Another player",
-};
 
 /** One argument on each line, so that spaces and quotes need no rules. */
 const toLines = (text: string) =>
@@ -26,8 +22,10 @@ export function PlayerSettings() {
   const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
   /** Undefined while it is still looking. */
   const found = search?.preset === player.preset ? search.path : undefined;
-  const change = (part: Partial<Player>) =>
-    updateLocalSettings((now) => ({ player: { ...now.player, ...part } }));
+  const program = knownPlayer(player);
+  const known = program && PLAYERS[program];
+  const change = (next: (now: Player) => Player) =>
+    updateLocalSettings((now) => ({ player: next(now.player) }));
 
   useEffect(() => {
     let current = true;
@@ -43,7 +41,7 @@ export function PlayerSettings() {
 
   async function pick() {
     const path = await native.pickProgram();
-    if (path) change({ path });
+    if (path) change((now) => chooseProgram(now, path));
   }
 
   return (
@@ -54,16 +52,16 @@ export function PlayerSettings() {
         Player
         <select
           value={player.preset}
-          // A path or an option of one player means nothing to another.
           onChange={(event) =>
-            change({ preset: event.target.value as Player["preset"], path: "", arguments: [] })
+            change((now) => choosePreset(now, event.target.value as Player["preset"]))
           }
         >
-          {Object.entries(PRESETS).map(([preset, name]) => (
+          {Object.entries(PLAYERS).map(([preset, { name }]) => (
             <option key={preset} value={preset}>
               {name}
             </option>
           ))}
+          <option value="custom">Another player</option>
         </select>
       </label>
       <p data-testid="player-path">
@@ -90,21 +88,35 @@ export function PlayerSettings() {
           Choose program…
         </button>
         {player.path && player.preset !== "custom" && (
-          <button onClick={() => change({ path: "" })}>Find it automatically</button>
+          <button onClick={() => change((now) => chooseProgram(now, ""))}>
+            Find it automatically
+          </button>
         )}
       </div>
+      {known?.lacks && (
+        <p>
+          The app knows no option of {known.name} for {known.lacks}. Look for that in the settings
+          of the player itself.
+        </p>
+      )}
       <details>
         <summary>Extra options for the player</summary>
         <label className="field">
           One option on each line. The video goes last, or where you write {"{file}"}.
           <textarea
-            key={player.preset}
+            key={[player.preset, ...player.arguments].join("\n")}
             rows={3}
             spellCheck={false}
             defaultValue={player.arguments.join("\n")}
-            onBlur={(event) => change({ arguments: toLines(event.target.value) })}
+            onBlur={({ target }) => change((now) => ({ ...now, arguments: toLines(target.value) }))}
           />
         </label>
+        {known && known.options.length > 0 && (
+          <p>
+            By default: {known.options.filter((each) => each !== "{file}").join(" and ")}. Delete
+            what you do not want.
+          </p>
+        )}
       </details>
     </section>
   );

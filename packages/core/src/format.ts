@@ -591,10 +591,14 @@ export const localSettingsSchema = z.looseObject({
   startsFullScreen: z.boolean().default(true),
   player: z
     .looseObject({
-      preset: z.enum(["mpc", "vlc", "custom"]).default("mpc"),
+      preset: z
+        .enum(["mpc", "vlc", "potplayer", "mpv", "smplayer", "kmplayer", "gom", "wmp", "custom"])
+        .default("mpc"),
       /** Empty means "find the preset where it is normally installed". */
       path: z.string().default(""),
       arguments: z.array(z.string()).default([]),
+      /** The options of the player were put in `arguments` once, so they are not added again. */
+      optionsAdded: z.boolean().optional(),
     })
     .default({ preset: "mpc", path: "", arguments: [] }),
   identification: z

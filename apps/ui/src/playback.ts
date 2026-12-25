@@ -12,6 +12,7 @@ import {
   type ViewingResult,
 } from "@vlm/core";
 import { native, type PlayErrorCode } from "./platform.ts";
+import { knownPlayer } from "./players.ts";
 import { endViewing, startViewing, type ProfileRef } from "./profiles.ts";
 
 export type PlayProblem = PlayErrorCode | "folder-unknown";
@@ -45,15 +46,10 @@ function asFailure(error: unknown): PlayFailure {
     : new PlayFailure("start-failed", String(error));
 }
 
-/**
- * Whether the player of this PC can start in the middle. It goes by the program, as Kind::of in
- * player.rs does.
- */
+/** Whether the player of this PC can start in the middle. */
 export function canResume(player: LocalSettings["player"]): boolean {
-  const program = player.path.trim().split(/[\\/]/).at(-1)!;
-  return program
-    ? /^(mpc-hc|mpc-be|mplayerc|vlc\.|vlc$)/i.test(program)
-    : player.preset !== "custom";
+  const known = knownPlayer(player);
+  return known === "mpc" || known === "vlc";
 }
 
 /** Saving waits for the server, which may be out of reach. The change is safe by then. */

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PLAYERS } from "../apps/ui/src/players.ts";
 import { SECONDS, closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
 import { call, startApp } from "./windows-app.ts";
 
@@ -90,6 +91,13 @@ test("MPC starts where a video was stopped, and says where it was closed", async
   expect((await play(0)).stoppedSeconds).toBeLessThan(12);
 });
 
+test("MPC closes by itself at the end with its default options", async () => {
+  const player = { ...mpc, arguments: PLAYERS.mpc.options };
+  const report = await playDisc(video("whole.avi"), player);
+  expect(report.openSeconds).toBeGreaterThan(SECONDS - 5);
+  expect(report.furthestSeconds).toBeGreaterThan(SECONDS * 0.85);
+});
+
 /** Unpacks a tiny disc. It has a trailer of 5 seconds, and goes on to a movie of 30 seconds. */
 function disc(name: "dvd" | "blu-ray", ...path: string[]): string {
   const place = join(folder, ...path);
@@ -144,6 +152,11 @@ test.describe("VLC", () => {
     arguments: ["--no-qt-privacy-ask", ...more],
   });
   test.afterEach(() => closeVlc("/F"));
+
+  test("closes by itself at the end with its default options", async () => {
+    const report = await playDisc(video("vlc.avi"), vlc(...PLAYERS.vlc.options));
+    expect(report.openSeconds).toBeGreaterThan(SECONDS - 5);
+  });
 
   test("plays a DVD folder to its end", async () => {
     const place = disc("dvd", ...DISC_FOLDER, "DVD in VLC");
