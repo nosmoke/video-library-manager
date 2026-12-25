@@ -1121,6 +1121,15 @@ kbd {
 .review > li:has(details[open]) {
   align-items: start;
 }
+.review .buttons {
+  flex-wrap: wrap;
+}
+.try-again {
+  margin: 1rem 0;
+}
+.try-again p {
+  margin: 0.4rem 0;
+}
 .review summary {
   width: fit-content;
   padding: 0.4rem 0;
