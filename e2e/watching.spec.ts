@@ -53,6 +53,14 @@ async function onItem(page: Page, target: string, key: string) {
   await page.keyboard.press(key);
 }
 
+/** What the first profile has watched of a title, in the database. */
+async function watchedKeys(library: string, title: string): Promise<string[] | null> {
+  const items = await list(`${library}/profiles/first/items`);
+  const item = items.find(({ name }) => name.endsWith(`/title_${title}`));
+  const field = item?.fields.watched as { mapValue: { fields?: object } } | undefined;
+  return field ? Object.keys(field.mapValue.fields ?? {}).toSorted() : null;
+}
+
 test.beforeEach(clearDatabase);
 
 test("each profile has its own favorites, wishlist and history", async ({ page }) => {
@@ -98,13 +106,7 @@ test("marking a series can be undone, and Home offers the next episode", async (
   // Everything is watched, so there is nothing to continue.
   await expect(page.getByRole("tab", { name: "Continue watching" })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
-  const watched = async () => {
-    const items = await list(`${library}/profiles/first/items`);
-    const item = items.find(({ name }) => name.endsWith("/title_series"));
-    const field = item?.fields.watched as { mapValue: { fields?: object } } | undefined;
-    return field ? Object.keys(field.mapValue.fields ?? {}) : null;
-  };
-  await expect.poll(watched).toEqual([]);
+  await expect.poll(() => watchedKeys(library, "series")).toEqual([]);
 
   await onItem(page, "file_e1", "w");
   await page.getByRole("tab", { name: "Continue watching" }).click();
@@ -255,6 +257,8 @@ test("each file of a movie has its own mark, also when an older version marked t
   await movie.click();
   await movie.click();
   await expectMarks(true, true, false);
+  // Saved late, it would arrive after the next test has cleared the database.
+  await expect.poll(() => watchedKeys(library, "movie")).toEqual(["f:m0", "main"]);
 });
 
 test("the marks that are on look different in full screen and on the title page", async ({
