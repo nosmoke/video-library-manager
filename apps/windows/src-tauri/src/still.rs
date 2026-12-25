@@ -8,9 +8,22 @@ use serde::Serialize;
 use std::{path::PathBuf, time::Duration};
 use tokio::{sync::oneshot, time::timeout};
 
-const LONGEST_SIDE: u32 = 400;
-/// Well below MAX_THUMBNAIL_BYTES in packages/core/src/format.ts.
-const TARGET_BYTES: usize = 30_000;
+/// How large a picture may become. Both are well below MAX_THUMBNAIL_BYTES in
+/// packages/core/src/format.ts.
+#[derive(Clone, Copy)]
+pub struct Limit {
+    side: u32,
+    bytes: usize,
+}
+pub const FRAME: Limit = Limit {
+    side: 400,
+    bytes: 30_000,
+};
+/// A poster has small print, and is shown larger.
+pub const POSTER: Limit = Limit {
+    side: 600,
+    bytes: 45_000,
+};
 const TIME_TO_READ: Duration = Duration::from_secs(60);
 
 #[derive(Serialize)]
@@ -40,25 +53,29 @@ pub async fn still_image(path: PathBuf) -> Result<Option<Still>, String> {
         Ok(Ok(Some(frame))) => frame,
         _ => return Ok(None),
     };
-    let (small, jpeg) = compress(&frame)?;
-    Ok(Some(Still {
-        width: small.0,
-        height: small.1,
+    still(&frame, FRAME).map(Some)
+}
+
+pub fn still(picture: &RgbImage, limit: Limit) -> Result<Still, String> {
+    let ((width, height), jpeg) = compress(picture, limit)?;
+    Ok(Still {
+        width,
+        height,
         image: STANDARD.encode(jpeg),
-    }))
+    })
 }
 
 /// The file to look into: that of the video, or one from the film on a disc.
-fn video_at(path: PathBuf) -> Option<PathBuf> {
+pub fn video_at(path: PathBuf) -> Option<PathBuf> {
     match disc::find(&path).ok()? {
         Some(disc) => disc.sample().map(Into::into),
         None => path.is_file().then_some(path),
     }
 }
 
-fn compress(frame: &RgbImage) -> Result<((u32, u32), Vec<u8>), String> {
+fn compress(frame: &RgbImage, limit: Limit) -> Result<((u32, u32), Vec<u8>), String> {
     let (width, height) = frame.dimensions();
-    let scale = f64::from(LONGEST_SIDE) / f64::from(width.max(height).max(1));
+    let scale = f64::from(limit.side) / f64::from(width.max(height).max(1));
     let size = |side: u32| ((f64::from(side) * scale.min(1.0)).round() as u32).max(1);
     let (width, height) = (size(width), size(height));
     let small = image::imageops::resize(frame, width, height, FilterType::Triangle);
@@ -68,7 +85,7 @@ fn compress(frame: &RgbImage) -> Result<((u32, u32), Vec<u8>), String> {
         JpegEncoder::new_with_quality(&mut jpeg, quality)
             .encode_image(&small)
             .map_err(|error| error.to_string())?;
-        if jpeg.len() <= TARGET_BYTES {
+        if jpeg.len() <= limit.bytes {
             break;
         }
     }
@@ -93,7 +110,7 @@ fn frame(path: &std::path::Path) -> Option<RgbImage> {
             },
         },
     };
-    let side = LONGEST_SIDE as i32;
+    let side = FRAME.side as i32;
     // The shell takes backslashes only. Going through the parts of the path writes them.
     let path: PathBuf = path.components().collect();
     // SAFETY: COM is started and ended on this thread, which belongs to this
@@ -176,11 +193,12 @@ mod tests {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             image::Rgb(state.to_le_bytes()[..3].try_into().unwrap())
         });
-        let (size, jpeg) = compress(&noise).unwrap();
+        let (size, jpeg) = compress(&noise, FRAME).unwrap();
         assert_eq!(size, (400, 225));
         assert!(jpeg.len() < 60_000, "{} bytes", jpeg.len());
+        assert!(compress(&noise, POSTER).unwrap().1.len() <= 60_000);
         let small = RgbImage::new(100, 50);
-        assert_eq!(compress(&small).unwrap().0, (100, 50));
+        assert_eq!(compress(&small, FRAME).unwrap().0, (100, 50));
     }
 
     #[tokio::test]

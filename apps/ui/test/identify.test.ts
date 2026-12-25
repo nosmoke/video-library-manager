@@ -9,6 +9,7 @@ import {
   unpackFile,
   unpackTitle,
   type Answer,
+  type NewPicture,
   type QuestionItem,
   type Sources,
 } from "@vlm/core";
@@ -21,7 +22,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("__PLATFORM__", "windows");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
 const { coverFinder } = await import("../src/identify/covers.ts");
-const { Runner, coversWanted, wantStill } = await import("../src/identify/runner.ts");
+const { Runner, coversWanted, wantPictures, wantStill } = await import("../src/identify/runner.ts");
 const { readClaudeOutput } = await import("../src/identify/ask-claude.ts");
 const { reviewItems } = await import("../src/identify/review-items.ts");
 const { IdentifyError } = await import("../src/identify/problem.ts");
@@ -108,6 +109,11 @@ function fakeBackend(change: Partial<Backend> = {}) {
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
+    isReachable: () => Promise.resolve(true),
+    findPages: (titles) => Promise.resolve(titles.map(() => [])),
+    webPictures: () => Promise.resolve([]),
+    videoPictures: () => Promise.resolve([]),
+    savePictures: () => Promise.resolve(),
     song: () => Promise.resolve(noSong(1)),
     saveSongs: () => Promise.resolve(),
     covers: () => Promise.resolve(new Map()),
@@ -1423,4 +1429,126 @@ test("a new video of a series with the list of TheTVDB gets its number from ther
     ["a", 3, 2],
     ["b", null, null],
   ]);
+});
+
+const picture = (from: NewPicture["from"], jpegBase64: string): NewPicture => ({
+  from, jpegBase64, page: null, seconds: null, width: 400, height: from === "web" ? 600 : 225, showsName: false,
+}); // prettier-ignore
+
+test("a better picture is looked for once, for titles whose name is certain and not private", () => {
+  const wanted = (fileFields: object, titleFields: object, fileMore: object = {}) =>
+    wantPictures(
+      library(
+        { f: file("A.mkv", { titleId: "t", ...fileFields, ...fileMore }) },
+        { t: title("A", titleFields) },
+      ),
+    ).length;
+  expect(wanted({}, {})).toBe(1);
+  expect(wanted({ hasThumbnail: true }, {})).toBe(1);
+  expect(wanted({ needsReview: true }, {})).toBe(0);
+  expect(wanted({ status: "missing" }, {})).toBe(0);
+  expect(wanted({}, { kind: "home-video" })).toBe(0);
+  expect(wanted({}, { tmdb: { type: "movie", id: 1, fetchedAt: 1, posterPath: "/a.jpg" } })).toBe(
+    0,
+  );
+  const settled = { picture: { state: "settled", changedAt: 1 } };
+  expect(wanted({ hasThumbnail: true }, settled)).toBe(0);
+  // After a backup was restored.
+  expect(wanted({}, settled)).toBe(1);
+  expect(wanted({}, { picture: { state: "none", changedAt: 1 } })).toBe(0);
+});
+
+test("the picture goes to the file whose still image is shown", () => {
+  const some = library(
+    {
+      extra: file("A/a trailer.mkv", { titleId: "t", role: "trailer", hasThumbnail: true }),
+      second: file("A/part 10.mkv", { titleId: "t", hasThumbnail: true }),
+      first: file("A/part 9.mkv", { titleId: "t" }),
+    },
+    { t: title("A") },
+  );
+  expect(wantPictures(some)).toMatchObject([{ fileId: "second", file: { path: "A/part 9.mkv" } }]);
+});
+
+test("all pictures that were found are saved, with the best one chosen", async () => {
+  const savePictures = vi.fn<Backend["savePictures"]>(() => Promise.resolve());
+  const findPages = vi.fn<Backend["findPages"]>((titles) =>
+    Promise.resolve(titles.map(({ name }) => (name === "Known" ? ["https://example.com/"] : []))),
+  );
+  const { backend } = fakeBackend({
+    findPages,
+    savePictures,
+    isReachable: ({ path }) => Promise.resolve(path !== "Away.mkv"),
+    webPictures: () => Promise.resolve([picture("web", "poster")]),
+    videoPictures: ({ path }) =>
+      Promise.resolve([picture("title", `${path} title`), picture("video", `${path} still`)]),
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  const titled = (titleId: string) => ({ titleId, hasThumbnail: true });
+  runner.update(
+    library(
+      {
+        a: file("Known.mkv", titled("known")),
+        b: file("Unknown.mkv", titled("unknown")),
+        c: file("Away.mkv", titled("away")),
+      },
+      { known: title("Known"), unknown: title("Unknown"), away: title("Away") },
+    ),
+    false,
+  );
+  // Also while identification is off.
+  await runner.findPictures(true);
+  expect(findPages.mock.calls.map(([titles]) => titles.map(({ name }) => name))).toEqual([
+    ["Known", "Unknown"],
+  ]);
+  const [found] = savePictures.mock.calls[0]!;
+  expect(
+    found.map(({ titleId, pictures, chosen }) => [titleId, pictures[chosen!]!.jpegBase64]),
+  ).toEqual([
+    ["known", "poster"],
+    ["unknown", "Unknown.mkv title"],
+  ]);
+  expect(found[0]!.pictures).toHaveLength(3);
+  expect(runner.getState()).toMatchObject({ working: null, picturesFirst: false });
+});
+
+test("posters come after new videos, unless a person asks for them first", async () => {
+  const order: string[] = [];
+  const { backend } = fakeBackend({
+    ask: (items) => {
+      order.push("identify");
+      return Promise.resolve(items.map((item) => movie(item.files[0]!.path)));
+    },
+    findPages: (titles) => {
+      order.push("posters");
+      return Promise.resolve(titles.map(() => []));
+    },
+  });
+  const all = library(
+    { a: file("New.mkv"), b: file("Known.mkv", { titleId: "known", hasThumbnail: true }) },
+    { known: title("Known") },
+  );
+  for (const first of [false, true]) {
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(all, true);
+    await (first ? runner.findPictures(true) : runner.start());
+    runner.stop();
+  }
+  expect(order).toEqual(["identify", "posters", "posters", "identify"]);
+});
+
+test("without a free search of the web, the video itself still gives a picture", async () => {
+  const savePictures = vi.fn<Backend["savePictures"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({
+    findPages: () => Promise.resolve(null),
+    videoPictures: () => Promise.resolve([picture("video", "still")]),
+    savePictures,
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ a: file("A.mkv", { titleId: "a" }) }, { a: title("A") }), false);
+  await runner.findPictures(true);
+  expect(savePictures.mock.calls[0]![0]).toMatchObject([{ titleId: "a", chosen: 0 }]);
 });

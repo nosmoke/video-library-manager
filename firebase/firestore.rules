@@ -70,6 +70,14 @@ service cloud.firestore {
           && request.resource.data.image.size() <= 60000;
       }
 
+      // A few small pictures to choose a poster from.
+      match /pictures/{id} {
+        allow read, delete: if canUse(library);
+        allow create, update: if canUse(library)
+          && request.resource.data.options is list
+          && request.resource.data.options.size() <= 12;
+      }
+
       match /profiles/{profile} {
         allow read, write: if canUse(library);
         match /items/{id} { allow read, write: if canUse(library); }

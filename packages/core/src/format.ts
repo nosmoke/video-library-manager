@@ -373,6 +373,19 @@ export const titleSchema = z.looseObject({
     })
     .nullable()
     .default(null),
+  /**
+   * The picture that stands in for a poster, when no source has one. It is the still image of a file.
+   * Null when nobody has looked for a good one yet. A person's choice is in `userFields`.
+   */
+  picture: z
+    .looseObject({
+      /** `review` while a person can still choose, and `none` when nothing is to be shown. */
+      state: z.enum(["review", "settled", "none"]).catch("settled"),
+      /** When it last changed, so that devices do not go on showing the one they have kept. */
+      changedAt: timestamp,
+    })
+    .nullable()
+    .default(null),
   /** Null when nobody has looked yet. */
   people: peopleSchema.nullable().default(null),
   /** For a music video. Null when nobody has looked yet. */
@@ -473,6 +486,29 @@ export const thumbnailMetaSchema = z.looseObject({
   createdAt: timestamp,
 });
 export type ThumbnailMeta = z.infer<typeof thumbnailMetaSchema>;
+
+/** One picture to choose from. `image` is Firestore Bytes. */
+export const pictureOptionSchema = z.looseObject({
+  from: z.enum(["web", "title", "video"]).catch("video"),
+  /** The page that it is from. */
+  page: z.string().nullable().default(null),
+  /** Its place in the video. */
+  seconds: z.number().nonnegative().nullable().default(null),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+export type PictureOption = z.infer<typeof pictureOptionSchema>;
+
+/**
+ * pictures/{titleId}: what was found for a title without a poster, until a person has chosen. Loaded
+ * only on the Review page.
+ */
+export const pictureOptionsSchema = z.looseObject({
+  options: z.array(pictureOptionSchema).default([]),
+  /** The position of the one that is shown now. */
+  chosen: count.nullable().default(null),
+  createdAt: timestamp,
+});
 
 /** Names a title, or a single file that has no title yet. */
 export const targetSchema = z.discriminatedUnion("type", [
@@ -659,6 +695,7 @@ export const COLLECTIONS = [
   "index",
   "discs",
   "thumbnails",
+  "pictures",
   "profiles",
   "devices",
 ] as const;
