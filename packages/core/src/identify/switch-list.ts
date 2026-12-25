@@ -5,7 +5,7 @@
  */
 import { isExtra, type EpisodeInfo, type VideoFile } from "../format.ts";
 import { episodeKey } from "../releases.ts";
-import { copyKey, episodesOf, type EpisodeNumber } from "../viewing.ts";
+import { episodesOf, type EpisodeNumber } from "../viewing.ts";
 import { watchKey } from "../ids.ts";
 import {
   episodeByTitle,
@@ -27,7 +27,7 @@ export interface ListSwitch {
   places: ReadonlyMap<string, Place>;
   /** The new key of a mark in `watched` or `stopped`. */
   keyOf: (key: string) => string;
-  /** The keys that a file with its own mark gets for its episodes, for those that changed. */
+  /** The keys of the new episodes of each video whose place changes, if it was watched. */
   marksFor: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -163,7 +163,7 @@ export function switchList({
     places.set(file.id, next);
     if (isMain)
       marksFor.set(
-        copyKey(file),
+        file.id,
         episodesOf({ ...file, ...next }).map((number) => watchKey({ type: "episode", ...number })),
       );
   }

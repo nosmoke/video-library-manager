@@ -314,6 +314,42 @@ test("numbers found by an episode's title are saved, but never over a person's",
   expect(await save.readEpisodes(store, "nothing")).toEqual([]);
 });
 
+test("a video that was watched stays so when it gets its number", async () => {
+  const episode = { titleId: "t", type: "episode", identifiedBy: "claude", confidence: 0.5 };
+  for (const id of ["seen", "copy", "marked", "new"]) await addFile(id, episode);
+  // Claude's number was a guess, and an old app removed the mark of one of them.
+  await addFile("guessed", { ...episode, season: 7, episode: 1 });
+  await addFile("unmarked", { ...episode, season: 7, episode: 2 });
+  await addFile("mine", { ...episode, identifiedBy: "user" });
+  for (const id of ["p", "q", "r"])
+    await setDoc(ref("profiles", id), { name: id, createdAt: 1, updatedAt: 1 });
+  const watched = {
+    "f:seen": 5, "f:copy": 6, "f:marked": 7, s1e2: 3, "f:guessed": 8, s7e1: 8, "f:unmarked": 4, "f:mine": 4,
+  }; // prettier-ignore
+  const item = { favoriteAt: 2, watched, updatedAt: 1, fromNewerApp: "kept" };
+  await setDoc(ref("profiles", "p", "items", "title_t"), item);
+  await setDoc(ref("profiles", "q", "items", "title_t"), { watched: { "f:new": 9 }, updatedAt: 1 });
+  const at = (fileId: string, number: number) => ({
+    fileId,
+    titleId: "t",
+    season: 1,
+    episode: number,
+  });
+  await save.saveNumbers(
+    store,
+    [at("seen", 1), at("copy", 1), at("marked", 2), at("new", 3), at("guessed", 4), at("unmarked", 5), at("mine", 6)],
+    20,
+  ); // prettier-ignore
+
+  const saved = (await read("profiles", "p", "items", "title_t"))!;
+  expect(saved).toMatchObject({ favoriteAt: 2, updatedAt: 20, fromNewerApp: "kept" });
+  expect(saved.syncedAt).toBeDefined();
+  expect(saved.watched).toEqual({ ...watched, s1e1: 6, s1e4: 8 });
+  const other = (await read("profiles", "q", "items", "title_t"))!;
+  expect(other.watched).toEqual({ "f:new": 9, s1e3: 9 });
+  expect(await read("profiles", "r", "items", "title_t")).toBeUndefined();
+});
+
 test("songs are added to music videos once, and what another PC found stays", async () => {
   const base = { kind: "music-video", name: "Paper Boats", performer: "The Lanterns", source: "claude", createdAt: 1, updatedAt: 1, fromNewerApp: "kept" }; // prettier-ignore
   await setDoc(ref("titles", "a"), base);
