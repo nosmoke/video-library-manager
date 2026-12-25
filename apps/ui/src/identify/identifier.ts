@@ -34,6 +34,7 @@ import {
   saveFilms,
   saveGrouped,
   saveIdentified,
+  saveNames,
   saveNumbers,
   saveRefreshed,
   saveSongs,
@@ -83,6 +84,7 @@ function backendFor(store: Store): Backend {
         webSeriesCheckedAt,
         coversCheckedAt,
         concertsCheckedAt,
+        namesCheckedAt,
         youtubeKey,
       } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
@@ -92,6 +94,7 @@ function backendFor(store: Store): Backend {
         groupWebSeries: webSeriesCheckedAt === null,
         findCovers: coversCheckedAt === null,
         findConcerts: mustFindConcerts(concertsCheckedAt),
+        findNames: namesCheckedAt === null,
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
       };
     },
@@ -113,6 +116,8 @@ function backendFor(store: Store): Backend {
     askConcerts,
     setConcerts: (concerts) => setConcerts(store, concerts, true, "claude"),
     concertsChecked: () => changeSharedSettings(store, { concertsCheckedAt: Date.now() }),
+    saveNames: (names) => saveNames(store, names),
+    namesChecked: () => changeSharedSettings(store, { namesCheckedAt: Date.now() }),
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),

@@ -48,6 +48,7 @@ export interface TitleEntry {
   name: string;
   originalName: string | null;
   englishName: string | null;
+  listedName: string | null;
   language: string | null;
   year: number | null;
   performer: string | null;
@@ -150,6 +151,7 @@ export function packTitle(title: Title): string {
     title.song?.album?.released ? Number(title.song.album.released.slice(0, 4)) : null,
     title.isConcert ? 1 : null,
     title.art && (title.art.path ?? ""),
+    unlessSame(title.listedName, title.name),
   ]);
 }
 
@@ -161,6 +163,7 @@ export function unpackTitle(packed: string): TitleEntry {
     name,
     originalName: text(at(2)),
     englishName: text(at(3)),
+    listedName: text(at(26)),
     language: text(at(4)),
     year: number(at(5)),
     performer: text(at(6)),
