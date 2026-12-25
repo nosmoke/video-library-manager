@@ -124,7 +124,7 @@ function Page({
           <h1 dir="auto">{group.name}</h1>
           <Facts facts={facts} />
           {links.length > 0 && (
-            <div className="chips" data-arrows>
+            <div className="chips">
               {links.map((link) => (
                 <a key={link.id} href={musicHref(link)}>
                   <bdi>{link.name}</bdi>

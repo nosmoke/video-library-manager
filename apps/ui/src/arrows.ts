@@ -1,9 +1,11 @@
 /**
- * Moves between posters and other choices with the arrow keys, by where they
- * are on screen. Applies inside elements with `data-arrows`.
+ * Moves between everything that can be pressed or filled in with the arrow keys, by where it is on
+ * screen: on the page, in the bar above it, or in the open dialog. Front row has its own keys, and
+ * leaves these to the buttons beside the artwork.
  */
 import { useEffect } from "react";
 import { isTyping } from "./actions.ts";
+import { clickFor } from "./move-sound.ts";
 
 type Direction = "up" | "down" | "left" | "right";
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
@@ -18,6 +20,9 @@ const KEYS: Record<string, Direction> = {
 /** The space between two ranges, or 0 where they overlap. */
 const gap = (from1: number, to1: number, from2: number, to2: number) =>
   Math.max(0, from1 - to2, from2 - to1);
+
+/** What is not straight above or below counts as this much further at most, so no line is skipped. */
+const MOST_ASIDE = 240;
 
 /** The index of the nearest box in a direction, or -1. */
 export function nearest(from: Box, boxes: Box[], direction: Direction): number {
@@ -37,19 +42,57 @@ export function nearest(from: Box, boxes: Box[], direction: Direction): number {
       : gap(from.top, from.bottom, box.top, box.bottom);
     if (!vertical && aside > 0) return; // left and right stay in the row
     const start = vertical ? Math.abs(from.left - box.left) : Math.abs(from.top - box.top);
-    const distance = ahead * 4 + aside * 2 + start / 100;
+    const distance = ahead * 4 + Math.min(aside * 2, MOST_ASIDE) + start / 100;
     if (distance < bestDistance) [best, bestDistance] = [index, distance];
   });
   return best;
 }
 
-const choices = () => [
-  ...document.querySelectorAll<HTMLElement>("main [data-arrows] :is(a, button, summary)"),
-];
+/** These stay in place while the rest scrolls under them. */
+const BARS = ".wall-bar, .choosing, .dialog-buttons";
+
+function choicesIn(area: Element | null): HTMLElement[] {
+  const all = area?.querySelectorAll<HTMLElement>(
+    "a[href], button, summary, input, select, textarea",
+  );
+  return [...(all ?? [])].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(":disabled") &&
+      !element.closest("[inert]") &&
+      element.checkVisibility({ visibilityProperty: true }),
+  );
+}
+
+/** The first line of a link that goes on in the next one. */
+const boxOf = (element: HTMLElement): DOMRect =>
+  element.getClientRects()[0] ?? element.getBoundingClientRect();
+
+/** Scrolls on if a bar lies over the element. */
+function uncover(element: HTMLElement): void {
+  if (element.matches(`:is(${BARS}) *`)) return;
+  const area = element.closest<HTMLElement>("dialog, main");
+  const { top, bottom } = element.getBoundingClientRect();
+  for (const bar of area?.querySelectorAll(BARS) ?? []) {
+    const box = bar.getBoundingClientRect();
+    if (box.height === 0 || box.top >= bottom || box.bottom <= top) continue;
+    const isAbove = box.top + box.bottom < top + bottom;
+    area!.scrollBy({
+      top: isAbove ? top - box.bottom - 12 : bottom - box.top + 12,
+      behavior: "instant",
+    });
+  }
+}
+
+const openDialog = () => [...document.querySelectorAll("dialog:modal")].at(-1) ?? null;
 
 export function focus(element: HTMLElement): void {
   element.focus({ preventScroll: true });
+  // All of an episode or a file, and not only its button.
+  const line = element.closest("li");
+  if (line && line.offsetHeight < window.innerHeight / 2) line.scrollIntoView({ block: "nearest" });
   element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  uncover(element);
   // The browser reports scrolling a moment later. The grid needs to know now, to have the
   // next row ready when the key is pressed quickly.
   element.closest("main")?.dispatchEvent(new Event("scroll"));
@@ -60,10 +103,10 @@ const isVisible = (element: HTMLElement) => {
   return bottom > 0 && top < window.innerHeight;
 };
 
-/** Focuses the first poster in view. Returns false if there is none. */
+/** Focuses the first poster in view, or the first button of a page without. Returns false if there is none. */
 export function focusFirst(): boolean {
-  const all = choices();
-  const posters = all.filter((element) => element.dataset.target);
+  const all = choicesIn(openDialog() ?? document.querySelector("main"));
+  const posters = all.filter((element) => element.matches(".grid [data-target]"));
   const first = posters.find(isVisible) ?? posters[0] ?? all.find(isVisible);
   if (first) focus(first);
   return Boolean(first);
@@ -71,36 +114,86 @@ export function focusFirst(): boolean {
 
 function move(direction: Direction): boolean {
   const active = document.activeElement as HTMLElement | null;
-  const all = choices();
-  if (all.length === 0) return false;
+  const main = document.querySelector("main");
+  const dialog = openDialog();
+  const topBar = dialog ? null : document.querySelector(".top-bar");
+  const from = active && boxOf(active);
+  const find = (among: HTMLElement[]) => among[nearest(from!, among.map(boxOf), direction)];
+  const goTo = (found: HTMLElement | undefined) => {
+    if (found) focus(found);
+    return Boolean(found);
+  };
+
+  if (active && topBar?.contains(active)) {
+    if (direction === "down") return focusFirst();
+    return goTo(find(choicesIn(topBar)));
+  }
+  const all = choicesIn(dialog ?? main);
   const index = active ? all.indexOf(active) : -1;
   if (index === -1) return focusFirst();
 
-  const next = nearest(
-    active!.getBoundingClientRect(),
-    all.map((element) => element.getBoundingClientRect()),
-    direction,
-  );
-  let found = all[next];
+  const isInBar = active!.matches(`:is(${BARS}) *`);
+  const [bars, others] = [true, false].map((wanted) =>
+    all.filter((element) => element.matches(`:is(${BARS}) *`) === wanted),
+  ) as [HTMLElement[], HTMLElement[]];
+
+  if (isInBar) {
+    const found = find(bars) ?? find(others.filter(isVisible));
+    if (found || direction !== "up") return goTo(found);
+    return goTo(find(choicesIn(topBar)));
+  }
+  // After scrolling away from it with the wheel, the keys go on from what is in view.
+  if (!isVisible(active!) && (direction === "up" || direction === "down")) {
+    const inView = others.filter(isVisible);
+    return goTo(direction === "down" ? inView[0] : inView.at(-1));
+  }
+  const found = find(others);
+  if (found) {
+    const to = boxOf(found);
+    const space = gap(from!.top, from!.bottom, to.top, to.bottom);
+    // Scrolls through a long text instead of jumping over it.
+    if (space > window.innerHeight / 2 && !isVisible(found)) return false;
+    return goTo(found);
+  }
   // At the end of a row of posters, continue in the next one.
-  if (!found && active!.dataset.target && active!.closest(".grid"))
-    found = { left: all[index - 1], right: all[index + 1], up: undefined, down: undefined }[
-      direction
-    ];
-  if (found) focus(found);
-  return Boolean(found);
+  if (active!.matches(".grid [data-target]") && (direction === "left" || direction === "right"))
+    return goTo(all[index + (direction === "left" ? -1 : 1)]);
+  if (direction !== "up") return goTo(find(bars));
+  return goTo(find(bars) ?? (main && main.scrollTop > 0 ? undefined : find(choicesIn(topBar))));
+}
+
+/** Whether a field needs this key itself. */
+function isOwnKey(element: Element | null, direction: Direction): boolean {
+  if (element instanceof HTMLSelectElement) return false; // Enter opens it
+  const isSideways = direction === "left" || direction === "right";
+  if (element instanceof HTMLInputElement && element.type === "radio") return isSideways;
+  if (element instanceof HTMLTextAreaElement) {
+    const { selectionStart, selectionEnd, value } = element;
+    return isSideways || (direction === "up" ? selectionStart > 0 : selectionEnd < value.length);
+  }
+  return isTyping(element) && isSideways && (element as HTMLInputElement).value !== "";
 }
 
 /** Used once, by App. */
 export function useArrowKeys(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const direction = KEYS[event.key];
-      if (!direction || event.defaultPrevented) return;
+      if (event.defaultPrevented || event.isComposing) return;
       if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      if (isTyping(document.activeElement) || document.querySelector("dialog:modal")) return;
-      // Where there is nothing to move to, the key scrolls the page as usual.
-      if (move(direction)) event.preventDefault();
+      const active = document.activeElement;
+      if (event.key === "Enter" && active instanceof HTMLSelectElement) {
+        event.preventDefault();
+        active.showPicker();
+        return;
+      }
+      const direction = KEYS[event.key];
+      if (!direction || isOwnKey(active, direction)) return;
+      // Where there is nothing to move to, the key scrolls the page as usual. In a field it would
+      // change the value.
+      const hasMoved = move(direction);
+      if (hasMoved) clickFor(event);
+      if (hasMoved || active instanceof HTMLSelectElement || isTyping(active))
+        event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

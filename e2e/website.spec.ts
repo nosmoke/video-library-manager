@@ -200,3 +200,26 @@ test("every page of a phone has a way back, also while searching", async ({ page
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBe(page.viewportSize()!.width);
 });
+
+test("the browser's own print, save and right-click menu stay on the website", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("h1").first()).toBeAttached();
+  const taken = await page.evaluate(() =>
+    [
+      new KeyboardEvent("keydown", { key: "p", ctrlKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }),
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ].map((event) => !document.body.dispatchEvent(event)),
+  );
+  expect(taken).toEqual([false, false, false]);
+});
+
+test("the website is silent until the click is turned on", async ({ page }) => {
+  await openLibrary(page);
+  await page.goto("/#/settings");
+  const setting = page.getByRole("checkbox", { name: /^Click softly/ });
+  await expect(setting).not.toBeChecked();
+  await setting.check();
+  await page.reload();
+  await expect(setting).toBeChecked();
+});

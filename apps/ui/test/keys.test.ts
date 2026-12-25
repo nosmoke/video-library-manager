@@ -14,7 +14,8 @@ const press = (key: string, code = "", modifiers: Partial<KeyboardEvent> = {}) =
 
 test("keys are named as they are stored", () => {
   expect(press("w", "KeyW")).toEqual(["w"]);
-  expect(press("W", "KeyW", { shiftKey: true })).toEqual(["w"]);
+  expect(press("W", "KeyW", { shiftKey: true })).toEqual(["shift+w", "w"]);
+  expect(press("W", "KeyW")).toEqual(["w"]); // Caps Lock
   expect(press("k", "KeyK", { ctrlKey: true })).toEqual(["ctrl+k"]);
   expect(press("?", "Slash", { shiftKey: true })).toContain("?");
   expect(press("F5", "F5")).toEqual(["f5"]);
@@ -31,6 +32,15 @@ test("a Hebrew layout reaches the same shortcuts", () => {
 
 test("a layout with letters elsewhere uses the letter that is typed", () => {
   expect(press("a", "KeyQ")).toEqual(["a"]);
+});
+
+test("Shift makes another shortcut of a letter, and else changes nothing", () => {
+  const names = press("פ", "KeyP", { shiftKey: true });
+  const bindings = new Map([["p", "resume"]]);
+  expect(matchKeys(names, null, bindings)).toEqual({ found: "resume" });
+  bindings.set("shift+p", "beginning");
+  expect(matchKeys(names, null, bindings)).toEqual({ found: "beginning" });
+  expect(matchKeys(press("p", "KeyP"), null, bindings)).toEqual({ found: "resume" });
 });
 
 test("AltGr types a character and is not Ctrl+Alt", () => {
@@ -54,6 +64,7 @@ test("pairs of keys", () => {
 test("keys are drawn as on a keyboard", () => {
   expect(shownKeys("ctrl+k")).toEqual([["Ctrl", "K"]]);
   expect(shownKeys("g m")).toEqual([["G"], ["M"]]);
+  expect(shownKeys("shift+p")).toEqual([["Shift", "P"]]);
   expect(shownKeys("+")).toEqual([["+"]]);
   expect(shownKeys("ctrl++")).toEqual([["Ctrl", "+"]]);
 });

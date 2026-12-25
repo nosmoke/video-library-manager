@@ -12,7 +12,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { focus } from "./arrows.ts";
 import { layOut } from "./grid-layout.ts";
+import { clickFor } from "./move-sound.ts";
 import { ShownCard } from "./poster.tsx";
 import { currentStep } from "./route.ts";
 import { useIsPhone } from "./shell.tsx";
@@ -229,7 +231,9 @@ export function GridOf<T extends { key: string }>({
         const element = grid.current?.querySelector<HTMLElement>(
           `[data-target="${CSS.escape(item.key)}"]`,
         );
-        element?.focus();
+        if (!element || element === document.activeElement) return;
+        focus(element);
+        clickFor(event);
       });
     };
     window.addEventListener("keydown", onKeyDown);
@@ -252,7 +256,6 @@ export function GridOf<T extends { key: string }>({
       ref={grid}
       className={`grid shape-${shape}${dense ? " dense" : ""}`}
       role="list"
-      data-arrows
       style={{ height: last ? last.top + last.height : 0 }}
       onFocus={(event) => setFocused(event.target.dataset.target ?? null)}
     >

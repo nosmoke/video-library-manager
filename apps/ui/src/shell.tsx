@@ -227,7 +227,7 @@ function FullScreenButton() {
 function ThemeSwitch() {
   const theme = useTheme();
   return (
-    <div className="theme-switch" role="group" aria-label="Theme" data-arrows>
+    <div className="theme-switch" role="group" aria-label="Theme">
       {(Object.keys(THEMES) as Theme[]).map((id) => (
         <button
           key={id}

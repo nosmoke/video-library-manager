@@ -18,6 +18,7 @@ import { Art, hasArt, prepareArt } from "./art.tsx";
 import { Facts } from "./facts.tsx";
 import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { LibraryStatus } from "./library-status.tsx";
+import { clickFor } from "./move-sound.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { Poster, itemHref } from "./poster.tsx";
 import { currentStep, go } from "./route.ts";
@@ -105,21 +106,23 @@ export function FrontRow({
   const flick = useCallback(
     (by: number) => {
       const next = items[(at + by + items.length) % items.length]!;
-      if (next === item) return;
+      if (next === item) return false;
       setDirection(isPhone ? (by > 0 ? "down" : "up") : by > 0 ? "right" : "left");
       setPlace({ row: row.id, key: next.key });
+      return true;
     },
     [items, at, item, row.id, isPhone],
   );
   const openRow = useCallback(
     (index: number) => {
       const next = rows[index];
-      if (!next || index === rowAt) return;
+      if (!next || index === rowAt) return false;
       const isLater = index > rowAt;
       setDirection(isPhone ? (isLater ? "right" : "left") : isLater ? "down" : "up");
       const known = lastIn.current.get(next.id);
       const isThere = next.items.some(({ key }) => key === known);
       setPlace({ row: next.id, key: isThere ? known! : next.items[0]!.key });
+      return true;
     },
     [rows, rowAt, isPhone],
   );
@@ -138,19 +141,46 @@ export function FrontRow({
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.shiftKey || document.querySelector("dialog:modal")) return;
       if (isTyping(document.activeElement)) return;
-      const isFree = !document.activeElement?.closest("a, button");
+      const active = document.activeElement;
+      const isFree = !active?.closest("a, button");
+      // Above the first row are the buttons of the title, and then the top bar. After a click on
+      // one of them, the arrows still go through the titles.
+      const isInBar = active?.matches(".top-bar :focus-visible");
+      const button = document.querySelector<HTMLElement>(".now-buttons :is(a, button:enabled)");
+      if (isInBar || active?.matches(".now-buttons :focus-visible")) {
+        if (event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const next = isInBar ? button : document.querySelector("main");
+        next?.focus();
+        if (next) clickFor(event);
+        return;
+      }
+      const jump = (to: Item) => {
+        setPlace({ row: row.id, key: to.key });
+        return to !== item;
+      };
+      /** Each returns whether it moved to something else. */
       const run = {
         ArrowRight: () => flick(1),
         ArrowLeft: () => flick(-1),
         ArrowDown: () => openRow(rowAt + 1),
-        ArrowUp: () => openRow(rowAt - 1),
-        Home: () => setPlace({ row: row.id, key: items[0]!.key }),
-        End: () => setPlace({ row: row.id, key: items.at(-1)!.key }),
-        ...(isFree && { Enter: () => go(itemHref(item)) }),
+        ArrowUp: () => {
+          if (rowAt > 0) return openRow(rowAt - 1);
+          button?.focus();
+          return button !== null;
+        },
+        Home: () => jump(items[0]!),
+        End: () => jump(items.at(-1)!),
+        ...(isFree && {
+          Enter: () => {
+            go(itemHref(item));
+            return false;
+          },
+        }),
       }[event.key];
       if (!run) return;
       event.preventDefault();
-      run();
+      if (run()) clickFor(event);
     };
     // Before the arrow keys look for posters to move to.
     window.addEventListener("keydown", onKeyDown, { capture: true });

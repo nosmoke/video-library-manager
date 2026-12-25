@@ -121,6 +121,9 @@ body {
   display: grid;
   grid: "top" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
   height: 100dvh;
+  /* Only the page scrolls. A bar of the window would narrow the page, and could come and go forever. */
+  position: relative;
+  overflow: clip;
 }
 .icon {
   flex: none;

@@ -1,5 +1,5 @@
 /**
- * Names of keys, as stored in shortcuts: "w", "?", "ctrl+k", "f5", "escape", or
+ * Names of keys, as stored in shortcuts: "w", "shift+w", "?", "ctrl+k", "f5", "escape", or
  * two keys pressed one after the other, "g m".
  */
 type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
@@ -9,7 +9,8 @@ const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsL
 /**
  * The names a key press can match, best first. The second is where the key is
  * on a US keyboard, so that shortcuts also work in a Hebrew layout, where the
- * M key types "צ".
+ * M key types "צ". A letter with Shift also matches its shortcut without, unless
+ * it has one of its own.
  */
 export function keyNames(event: KeyPress): string[] {
   if (MODIFIERS.has(event.key) || event.key === "Dead" || event.key === "Unidentified") return [];
@@ -28,7 +29,11 @@ export function keyNames(event: KeyPress): string[] {
     if (letter) names.unshift(letter.toLowerCase());
     else if (event.code === "Slash") names.push(event.shiftKey ? "?" : "/");
   }
-  return names.map((name) => prefix + name);
+  const withShift =
+    event.shiftKey && prefix === "" && !typesText
+      ? names.filter((name) => /^[a-z]$/.test(name)).map((name) => `shift+${name}`)
+      : [];
+  return [...withShift, ...names.map((name) => prefix + name)];
 }
 
 const SHOWN: Record<string, string> = {

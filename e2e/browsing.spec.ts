@@ -337,6 +337,45 @@ test("a video without a poster shows its still image", async ({ page }) => {
   await expect(page.locator("img.poster")).toHaveAttribute("src", /^blob:/);
 });
 
+test("the arrow keys reach everything in the menu", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "home");
+  const { keyboard } = page;
+  await expect(page.locator(".front-row")).toBeVisible();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const link = (name: string) => menu.getByRole("link", { name, exact: true });
+
+  await keyboard.press("m");
+  await expect(link("Home")).toBeFocused();
+  await keyboard.press("ArrowDown");
+  await expect(link("Home")).not.toBeFocused();
+  await keyboard.press("ArrowUp");
+  await expect(link("Home")).toBeFocused();
+
+  const choices = menu.locator("a, button");
+  const focused = () =>
+    choices.evaluateAll((all) => all.indexOf(document.activeElement as HTMLElement));
+  const reached = [await focused()];
+  for (const from of reached) {
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+      await choices.nth(from).focus();
+      await keyboard.press(key);
+      const to = await focused();
+      if (!reached.includes(to)) reached.push(to);
+    }
+  }
+  expect(reached.length).toBe(await choices.count());
+
+  await link("Movies").focus();
+  await keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(heading(page, "Movies")).toBeVisible();
+  await keyboard.press("m");
+  await expect(link("Movies")).toBeFocused();
+  await keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
 test("every screen works by keyboard alone", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
   await open(page, "home");
@@ -481,7 +520,8 @@ for (const [name, size] of [
           // The letters beside the posters are one strip to slide over.
           .filter((element) => !element.closest(".rail"))
           .filter((element) => {
-            const box = element.getBoundingClientRect();
+            // The words beside a checkbox are part of what a finger can press.
+            const box = (element.closest("label.check") ?? element).getBoundingClientRect();
             return box.width > 0 && (box.width < 40 || box.height < 36);
           })
           .map((element) => element.outerHTML.slice(0, 120)),
