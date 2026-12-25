@@ -48,7 +48,7 @@ import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { AUDIO_ONLY, Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { WhoSeesThis } from "./limits.tsx";
-import { SeriesNote } from "./releases.tsx";
+import { SeriesNote, TvdbCredit } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
@@ -661,6 +661,7 @@ function Series({
         </FileList>
       )}
       <Extras files={view.extras} about={view.seasons.length > 0 ? "Whole series" : undefined} />
+      {typeof library.titles.get(titleId)?.tvdb === "string" && <TvdbCredit />}
       {youtube && (
         <p className="hint">
           Titles and dates from YouTube:{" "}

@@ -8,6 +8,7 @@ import {
   isRatedByHand,
   libraryPath,
   marksOf,
+  notInList,
   packFile,
   packFilms,
   packTitle,
@@ -15,6 +16,7 @@ import {
   profileSchema,
   refreshTitle,
   shardOf,
+  switchList,
   TITLE_CONFIDENCE,
   titleSchema,
   withoutDetails,
@@ -198,6 +200,126 @@ export async function saveIdentified(
       index.write(transaction, store);
     });
   }
+}
+
+/** With more changes than this, one transaction could be too large. */
+const MOST_MOVED = 400;
+const TVDB_AGAIN = 7 * 24 * 60 * 60 * 1000;
+
+/** Only a title that no other source knows has a time of its own. */
+const tvdbTime = ({ tmdb, tvmaze }: Title, now: number): number | null =>
+  tmdb || tvmaze?.id ? null : now + TVDB_AGAIN;
+
+/** The list of a series in TheTVDB. */
+export interface TvdbList {
+  id: number;
+  /** Only its name fits, so at least half of the videos must be in the list. */
+  isGuess: boolean;
+  episodes: EpisodeInfo[];
+}
+
+/**
+ * Takes the list of TheTVDB for a series when more of its videos are in that one, and gives them
+ * their places in it. All that is watched, and what a person chose, stays with its episode, or else
+ * the series keeps its list. Null remembers that there is no better one.
+ */
+export async function saveTvdb(
+  store: Store,
+  titleId: string,
+  list: TvdbList | null,
+  /** All files of the series, and those of them that count: here, and not ignored. */
+  { all, counted }: { all: readonly string[]; counted: ReadonlySet<string> },
+  now = Date.now(),
+): Promise<void> {
+  const profileIds = list ? (await readProfiles(store)).map(({ id }) => id) : [];
+  await runTransaction(store.db, async (transaction) => {
+    const [record, known, files, items] = await Promise.all([
+      transaction.get(at(store, "titles", titleId)),
+      transaction.get(at(store, "episodes", titleId)),
+      readFiles(transaction, store, [...all]),
+      Promise.all(
+        profileIds.map(async (id) => {
+          const item = await transaction.get(itemAt(store, id, titleId));
+          return { ref: item.ref, item: profileItemSchema.safeParse(item.data()).data };
+        }),
+      ),
+    ]);
+    const title = titleSchema.safeParse(record.data()).data;
+    // Another PC may have done it meanwhile.
+    if (!title || title.tvdb?.id) return;
+    const old = episodeListSchema.safeParse(known.data()).data?.episodes ?? [];
+    const own = [...files]
+      .filter(([, file]) => file.titleId === titleId)
+      .map(([id, file]) => ({ ...file, id }));
+    const here = own.filter(({ id, role }) => counted.has(id) && role === "main");
+    const without = notInList(here, old).length;
+    const index = new IndexChanges();
+    const fresh = list && fitEpisodes(list.episodes);
+    const change =
+      fresh &&
+      switchList({
+        names: [title.name, title.originalName, title.englishName, title.listedName],
+        files: own,
+        marks: items.flatMap(({ item }) =>
+          item ? [...Object.keys(item.watched), ...Object.keys(item.stopped)] : [],
+        ),
+        old,
+        fresh,
+      });
+    const left =
+      fresh && change
+        ? notInList(
+            here.map((file) => ({ ...file, ...change.places.get(file.id) })),
+            fresh,
+          ).length
+        : without;
+    const isRight = !list?.isGuess || left * 2 <= here.length;
+    if (!fresh || !change || left >= without || !isRight || change.places.size > MOST_MOVED) {
+      const next = { ...title, tvdb: { id: null, videos: without, refreshAt: null } };
+      transaction.update(record.ref, { tvdb: next.tvdb, updatedAt: now });
+      index.title(titleId, next);
+      index.write(transaction, store);
+      return;
+    }
+
+    const tvdb = { id: list.id, videos: left, refreshAt: tvdbTime(title, now) };
+    const next = withOutline({ ...title, tvdb, updatedAt: now }, fresh, now);
+    transaction.set(record.ref, next);
+    index.title(titleId, next);
+    writeEpisodes(transaction, store, titleId, fresh, now);
+    for (const file of own) {
+      const place = change.places.get(file.id);
+      if (!place) continue;
+      const { id, ...before } = file;
+      const isSettled =
+        before.episode === null && place.episode !== null && SETTLED.has(before.reviewReason);
+      const moved = {
+        ...place,
+        ...(isSettled ? { needsReview: false, reviewReason: null } : {}),
+        ...(before.identifiedBy === "user" || before.episode !== null
+          ? {}
+          : { confidence: Math.max(before.confidence ?? 0, TITLE_CONFIDENCE) }),
+        updatedAt: now,
+      };
+      transaction.set(at(store, "files", id), moved, { merge: true });
+      index.file(id, { ...before, ...moved });
+    }
+    for (const { ref, item } of items) {
+      if (!item) continue;
+      const moveKeys = <T>(map: Record<string, T>) =>
+        Object.fromEntries(Object.entries(map).map(([key, value]) => [change.keyOf(key), value]));
+      const [watched, stopped] = [moveKeys(item.watched), moveKeys(item.stopped)];
+      // Without a number, a video was marked by itself.
+      for (const [ownKey, episodes] of change.marksFor)
+        for (const key of episodes)
+          if (watched[ownKey] !== undefined) watched[key] ??= watched[ownKey];
+      const text = (one: object) => JSON.stringify(one);
+      if (text(watched) === text(item.watched) && text(stopped) === text(item.stopped)) continue;
+      // Not merged, because the old keys must go.
+      transaction.update(ref, { watched, stopped, updatedAt: now, syncedAt: serverTimestamp() });
+    }
+    index.write(transaction, store);
+  });
 }
 
 export async function readEpisodes({ db, uid }: Store, titleId: string): Promise<EpisodeInfo[]> {
@@ -825,6 +947,9 @@ export async function saveRatings(
   return before;
 }
 
+/** `tvdb` is the series in TheTVDB that the episodes are from. */
+export type RefreshDue = { id: string; tvdb: number | null } & TitleRefs;
+
 /**
  * Titles whose content is due for a refresh, or was fetched before the
  * person chose another country for the ratings.
@@ -834,12 +959,15 @@ export async function titlesToRefresh(
   most: number,
   countryChangedAt = 0,
   now = Date.now(),
-): Promise<({ id: string } & TitleRefs)[]> {
+): Promise<RefreshDue[]> {
   const titles = collection(db, libraryPath(uid, "titles"));
   let { docs } = await getDocs(query(titles, where("tmdb.refreshAt", "<=", now), limit(most)));
   // Shows that only TVmaze has. The others are found by the first query.
   if (docs.length === 0)
     ({ docs } = await getDocs(query(titles, where("tvmaze.refreshAt", "<=", now), limit(most))));
+  // Series that only TheTVDB has.
+  if (docs.length === 0)
+    ({ docs } = await getDocs(query(titles, where("tvdb.refreshAt", "<=", now), limit(most))));
   // A device whose clock is ahead must not make this one fetch the same titles again and again.
   if (docs.length === 0 && countryChangedAt > 0 && countryChangedAt <= now)
     ({ docs } = await getDocs(
@@ -847,14 +975,26 @@ export async function titlesToRefresh(
     ));
   return docs.flatMap((record) => {
     const title = titleSchema.safeParse(record.data()).data;
-    return title ? [{ id: record.id, tmdb: title.tmdb, tvmaze: title.tvmaze }] : [];
+    if (!title) return [];
+    const { tmdb, tvmaze, tvdb } = title;
+    return [{ id: record.id, tmdb, tvmaze, tvdb: tvdb?.id ?? null }];
   });
 }
 
-/** `details` is null for a title that no source has now. */
+export interface Refreshed {
+  id: string;
+  details: TitleDetails | null;
+  episodes: EpisodeInfo[] | null;
+  tvdb: number | null;
+}
+
+/**
+ * `details` is null for a title that no source has now. `episodes` are from the series `tvdb` in
+ * TheTVDB, or from the other sources when that is null.
+ */
 export async function saveRefreshed(
   store: Store,
-  fresh: { id: string; details: TitleDetails | null; episodes: EpisodeInfo[] | null }[],
+  fresh: Refreshed[],
   now = Date.now(),
 ): Promise<void> {
   await runTransaction(store.db, async (transaction) => {
@@ -862,16 +1002,21 @@ export async function saveRefreshed(
       fresh.map(({ id }) => transaction.get(at(store, "titles", id))),
     );
     const index = new IndexChanges();
-    for (const [i, { id, details, episodes }] of fresh.entries()) {
+    for (const [i, { id, details, tvdb, ...one }] of fresh.entries()) {
       const title = titleSchema.safeParse(records[i]!.data()).data;
       if (!title) continue;
-      const next = details
-        ? withOutline(refreshTitle(title, details, now), episodes, now)
-        : withoutDetails(title, now);
+      // Another PC may have changed the source meanwhile, and that one numbers in its own way.
+      const episodes = (title.tvdb?.id ?? null) === tvdb ? one.episodes : null;
+      const next = withOutline(
+        details ? refreshTitle(title, details, now) : withoutDetails(title, now),
+        episodes,
+        now,
+      );
+      if (next.tvdb?.id) next.tvdb = { ...next.tvdb, refreshAt: tvdbTime(next, now) };
       transaction.set(at(store, "titles", id), next);
       if (packTitle(next) !== packTitle(title)) index.title(id, next);
       if (episodes) writeEpisodes(transaction, store, id, episodes, now);
-      else if (!details) transaction.delete(at(store, "episodes", id));
+      else if (!details && !title.tvdb?.id) transaction.delete(at(store, "episodes", id));
     }
     index.write(transaction, store);
   });

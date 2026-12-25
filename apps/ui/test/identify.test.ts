@@ -75,6 +75,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
           tvmaze: { search: () => Promise.resolve([]) },
@@ -114,6 +115,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     coversChecked: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
+    saveTvdb: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
     youtubeDue: () => Promise.resolve([]),
     saveYoutube: () => Promise.resolve(),
@@ -230,6 +232,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         findCovers: false,
         findConcerts: false, findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
@@ -303,6 +306,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources,
       }),
     ask: (items) =>
@@ -578,6 +582,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
     saveFilms: (lists) => {
@@ -621,6 +626,7 @@ test("titles that an older version saved are looked up once more for what is mis
         findConcerts: false,
         findNames: false,
         youtube: null,
+        tvdb: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
     saveRefreshed,

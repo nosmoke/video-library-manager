@@ -183,10 +183,10 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
     name: "The Matrix", originalName: null, englishName: null, listedName: null, language: "en", year: 1999, genres: ["Action"],
     overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
-  await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
+  await save.saveRefreshed(store, [{ id: "t", tvdb: null, details, episodes: null }], 6);
   expect(await save.titlesToRefresh(store, 10, 0, 7)).toEqual([]);
   expect(unpackTitle(await titleEntry("t"))).toMatchObject({ posterPath: "/new.jpg", year: 1999 });
-  await save.saveRefreshed(store, [{ id: "t", details: null, episodes: null }], 8);
+  await save.saveRefreshed(store, [{ id: "t", tvdb: null, details: null, episodes: null }], 8);
   expect(await read("titles", "t")).toMatchObject({
     name: "The Matrix",
     tmdb: null,
@@ -203,7 +203,7 @@ test("a show that only TVmaze has is refreshed too, and keeps its files and corr
     seasons: [1], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
   const before = await read("files", "a");
-  await save.saveRefreshed(store, [{ id: "t", details: show, episodes: [] }], 6);
+  await save.saveRefreshed(store, [{ id: "t", tvdb: null, details: show, episodes: [] }], 6);
   expect(await read("files", "a")).toEqual(before);
   expect(unpackTitle(await titleEntry("t"))).toMatchObject({ tvmaze: 526, posterPath: "1/2.jpg" });
   expect(await save.titlesToRefresh(store, 10, 0, 7)).toEqual([]);
@@ -276,7 +276,14 @@ test("the episodes in short and the movies of a film series are saved with a tit
   const details = { ...title, ref: null, tvmaze: { id: 1, posterPath: null }, isEnded: true };
   await save.saveRefreshed(
     store,
-    [{ id: "t", details: details as unknown as TitleDetails, episodes: [episode(1, null)] }],
+    [
+      {
+        id: "t",
+        tvdb: null,
+        details: details as unknown as TitleDetails,
+        episodes: [episode(1, null)],
+      },
+    ],
     now,
   );
   expect(unpackTitle(await titleEntry("t")).outline).toEqual(["1x1"]);
