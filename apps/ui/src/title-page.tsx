@@ -40,7 +40,7 @@ import {
 } from "@vlm/core";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
-import { Art, hasArt } from "./art.tsx";
+import { Art, showsArt } from "./art.tsx";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
@@ -61,7 +61,7 @@ import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { Poster, musicHref } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
-import { Icon } from "./shell.tsx";
+import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 import { YoutubeButton } from "./youtube-dialog.tsx";
@@ -174,6 +174,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
     return file ? [{ ...file, id: item.target.id }] : [];
   }, [isTitle, item, filesOf, allFiles]);
 
+  const hasArt = showsArt(item, useIsPhone());
   usePosterColors(
     useMemo(() => [item], [item]),
     true,
@@ -209,15 +210,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
     <CorrectionArea target={item.target} route={route}>
       <article className="title-page">
         <header
-          className={[
-            "hero",
-            item.kind === "music-video" && "shape-square",
-            hasArt(item) && "with-art",
-          ]
+          className={["hero", item.kind === "music-video" && "shape-square", hasArt && "with-art"]
             .filter(Boolean)
             .join(" ")}
         >
-          {hasArt(item) ? (
+          {hasArt ? (
             <div className="backdrop">
               <Art item={item} />
             </div>

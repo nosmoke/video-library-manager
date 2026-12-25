@@ -15,7 +15,8 @@ beforeEach(() => {
 test("a PIN is saved only as a salted hash", async () => {
   const [one, two] = [await hashPin("2468"), await hashPin("2468")];
   expect(one.hash).not.toBe(two.hash);
-  expect(JSON.stringify(one)).not.toContain("2468");
+  // With its quotes, because the digits can be in a random hash too.
+  expect(JSON.stringify(one)).not.toContain('"2468"');
   expect(await matchesPin("2468", one)).toBe(true);
   expect(await matchesPin("2468", two)).toBe(true);
   expect(await matchesPin("2469", one)).toBe(false);
