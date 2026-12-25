@@ -1,0 +1,46 @@
+name: Explorer trial
+on:
+  push:
+    branches: [claude/project-thread-klnfzr]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+          [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int p);
+          [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr ILCreateFromPathW(string p);
+          [DllImport("shell32.dll")] public static extern int SHOpenFolderAndSelectItems(IntPtr f, uint n, IntPtr[] items, uint flags);
+          '@
+          function Front { $p = 0; [void][W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName }
+          function State($label) {
+            Write-Host "== $label; front: $(Front)"
+            Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "explorer $($_.Id) session $($_.SessionId) title '$($_.MainWindowTitle)'" }
+            $windows = @((New-Object -ComObject Shell.Application).Windows())
+            Write-Host "windows: $($windows.Count)"
+            foreach ($w in $windows) {
+              Write-Host "  $($w.LocationURL) | $($w.Name) | hwnd $($w.HWND)"
+              try { @($w.Document.SelectedItems()) | ForEach-Object { Write-Host "  selected: $($_.Path)" } } catch { Write-Host "  $_" }
+            }
+          }
+          function Quit { @((New-Object -ComObject Shell.Application).Windows()) | ForEach-Object { try { $_.Quit() } catch { Write-Host "$_" } }; Start-Sleep 2 }
+          Write-Host "session $((Get-Process -Id $PID).SessionId)"
+          State "before"
+          $folder = Join-Path (Get-Item $env:TEMP).FullName "trial"; New-Item -ItemType Directory $folder -Force | Out-Null
+          foreach ($name in "plain.mp4", ([char]0x5e1 + ", one & two.mp4")) {
+            $file = Join-Path $folder $name; Set-Content -LiteralPath $file ""
+            $f = [W.U]::ILCreateFromPathW($folder); $i = [W.U]::ILCreateFromPathW($file)
+            $r = [W.U]::SHOpenFolderAndSelectItems($f, 1, @($i), 0)
+            Write-Host "SHOpen $name -> 0x$($r.ToString('x')) ($f, $i)"
+            foreach ($s in 2, 5, 8) { Start-Sleep $s; State "after SHOpen $name, +$s s" }
+            Quit
+          }
+          Start-Process explorer.exe "/select,`"$folder\plain.mp4`""
+          Start-Sleep 6; State "after explorer /select"
+          Quit; State "closed"
