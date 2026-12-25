@@ -37,6 +37,8 @@ function oneOf(
   return (descending ? order.at(-1) : order[0]) ?? null;
 }
 
+const tens = (score: number | null) => (score === null ? null : `${Math.floor(score / 10) * 10}`);
+
 function labelOf(
   shown: Shown,
   sort: SortId,
@@ -60,6 +62,14 @@ function labelOf(
         : valued((item) => item.year);
       return year === null ? null : `${Math.floor(year / 10)}0s`;
     }
+    case "imdb": {
+      const score = valued(({ omdb }) => omdb?.imdb ?? null);
+      return score === null ? null : String(Math.floor(score));
+    }
+    case "rotten-tomatoes":
+      return tens(valued(({ omdb }) => omdb?.rottenTomatoes ?? null));
+    case "metacritic":
+      return tens(valued(({ omdb }) => omdb?.metacritic ?? null));
     case "added": {
       const at = valued((item) => item.addedAt);
       return at === null ? null : String(new Date(at).getFullYear());

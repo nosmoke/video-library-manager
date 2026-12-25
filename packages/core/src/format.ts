@@ -103,6 +103,8 @@ export const sharedSettingsSchema = z.looseObject({
   youtubeKey: z.string().nullable().default(null),
   /** The person's own TheTVDB key. Without it, nothing is looked up there. */
   tvdbKey: z.string().nullable().default(null),
+  /** The person's own OMDb key. Without it, nothing is looked up there. */
+  omdbKey: z.string().nullable().default(null),
   /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
   webSeriesCheckedAt: timestamp.nullable().default(null),
   /**

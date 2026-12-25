@@ -25,6 +25,7 @@ export * from "./pictures.ts";
 export * from "./posters.ts";
 export * from "./quota.ts";
 export * from "./releases.ts";
+export * from "./omdb-facts.ts";
 export * from "./search.ts";
 export * from "./search-episodes.ts";
 export * from "./series.ts";

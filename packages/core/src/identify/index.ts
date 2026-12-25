@@ -7,6 +7,7 @@ export * from "./episodes-by-name.ts";
 export * from "./look-again.ts";
 export * from "./match-discs.ts";
 export * from "./names.ts";
+export * from "./omdb.ts";
 export * from "./resolve.ts";
 export * from "./switch-list.ts";
 export * from "./tmdb.ts";

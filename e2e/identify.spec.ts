@@ -506,6 +506,87 @@ test("with a key for TheTVDB, videos in the library get a place in the list from
     await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/tvdb-page.png`, fullPage: true });
 });
 
+test("with a key for OMDb, scores and an age rating come to titles in the library", async ({
+  page,
+}) => {
+  const library = await openLibrary(page);
+  const matrix = titleSchema.parse({
+    kind: "movie", name: "The Matrix", year: 1999, source: "tmdb", createdAt: 1, updatedAt: 1, filmSeries: {}, people: {},
+    art: {}, tmdb: { type: "movie", id: 603, posterPath: "/matrix.jpg", fetchedAt: 1, refreshAt: Date.now() + 1e9 },
+  }); // prettier-ignore
+  const file = fileSchema.parse({
+    rootId: "r", path: "Matrix.mkv", titleId: "m", type: "movie", size: 1, modifiedAt: 1, fingerprint: "m", addedAt: 1,
+    updatedAt: 1, identifiedBy: "claude",
+  }); // prettier-ignore
+  await write({ [`${library}/files/f`]: file });
+  await fill(
+    library,
+    { titles: new Map([["m", matrix]]), files: new Map([["f", file]]), episodes: new Map() },
+    ["m"],
+  );
+  await write({
+    [`${library}/settings/shared`]: sharedSettingsSchema.parse({
+      tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(), namesCheckedAt: 1,
+    }),
+  }); // prettier-ignore
+  await page.route("https://api.themoviedb.org/3/movie/603/external_ids*", (route) =>
+    route.fulfill({
+      json: { imdb_id: "tt0133093" },
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
+  const asked: string[] = [];
+  let isUsedUp = false;
+  await page.route("https://www.omdbapi.com/**", (route) => {
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const query = new URL(route.request().url()).searchParams;
+    const refuse = (Error: string) =>
+      route.fulfill({ status: 401, json: { Response: "False", Error }, headers });
+    if (query.get("apikey") !== "good") return refuse("Invalid API key!");
+    asked.push(query.get("i")!);
+    if (isUsedUp) return refuse("Request limit reached!");
+    return route.fulfill({
+      json: {
+        Response: "True", Rated: "R", imdbRating: "8.7", imdbVotes: "2,000,000", Metascore: "73",
+        Awards: "Won 4 Oscars. 42 wins & 52 nominations total", BoxOffice: "$172,076,928",
+        Ratings: [{ Source: "Rotten Tomatoes", Value: "83%" }],
+      },
+      headers,
+    }); // prettier-ignore
+  });
+
+  await page.goto("/#/identification");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+  const key = page.getByLabel("OMDb key");
+  const save = page.locator("form", { has: key }).getByRole("button", { name: "Save" });
+  await key.fill("bad");
+  await save.click();
+  await expect(page.getByText("OMDb did not accept the key.")).toBeVisible();
+  await key.fill("good");
+  await save.click();
+  await expect(
+    page.getByText("1 of 1 titles were looked up, and 1 of them have a score."),
+  ).toBeVisible();
+  expect(asked).toContain("tt0133093");
+  expect(questions).toEqual([]);
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/omdb-key.png`, fullPage: true });
+
+  await page.goto("/#/title/m");
+  await expect(page.getByRole("list", { name: "Scores" })).toContainText("8.7");
+  await expect(page.getByText("Won 4 Oscars. 42 wins & 52 nominations total")).toBeVisible();
+  await expect(page.locator(".facts").first()).toContainText("R");
+
+  // A key whose lookups are used today is still a good one.
+  isUsedUp = true;
+  await page.goto("/#/identification");
+  await key.fill("good");
+  await save.click();
+  await expect(key).toHaveValue("");
+  await expect(page.getByText("OMDb did not accept the key.")).toHaveCount(0);
+});
+
 test("a title without a poster gets one from the web, and the review has the others", async ({
   page,
 }) => {

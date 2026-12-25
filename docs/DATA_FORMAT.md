@@ -133,10 +133,19 @@ allowed account can read these counts, so the rules refuse any field that is not
   also in the index, so that search finds episodes without reading `episodes/`. It is saved with `outline`,
   and null means the same. Names such as "Episode 3" are left out, and so is what goes over 40,000 letters.
   Titles from YouTube are never in it.
+- `omdb` in the index is a map from the ID of a title to what OMDb says about it: scores, votes, awards and
+  box office, and what the title lacked when it was asked; see `omdb-facts.ts`. Only the index has it, so
+  1,000 titles cost about 160 writes. Nothing from OMDb is ever in `titles/`. `withOmdb` fills the gaps when
+  the index is read, so what TMDB, TVmaze or a person says always wins, also later. Its age ratings are
+  American, as are those that TMDB falls back to, and one that names no clear age is left out.
+- `of` in such an entry is what was looked up. When it is not `omdbSource` of the title any more, the title
+  was corrected: nothing of the entry is shown, and the runner looks again. Entries of titles that are gone
+  are removed at the next lookup.
+- `isUnrated` in the index says that a person gave a title no age rating, so that OMDb fills none in.
 - `tmdb.refreshAt` says when a title is fetched again, `tvmaze.refreshAt` when it is not in TMDB, or
   `tvdb.refreshAt` when it is in neither. The
   runner queries them once a day.
-- `posterPath` is short: with a slash in front it is TMDB's, with a number TVmaze's, and `album:` or
+- `posterPath` is short: with a slash in front it is TMDB's, with a number TVmaze's, `imdb:` begins one that OMDb named, and `album:` or
   `single:` begins that of a cover, which only the index has. See `posterAddress`.
 - `art` is the wide picture of a title, without words. Null means that nobody looked, and the runner then
   does so once. A `path` of null means that there is none. Its form is that of `posterPath`; see
@@ -151,7 +160,7 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager. `tmdbForClaude` says whether Claude may
   see the titles and years that TMDB found. `youtubeKey` is there for the same reason, and
-  so is `tvdbKey`, which only the Windows app uses.
+  so are `tvdbKey` and `omdbKey`, which only the Windows app uses.
 - Only one file of a title without a poster gets a still image.
 - `picture` of a title is null until the runner has looked for a good picture in place of a poster, on the
   web and in the video. The one that is shown is saved as the still image, `thumbnails/{fileId}`, so older
@@ -304,7 +313,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Settings are in it only when `BACKUP_SETTINGS` lists them, so that a new key or password is never in a
   file by mistake. Think of that list when adding a setting, and of `backup-records.ts` when adding a
   collection.
-- Not in it: keys, the PIN, `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
+- Not in it: keys, the PIN, what is from OMDb (which is looked up again), `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
   `usage/`, and the index, which is made again from the records.
 - `planRestore` compares the backup with the index, so that only what differs is written. Running it
   again after an interruption therefore does only the rest. Keep it that way.

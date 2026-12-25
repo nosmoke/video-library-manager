@@ -61,6 +61,7 @@ import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { Poster, musicHref } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
+import { OmdbPlot, ScoreList, Success } from "./scores.tsx";
 import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
@@ -193,7 +194,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
   const age =
     record?.minimumAge === item.minimumAge && record.ratingLabel
       ? record.ratingLabel
-      : item.minimumAge !== null && describeAge(item.minimumAge);
+      : record?.minimumAge === null && item.minimumAge !== null && item.omdb?.ratingLabel
+        ? item.omdb.ratingLabel
+        : item.minimumAge !== null && describeAge(item.minimumAge);
   const facts = [
     kindLabel(item) ?? "Not identified yet",
     item.isAudioOnly && ({ text: AUDIO_ONLY, isStrong: true } satisfies Fact),
@@ -232,6 +235,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
               </p>
             ))}
             <Facts facts={facts} />
+            <ScoreList item={item} />
             <DiscFormats item={item} />
             <PartOf item={item} />
             <ItemActions target={item.target} episodes={list?.episodes}>
@@ -278,7 +282,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
               <p className="remark">This is a music file with audio only, so there is no video.</p>
             )}
             {song?.isCover && <p className="remark">About the original song:</p>}
-            {record?.overview && <Article text={record.overview} page={song?.page ?? null} />}
+            {record?.overview ? (
+              <Article text={record.overview} page={song?.page ?? null} />
+            ) : (
+              record && item.omdb?.plot && <OmdbPlot plot={item.omdb.plot} />
+            )}
           </div>
         </header>
         {isSeries && <SeriesNote item={item} isEnded={record?.isEnded ?? false} />}
@@ -413,7 +421,8 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
     ["Cast", actors],
   ] as const;
   const isEmpty = roles.every(([, names]) => names.length === 0);
-  if (isEmpty && !song?.released && !song?.album) return null;
+  const hasSuccess = item.omdb?.awards != null || item.omdb?.boxOffice != null;
+  if (isEmpty && !hasSuccess && !song?.released && !song?.album) return null;
   return (
     <dl className="people">
       {song && <SongFacts item={item} song={song} />}
@@ -432,6 +441,7 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
             </Fragment>
           ),
       )}
+      <Success item={item} />
     </dl>
   );
 }

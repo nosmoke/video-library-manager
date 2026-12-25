@@ -9,6 +9,7 @@ import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
+import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
 import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
@@ -63,6 +64,8 @@ export interface Item {
     /** Null when TMDB does not have it. */
     tmdbId: number | null;
   } | null;
+  /** Its scores and awards. Null when nobody looked. */
+  omdb: OmdbFacts | null;
   /** "m603" or "t1399"; see tmdbKeyOf. */
   tmdb: string | null;
   /** The file whose still image stands in for a poster. */
@@ -164,6 +167,7 @@ function fileItem(file: CatalogFile): Item {
     posterPath: null,
     artPath: null,
     filmSeries: null,
+    omdb: null,
     tmdb: null,
     stillFrom: file.hasThumbnail ? file.id : null,
     stillChangedAt: 0,
@@ -204,6 +208,7 @@ function titleItem(
   title: TitleEntry,
   files: CatalogFile[],
   physical: Physical | null,
+  omdb: OmdbFacts | null,
 ): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
@@ -239,6 +244,7 @@ function titleItem(
           tmdbId: title.filmSeriesId || null,
         }
       : null,
+    omdb,
     tmdb: title.tmdb,
     stillFrom: title.picture?.state === "none" ? null : stillFileOf(files),
     stillChangedAt: title.picture?.changedAt ?? 0,
@@ -285,6 +291,7 @@ export function buildCatalog(
   films: ReadonlyMap<number, FilmList> = new Map(),
   /** The discs of each title; see physicalCopies. */
   physical: ReadonlyMap<string, Physical> = new Map(),
+  omdb: ReadonlyMap<string, OmdbFacts> = new Map(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
   const held = new Set<string>();
@@ -319,7 +326,9 @@ export function buildCatalog(
   for (const [id, title] of titles) {
     const own = filesOf.get(id);
     if (own || !ignoredTitles.has(id))
-      items.push(titleItem(id, title, own ?? [], physical.get(id) ?? null));
+      items.push(
+        titleItem(id, title, own ?? [], physical.get(id) ?? null, factsFor(title, omdb.get(id))),
+      );
   }
 
   const sorted = items

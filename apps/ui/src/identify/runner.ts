@@ -69,6 +69,11 @@ import {
   tvdbChoices,
   type Resolution,
   type Tvdb,
+  type Omdb,
+  type OmdbFound,
+  OmdbLimit,
+  omdbSource,
+  omdbDue,
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
@@ -116,6 +121,8 @@ export interface Backend {
     youtube: Pick<Youtube, "search" | "load"> | null;
     /** Null without a key. */
     tvdb: Pick<Tvdb, "search" | "episodes"> | null;
+    /** Null without a key. */
+    omdb: Pick<Omdb, "title"> | null;
   }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   /** With the names of the web series that are in the library. */
@@ -184,6 +191,8 @@ export interface Backend {
     list: TvdbList | null,
     files: { all: readonly string[]; counted: ReadonlySet<string> },
   ): Promise<void>;
+  /** Up to 32 writes for any number of titles, and a read for each. */
+  saveOmdb(found: ReadonlyMap<string, OmdbFound | null>): Promise<void>;
   saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
   /** The web series whose videos in YouTube have to be fetched again. */
   youtubeDue(): Promise<YoutubeDue[]>;
@@ -204,7 +213,8 @@ export interface RunnerState {
     | "stills"
     | "picturing"
     | "refreshing"
-    | "listing";
+    | "listing"
+    | "scoring";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -220,6 +230,10 @@ export interface RunnerState {
   youtubeProblem: string | null;
   /** The same for TheTVDB. */
   tvdbProblem: string | null;
+  /** The same for OMDb. */
+  omdbProblem: string | null;
+  /** All lookups in OMDb of the day are used. It goes on by itself. */
+  omdbLimit: boolean;
 }
 
 /** Questions that wait for Claude at the same time. */
@@ -241,6 +255,15 @@ const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
 const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
+/** Saved together, because that costs up to 32 writes for any number of titles. */
+const OMDB_AT_ONCE = 200;
+/** Lookups at the same time, so that a day's worth takes a few minutes. */
+const OMDB_TOGETHER = 4;
+/** A few titles always fail in OMDb. When this many do in a row, it is OMDb itself. */
+const MOST_FAILED_OMDB = 8;
+const OMDB_AFTER_FAILURE = 60 * MINUTE;
+/** OMDb does not say when its day begins. */
+const OMDB_AFTER_LIMIT = 4 * 60 * MINUTE;
 /** New movies are announced long before they are out, but dates often move. */
 const FILMS_AFTER = 7 * 24 * 60 * MINUTE;
 /** A scan saves in many steps, so give it a moment. */
@@ -524,6 +547,12 @@ export class Runner {
   /** And for series in TheTVDB, with how many videos were in no list. */
   readonly #completed = new Map<string, number>();
   #hasTvdb = false;
+  #hasOmdb = false;
+  /** And for OMDb, with when each title was looked up; see askedKey. */
+  readonly #askedOmdb = new Map<string, number>();
+  /** Until then, OMDb is left alone. */
+  #noOmdbUntil = 0;
+  #omdbTimer: ReturnType<typeof setTimeout> | null = null;
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
@@ -539,6 +568,8 @@ export class Runner {
     picturesFirst: false,
     youtubeProblem: null,
     tvdbProblem: null,
+    omdbProblem: null,
+    omdbLimit: false,
   };
 
   /** `isScanNext`: whether a scan runs or is about to. */
@@ -573,6 +604,7 @@ export class Runner {
     this.#lastYoutube = 0;
     this.#completed.clear();
     this.#set({ tvdbProblem: null });
+    this.#allowOmdb();
     this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
@@ -617,6 +649,31 @@ export class Runner {
     if (this.#on) void this.start();
   }
 
+  /** After the person entered another key for OMDb, or removed it. It starts at once. */
+  omdbChanged(): void {
+    this.#allowOmdb();
+    if (this.#on) void this.start();
+  }
+
+  #allowOmdb(): void {
+    if (this.#omdbTimer) clearTimeout(this.#omdbTimer);
+    this.#omdbTimer = null;
+    this.#noOmdbUntil = 0;
+    this.#askedOmdb.clear();
+    this.#set({ omdbProblem: null, omdbLimit: false });
+  }
+
+  /** Leaves OMDb alone for a while. Everything else goes on. */
+  #pauseOmdb(wait: number, change: Partial<RunnerState>): void {
+    this.#noOmdbUntil = Date.now() + wait;
+    this.#set(change);
+    if (this.#omdbTimer) clearTimeout(this.#omdbTimer);
+    this.#omdbTimer = setTimeout(() => {
+      this.#omdbTimer = null;
+      if (this.#on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
+    }, wait);
+  }
+
   #hasWork(): boolean {
     const { library, backend } = { library: this.#library, backend: this.#backend };
     if (!library?.ready || !backend) return false;
@@ -628,6 +685,7 @@ export class Runner {
       this.#wantedFromDiscs(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
@@ -746,6 +804,7 @@ export class Runner {
     const settings = await backend.settings();
     this.#hasYoutube = settings.youtube !== null;
     this.#hasTvdb = settings.tvdb !== null;
+    this.#hasOmdb = settings.omdb !== null;
     let skipped: unknown = null;
     /** One step that cannot be done now, such as while Wikipedia is down, holds up no other. */
     const update = async (step: () => Promise<void>) => {
@@ -780,6 +839,8 @@ export class Runner {
     await update(() => this.#renew(backend, settings, active));
     await update(() => this.#addDiscTitles(backend, settings, active));
     await update(() => this.#listFilms(backend, settings, active));
+    // Before new videos, because they can take days, and this needs so few writes.
+    await update(() => this.#askOmdb(backend, settings, active));
 
     if (active()) await this.#identify(backend, settings, active);
     // Those that could not be looked up meanwhile. A song with a cover needs no still image.
@@ -1444,6 +1505,87 @@ export class Runner {
     }
   }
 
+  #wantedOmdb({ titles, files, omdb }: LibraryIndex): { fetch: string[]; remove: string[] } {
+    const now = Date.now();
+    if (now < this.#noOmdbUntil) return { fetch: [], remove: [] };
+    const owned = new Set([...files.values()].flatMap(({ titleId }) => titleId ?? []));
+    const { fetch, remove } = omdbDue(titles, omdb, owned, now);
+    // The library shows what was saved only a moment later.
+    const isDone = (id: string) =>
+      now - (this.#askedOmdb.get(askedKey(id, titles.get(id)!)) ?? 0) < 24 * 60 * MINUTE;
+    return { fetch: fetch.filter((id) => !isDone(id)), remove };
+  }
+
+  /** Looks up scores, awards and what titles lack, until all is there or the lookups of the day are used. */
+  async #askOmdb(
+    backend: Backend,
+    { sources, omdb }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    if (!omdb) return;
+    const library = this.#library!;
+    const { fetch: wanted, remove } = this.#wantedOmdb(library);
+    if (wanted.length === 0) return;
+    this.#set({ working: "scoring", done: 0, total: wanted.length });
+
+    const imdbIdOf = async ({ tmdb, tvmaze }: TitleEntry): Promise<string | null> => {
+      const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
+      const known = tmdb && (await sources.tmdb.imdbId({ type, id: Number(tmdb.slice(1)) }));
+      if (known || !tvmaze) return known || null;
+      return (await sources.tvmaze.details(tvmaze))?.external.imdb ?? null;
+    };
+    let failed = 0;
+    let isOver = false;
+    /** Undefined when there was no answer. */
+    const lookUp = async (id: string): Promise<OmdbFound | undefined> => {
+      const title = library.titles.get(id)!;
+      const before = library.omdb.get(id);
+      const of = omdbSource(title)!;
+      const imdbId = (before?.of === of && before.imdbId) || (await imdbIdOf(title));
+      try {
+        const answer = imdbId === null ? null : await omdb.title(imdbId);
+        if (imdbId !== null) failed = 0;
+        return { of, checkedAt: Date.now(), imdbId, answer };
+      } catch (error) {
+        if (!(error instanceof LookupError)) throw error;
+        if (error instanceof OmdbLimit)
+          this.#pauseOmdb(OMDB_AFTER_LIMIT, { omdbLimit: true, omdbProblem: null });
+        else if (error.reason === "failed" && ++failed < MOST_FAILED_OMDB) {
+          this.#askedOmdb.set(askedKey(id, title), Date.now());
+          return undefined;
+        } else if (error.reason === "key")
+          this.#pauseOmdb(24 * 60 * MINUTE, { omdbLimit: false, omdbProblem: error.message });
+        else this.#pauseOmdb(OMDB_AFTER_FAILURE, { omdbLimit: false, omdbProblem: error.message });
+        isOver = true;
+        return undefined;
+      }
+    };
+
+    for (let i = 0; i < wanted.length && active() && !isOver; i += OMDB_AT_ONCE) {
+      this.#needRoom(32, OMDB_AT_ONCE + 32);
+      const part = wanted.slice(i, i + OMDB_AT_ONCE);
+      const found = new Map<string, OmdbFound | null>(
+        i === 0 ? remove.map((id) => [id, null]) : [],
+      );
+      let problem: unknown = null;
+      for (let n = 0; n < part.length && active() && !isOver && !problem; n += OMDB_TOGETHER) {
+        const ids = part.slice(n, n + OMDB_TOGETHER);
+        for (const [at, result] of (await Promise.allSettled(ids.map(lookUp))).entries()) {
+          if (result.status === "rejected") problem ??= result.reason;
+          else if (result.value) found.set(ids[at]!, result.value);
+        }
+        this.#set({ done: i + Math.min(n + OMDB_TOGETHER, part.length) });
+      }
+      // Also after a stop, because each lookup counts for the day.
+      if (this.#backend !== backend) return;
+      if (found.size > 0) await backend.saveOmdb(found);
+      for (const [id, one] of found)
+        if (one) this.#askedOmdb.set(askedKey(id, library.titles.get(id)!), Date.now());
+      if (problem) throw problem;
+      if (!isOver && active()) this.#set({ omdbProblem: null, omdbLimit: false });
+    }
+  }
+
   /** Looks for posters on the web, and for the moment in the video that shows the title. */
   async #findPictures(
     backend: Backend,
@@ -1778,6 +1920,9 @@ const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
   fetchedAt: Date.now(),
   parts: await sources.tmdb.films(id),
 });
+
+/** A title that is corrected is looked up again. */
+const askedKey = (id: string, title: TitleEntry) => `${id} ${omdbSource(title)}`;
 
 /** The names and the episodes of series, by title. */
 type Lists = Map<string, { names: (string | null | undefined)[]; episodes: EpisodeInfo[] }>;

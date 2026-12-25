@@ -27,9 +27,21 @@ export const albumOfCover = (path: string | null): string | null =>
 export const releaseGroupOfCover = (path: string | null): string | null =>
   /^(?:album|single):([0-9a-f-]{36})$/.exec(path ?? "")?.[1] ?? null;
 
-/** TMDB's paths start with a slash, those of TVmaze with a number, and covers with what they are of. */
+const IMDB_POSTERS = "https://m.media-amazon.com/images/M/";
+
+/** The short path of a poster that OMDb names. Null for one from anywhere else. */
+export const imdbPosterPath = (address: string | null): string | null =>
+  address?.startsWith(IMDB_POSTERS) && /^[\w@.,-]+\.jpg$/.test(address.slice(IMDB_POSTERS.length))
+    ? `imdb:${address.slice(IMDB_POSTERS.length)}`
+    : null;
+
+/**
+ * TMDB's paths start with a slash, those of TVmaze with a number, and others with what they are of.
+ * Those from OMDb have one size.
+ */
 export function posterAddress(path: string | null, size: keyof typeof TMDB_SIZES): string | null {
   if (path?.startsWith("/")) return `https://image.tmdb.org/t/p/${TMDB_SIZES[size]}${path}`;
+  if (path?.startsWith("imdb:")) return `${IMDB_POSTERS}${path.slice("imdb:".length)}`;
   const releaseGroup = releaseGroupOfCover(path);
   if (releaseGroup)
     return `https://coverartarchive.org/release-group/${releaseGroup}/front-${COVER_SIZES[size]}`;

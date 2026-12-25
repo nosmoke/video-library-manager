@@ -1,5 +1,6 @@
 import {
   LookupError,
+  OmdbLimit,
   answerFromName,
   noSong,
   titleSchema,
@@ -11,10 +12,12 @@ import {
   type Answer,
   type Disc,
   type NewPicture,
+  type OmdbAnswer,
+  type OmdbFound,
   type QuestionItem,
   type Sources,
 } from "@vlm/core";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LibraryIndex } from "../src/library-index.ts";
 import type { Backend } from "../src/identify/runner.ts";
 
@@ -54,6 +57,7 @@ const library = (
     files: new Map(Object.entries(files)),
     titles: new Map(Object.entries(titles)),
     films: new Map(),
+    omdb: new Map(),
     ignored: new Set(ignored),
     ignoredMarks: { files: {}, folders: [], kept: {} },
   }) as LibraryIndex;
@@ -78,6 +82,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
           tvmaze: { search: () => Promise.resolve([]) },
@@ -106,6 +111,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     },
     episodes: () => Promise.resolve([]),
     saveNumbers: () => Promise.resolve(),
+    saveOmdb: () => Promise.resolve(),
     saveRetried: (found) =>
       Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
@@ -242,6 +248,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         findConcerts: false, findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
             Promise.resolve(name === "Alien" ? [{ ...alien, name, originalName: name }] : []),
@@ -316,6 +323,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources,
       }),
     ask: (items) =>
@@ -592,6 +600,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
     saveFilms: (lists) => {
@@ -646,6 +655,7 @@ test("what is only on disc gets a page, without asking Claude", async () => {
         findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources: { tmdb: { details } } as unknown as Sources,
       }),
     saveNewTitles: (found) => {
@@ -703,6 +713,7 @@ test("titles that an older version saved are looked up once more for what is mis
         findNames: false,
         youtube: null,
         tvdb: null,
+        omdb: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
     saveRefreshed,
@@ -1732,4 +1743,191 @@ test("without a free search of the web, the video itself still gives a picture",
   runner.update(library({ a: file("A.mkv", { titleId: "a" }) }, { a: title("A") }), false);
   await runner.findPictures(true);
   expect(savePictures.mock.calls[0]![0]).toMatchObject([{ titleId: "a", chosen: 0 }]);
+});
+
+describe("OMDb", () => {
+  const settingsWith = (
+    title: (imdbId: string) => Promise<OmdbAnswer | null>,
+    imdbId = vi.fn(),
+  ) => ({
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        groupWebSeries: false,
+        findCovers: false,
+        findConcerts: false,
+        findNames: false,
+        youtube: null,
+        tvdb: null,
+        omdb: { title },
+        sources: {
+          tmdb: {
+            imdbId: imdbId.mockImplementation(({ id }: { id: number }) =>
+              Promise.resolve(id === 9 ? null : `tt${id}`),
+            ),
+          },
+          tvmaze: {
+            details: (id: number) =>
+              Promise.resolve({ external: { imdb: `tt5${id}`, tvdb: null } }),
+          },
+        } as unknown as Sources,
+      }),
+  });
+  const inTmdb = (id: number, fields: object = {}) =>
+    title(`Movie ${id}`, {
+      year: 1990, filmSeries: {}, people: {}, art: {}, tmdb: { type: "movie", id, fetchedAt: 1 }, ...fields,
+    }); // prettier-ignore
+  const answer: OmdbAnswer = {
+    imdb: 7.4, votes: 10, rottenTomatoes: 81, metacritic: null, awards: null, boxOffice: null, rated: null,
+    genres: [], plot: null, directors: [], actors: [], posterPath: null,
+  }; // prettier-ignore
+  const known = (of: string, checkedAt = Date.now()) => ({
+    ...answer,
+    ratingLabel: null,
+    of,
+    checkedAt,
+    imdbId: "tt77",
+  });
+  const day = 24 * 3_600_000;
+
+  test("they are looked up once by the number in IMDb, and those of removed titles go", async () => {
+    const omdb = vi.fn((imdbId: string) => Promise.resolve(imdbId === "tt2" ? null : answer));
+    const imdbId = vi.fn();
+    const saved: [string, OmdbFound | null][] = [];
+    const { backend } = fakeBackend({
+      ...settingsWith(omdb, imdbId),
+      saveOmdb: (found) => {
+        saved.push(...found);
+        return Promise.resolve();
+      },
+    });
+    const now = {
+      ...library(
+        {},
+        {
+          a: inTmdb(1), b: inTmdb(2), unknown: inTmdb(9), fresh: inTmdb(3), old: inTmdb(4), corrected: inTmdb(5),
+          show: title("Show", { kind: "series", people: {}, art: {}, outline: [], episodeNames: [], tvmaze: { id: 6 } }),
+          song: title("Song"),
+        },
+      ),
+      omdb: new Map([
+        ["fresh", known("m3", Date.now() - 100 * day)],
+        ["old", known("m4", Date.now() - 200 * day)],
+        ["corrected", known("m50")],
+        ["gone", known("m8")],
+      ]),
+    }; // prettier-ignore
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(now, false);
+    await runner.start();
+    expect(omdb.mock.calls.map(([id]) => id).toSorted()).toEqual([
+      "tt1",
+      "tt2",
+      "tt5",
+      "tt56",
+      "tt77",
+    ]);
+    // The number of one that is only old was known.
+    expect(imdbId).not.toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
+    const byId = new Map(saved);
+    expect([...byId.keys()].toSorted()).toEqual([
+      "a",
+      "b",
+      "corrected",
+      "gone",
+      "old",
+      "show",
+      "unknown",
+    ]);
+    expect(byId.get("a")).toMatchObject({ of: "m1", imdbId: "tt1", answer });
+    expect(byId.get("b")).toMatchObject({ imdbId: "tt2", answer: null });
+    expect(byId.get("unknown")).toMatchObject({ imdbId: null, answer: null });
+    expect(byId.get("show")).toMatchObject({ of: "v6", imdbId: "tt56" });
+    expect(byId.get("gone")).toBeNull();
+    // The library shows them only a moment later.
+    await runner.start();
+    expect(omdb).toHaveBeenCalledTimes(5);
+  });
+
+  test("at the limit of the day, what was answer is saved, and new videos are still identified", async () => {
+    let left = 5;
+    const omdb = vi.fn(() =>
+      left-- > 0 ? Promise.resolve(answer) : Promise.reject(new OmdbLimit()),
+    );
+    const sizes: number[] = [];
+    const { backend, saved } = fakeBackend({
+      ...settingsWith(omdb),
+      saveOmdb: (found) => {
+        sizes.push(found.size);
+        return Promise.resolve();
+      },
+    });
+    const sources = (await backend.settings()).sources as unknown as {
+      tmdb: object;
+      tvmaze: object;
+    };
+    backend.settings = async () => ({
+      ...(await settingsWith(omdb).settings()),
+      sources: {
+        tmdb: { ...sources.tmdb, search: () => Promise.resolve([]) },
+        tvmaze: { search: () => Promise.resolve([]) },
+      } as unknown as Sources,
+    });
+    const titles = Object.fromEntries(
+      Array.from({ length: 30 }, (_, n) => [`t${n}`, inTmdb(n + 10)]),
+    );
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(library({ new: file("New.mkv") }, titles), false);
+    await runner.start();
+    expect(sizes).toEqual([5]);
+    expect(omdb.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(saved).toEqual(["new"]);
+    expect(runner.getState()).toMatchObject({ omdbLimit: true, omdbProblem: null, problem: null });
+    const asked = omdb.mock.calls.length;
+    await runner.start();
+    expect(omdb).toHaveBeenCalledTimes(asked);
+    // Another key has lookups of its own.
+    left = 100;
+    runner.omdbChanged();
+    expect(runner.getState().omdbLimit).toBe(false);
+    await runner.start();
+    expect(sizes.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(30);
+  });
+
+  test("a refused key and a broken service stop nothing else, and one odd title is passed over", async () => {
+    const run = async (omdb: (id: string) => Promise<OmdbAnswer | null>) => {
+      const saved: string[] = [];
+      const { backend } = fakeBackend({
+        ...settingsWith(omdb),
+        saveOmdb: (found) => {
+          saved.push(...found.keys());
+          return Promise.resolve();
+        },
+      });
+      const titles = Object.fromEntries(
+        Array.from({ length: 20 }, (_, n) => [`t${n}`, inTmdb(n + 10)]),
+      );
+      const runner = new Runner();
+      runner.connect(backend);
+      runner.update(library({}, titles), false);
+      await runner.start();
+      expect(runner.getState().problem).toBeNull();
+      return { saved, problem: runner.getState().omdbProblem };
+    };
+    const failing = vi.fn(() => Promise.reject(new LookupError("failed", "Error 500.")));
+    expect(await run(failing)).toEqual({ saved: [], problem: "Error 500." });
+    expect(failing.mock.calls.length).toBeLessThan(13);
+    const refusing = vi.fn(() => Promise.reject(new LookupError("key", "Refused.")));
+    expect(await run(refusing)).toEqual({ saved: [], problem: "Refused." });
+    expect(refusing.mock.calls.length).toBeLessThan(5);
+    const odd = await run((id) =>
+      id === "tt12"
+        ? Promise.reject(new LookupError("failed", "Error 500."))
+        : Promise.resolve(answer),
+    );
+    expect(odd.problem).toBeNull();
+    expect(odd.saved).toHaveLength(19);
+  });
 });
