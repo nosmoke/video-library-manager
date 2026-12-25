@@ -902,7 +902,7 @@ select {
   background: var(--tint);
   border-color: var(--link);
 }
-.wanted > :is(.facts > li:not(.strong), .tracks > span > span) {
+.wanted :is(.facts > li:not(.strong), .tracks > span > span) {
   background: var(--panel);
 }
 
