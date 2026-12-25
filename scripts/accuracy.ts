@@ -132,6 +132,7 @@ const standIn: Sources["tmdb"] = {
       name: titles[0]!,
       originalName: titles[1] ?? null,
       englishName: titles[0]!,
+      listedName: null,
       year,
       language: null,
       genres: [],

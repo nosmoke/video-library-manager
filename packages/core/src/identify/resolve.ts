@@ -46,7 +46,7 @@ export type FileLink = Pick<
 export type KnownTitle = Pick<
   TitleEntry,
   "kind" | "name" | "originalName" | "englishName" | "year" | "performer" | "tmdb" | "tvmaze"
-> & { isWeb?: boolean };
+> & { listedName?: string | null; isWeb?: boolean };
 
 type Named = Pick<KnownTitle, "kind" | "year" | "performer" | "isWeb">;
 const isWebSeries = ({ kind, isWeb }: Named) => kind === "series" && isWeb === true;
@@ -82,7 +82,7 @@ export class TitleFinder {
     }
     // These have a page for each file, so a shared name means nothing.
     if (standsAlone(title.kind, "main")) return;
-    for (const name of [title.name, title.originalName, title.englishName])
+    for (const name of [title.name, title.originalName, title.englishName, title.listedName])
       if (name) {
         this.#byName.set(nameKey(title, name), id);
         if (title.kind === "series")
@@ -165,6 +165,7 @@ function sourceFields(
     name: details.name,
     originalName: details.originalName,
     englishName: details.englishName,
+    listedName: details.listedName,
     language: details.language,
     year: details.year,
     genres: details.genres,

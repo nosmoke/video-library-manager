@@ -61,6 +61,7 @@ import {
   type Numbered,
   type Retried,
   type StillImage,
+  type TmdbNames,
   type YoutubeDue,
   type YoutubeResult,
 } from "./save.ts";
@@ -76,6 +77,8 @@ export interface Backend {
     findCovers: boolean;
     /** Whether movies that were identified before may be concerts. */
     findConcerts: boolean;
+    /** Whether series that were identified before may have a better English name. */
+    findNames: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load"> | null;
   }>;
@@ -97,6 +100,10 @@ export interface Backend {
   setConcerts(concerts: ReadonlyMap<string, string | null>): Promise<void>;
   /** Remembers, for every device, that all movies were looked through. */
   concertsChecked(): Promise<void>;
+  /** Gives series that are in the library their English names, by what TMDB calls them. */
+  saveNames(names: ReadonlyMap<string, TmdbNames | null>): Promise<void>;
+  /** Remembers, for every device, that all series were looked through. */
+  namesChecked(): Promise<void>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
@@ -156,6 +163,8 @@ const RETRIES_AT_ONCE = 50;
 const FILMS_AT_ONCE = 50;
 /** Each takes a few seconds, so that a stop does not lose much. */
 const SONGS_AT_ONCE = 20;
+/** Many together, because only those that change are written, and their index records once. */
+const NAMES_AT_ONCE = 50;
 /** Many together, because only those with a cover are written, and their index records once. */
 const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
@@ -237,8 +246,9 @@ export function numberedByGuess(library: LibraryIndex): Map<string, [string, Fil
  * see choices.ts.
  */
 export const webSeriesNames = (titles: Iterable<TitleEntry>): string[] =>
-  [...titles].flatMap(({ isWeb, name, tmdb, tvmaze }) =>
-    isWeb && (tvmaze || !tmdb) ? [name] : [],
+  [...titles].flatMap(({ isWeb, name, listedName, tmdb, tvmaze }) =>
+    // The English name of a series that TVmaze lists under another one may be TMDB's.
+    isWeb && (tvmaze || !tmdb) ? [listedName ?? name] : [],
   );
 
 /**
@@ -286,6 +296,18 @@ export function webCandidates(library: LibraryIndex): WebCandidate[] {
   }
   return [...series.values(), ...single];
 }
+
+/**
+ * The series that were saved with an English name which is not the one that is shown, with their
+ * number in TMDB.
+ */
+export const namesWanted = ({ titles }: Pick<LibraryIndex, "titles">): [string, number | null][] =>
+  [...titles].flatMap(([id, title]): [string, number | null][] => {
+    const { kind, tvmaze, tmdb, language, englishName, listedName } = title;
+    const isOpen = kind === "series" && tvmaze && language !== "en";
+    if (!isOpen || englishName === null || listedName !== null) return [];
+    return [[id, tmdb ? Number(tmdb.slice(1)) : null]];
+  });
 
 /** The movies that could be concerts, with the first video of each. */
 export function concertCandidates(library: LibraryIndex): [string, FileEntry][] {
@@ -544,6 +566,7 @@ export class Runner {
     if (settings.groupWebSeries)
       await update(() => this.#groupWebSeries(backend, settings, active));
     if (settings.findConcerts) await update(() => this.#findConcerts(backend, active));
+    if (settings.findNames) await update(() => this.#findNames(backend, settings, active));
     if (settings.findCovers) await update(() => this.#findCovers(backend, active));
     await update(() => this.#findSongs(backend, active));
     await update(() => this.#renew(backend, settings, active));
@@ -720,6 +743,35 @@ export class Runner {
     await backend.concertsChecked();
   }
 
+  /**
+   * Shows the English names of series that were identified before 0.9.23, once. Only those that
+   * change are written, and what a person typed stays.
+   */
+  async #findNames(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const wanted = namesWanted(this.#library!);
+    if (wanted.length > 0) this.#set({ working: "refreshing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length; i += NAMES_AT_ONCE) {
+      const part = wanted.slice(i, i + NAMES_AT_ONCE);
+      this.#needRoom(part.length + 32, part.length);
+      const names = new Map<string, TmdbNames | null>();
+      for (const [id, tmdb] of part) {
+        if (!active()) return;
+        names.set(
+          id,
+          tmdb === null ? null : await sources.tmdb.details({ type: "tv", id: tmdb }, country),
+        );
+        this.#set({ done: i + names.size });
+      }
+      if (this.#backend !== backend || !active()) return;
+      await backend.saveNames(names);
+    }
+    if (active()) await backend.namesChecked();
+  }
+
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
     return [...numberedByGuess(library)].filter(([, files]) =>
       files.some(([id]) => !this.#compared.has(id)),
@@ -732,11 +784,11 @@ export class Runner {
     for (const [titleId, files] of this.#toCompare(library)) {
       if (!active()) return;
       this.#needRoom(writesFor(files.length, 0), files.length + 1);
-      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const episodes = await backend.episodes(titleId);
       const endings = sharedEndings(files.map(([, { path }]) => path));
       const found = files.flatMap(([fileId, file]): Numbered[] => {
-        const names = [name, originalName, englishName];
+        const names = [name, originalName, englishName, listedName];
         const number = episodeByTitle(file.path, names, episodes, file, endings);
         const isKnown = number?.season === file.season && number?.episode === file.episode;
         return number && !(isKnown && !file.needsReview) ? [{ fileId, titleId, ...number }] : [];
@@ -1111,9 +1163,9 @@ export class Runner {
     for (const [n, [titleId, paths]] of wanted.entries()) {
       if (!active()) return;
       this.#needRoom(34, 2);
-      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const content = await this.#fromYoutube(() =>
-        findYoutubeList(youtube, [name, originalName, englishName], paths),
+        findYoutubeList(youtube, [name, originalName, englishName, listedName], paths),
       );
       // The others would fail too. They are looked for when the app starts again, or the next day.
       if (content === undefined) return;
