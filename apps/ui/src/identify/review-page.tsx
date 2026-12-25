@@ -12,9 +12,11 @@ import { setIgnored } from "../ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { can } from "../platform.ts";
 import { Icon } from "../shell.tsx";
-import { formatDuration, plural } from "../text.ts";
+import { formatDuration, formatNumber, plural } from "../text.ts";
 import { useCommands } from "../watching-parts.tsx";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
+import { href } from "../route.ts";
+import { identifier, useRunnerState } from "./identifier.ts";
 import { asIdentifyError } from "./problem.ts";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
 import { correctFiles } from "./save.ts";
@@ -41,6 +43,8 @@ export function ReviewPage() {
   const [shown, setShown] = useState(PAGE);
   const [changing, setChanging] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const waiting = useRunnerState().retry?.waiting;
 
   const accept = (item: ReviewItem) => {
     const uid = services?.auth.currentUser?.uid;
@@ -75,6 +79,7 @@ export function ReviewPage() {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {can("identify") && <TryAgain items={items} />}
       <ul className="review">
         {items.slice(0, shown).map((item) => (
           <li key={item.key}>
@@ -85,6 +90,14 @@ export function ReviewPage() {
                 Correct
               </button>
               <button onClick={() => setChanging(item.files.map(([id]) => id))}>Change…</button>
+              {can("identify") && (
+                <button
+                  disabled={item.files.every(([id]) => waiting?.has(id))}
+                  onClick={() => void identifier.retry(item.files.map(([id]) => id))}
+                >
+                  Try again
+                </button>
+              )}
               <button onClick={() => ignore(item)}>Ignore</button>
             </div>
           </li>
@@ -97,6 +110,60 @@ export function ReviewPage() {
       )}
       {changing && <CorrectDialog fileIds={changing} onClose={() => setChanging(null)} />}
     </>
+  );
+}
+
+/** Sends the whole list to Claude again, and tells how that goes, also for a single video. */
+function TryAgain({ items }: { items: ReviewItem[] }) {
+  const { retry, working, problem, waitsForScan } = useRunnerState();
+  const left = retry?.waiting.size ?? 0;
+  const total = left + (retry?.done ?? 0);
+  return (
+    <section className="try-again" aria-label="Try again">
+      {left > 0 ? (
+        <>
+          <p role="status">
+            {working === "retrying"
+              ? `Trying again: ${formatNumber(retry!.done)} of ${formatNumber(total)}`
+              : waitsForScan
+                ? "This goes on after the library is scanned."
+                : `${plural(left, "video")} will be tried again.`}
+          </p>
+          {problem && (
+            <p role="alert">
+              {problem.message} <a href={href("identification")}>Look at Identification</a>
+            </p>
+          )}
+          <button onClick={() => void identifier.stopRetry()}>Stop trying</button>
+        </>
+      ) : (
+        <>
+          {retry && retry.done > 0 && (
+            <p role="status">
+              {retry.settled === 0
+                ? "Claude is still not certain, so nothing was changed."
+                : `${formatNumber(retry.settled)} of ${plural(retry.done, "video")} ${retry.settled === 1 ? "is" : "are"} certain now, and left this list.`}
+            </p>
+          )}
+          {items.length > 0 && (
+            <>
+              <button
+                onClick={() =>
+                  void identifier.retry(items.flatMap(({ files }) => files.map(([id]) => id)))
+                }
+              >
+                Try all again
+              </button>
+              <p className="hint">
+                Claude looks at the names again, and only what is certain then is changed. A
+                stronger model, which you choose on{" "}
+                <a href={href("identification")}>Identification</a>, can help.
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

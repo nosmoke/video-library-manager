@@ -17,6 +17,8 @@ type Entry = {
 };
 let questions: Entry[][];
 let played: string[];
+/** Whether Claude knows more than the first time. */
+let isWiser: boolean;
 
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
@@ -62,7 +64,7 @@ function claude({ question, schema }: { question: string; schema: string }) {
       role,
       title: "The Matrix",
       year: 1999,
-      confidence: path.includes("unclear") ? 0.4 : 0.9,
+      confidence: path.includes("unclear") && !isWiser ? 0.4 : 0.9,
     };
   });
   return JSON.stringify({ is_error: false, structured_output: { items } });
@@ -89,6 +91,7 @@ test.beforeEach(async ({ page }) => {
   await clearDatabase();
   questions = [];
   played = [];
+  isWiser = false;
   folder = await mkdtemp(join(tmpdir(), "vlm-"));
   await standInForNative(page, () => folder, {
     has_claude_api_key: () => false,
@@ -264,7 +267,9 @@ test("scanned videos are identified, and a correction survives moving and rescan
   expect(titles).toContain('"name":{"stringValue":"The Matrix"},"tmdbId":{"integerValue":"2344"}');
 });
 
-test("a video plays from the review list, and does not get into the history", async ({ page }) => {
+test("a video plays from the review list without a trace, and is tried again there", async ({
+  page,
+}) => {
   await putVideos(folder, ["Movies/unclear.mkv"]);
   await signIn(page, OWNER);
   await openPage(page, "This PC");
@@ -283,6 +288,19 @@ test("a video plays from the review list, and does not get into the history", as
   await expect.poll(() => played).toEqual([`${folder}\\Movies\\unclear.mkv`, "closed"]);
   if (process.env.VLM_SCREENSHOTS)
     await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/play-review.png` });
+
+  // Trying again changes nothing until Claude is certain.
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(
+    page.getByText("Claude is still not certain, so nothing was changed."),
+  ).toBeVisible();
+  await expect(page.getByText("Claude is not sure what this is.")).toBeVisible();
+  isWiser = true;
+  await page.getByRole("button", { name: "Try all again" }).click();
+  await expect(page.getByText("1 of 1 video is certain now, and left this list.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing to review" })).toBeVisible();
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/tried-review.png` });
   await page.goto("/#/history");
   await expect(page.getByRole("heading", { name: "History", exact: true })).toBeVisible();
   await expect(page.locator(".rows li")).toHaveCount(0);
