@@ -175,6 +175,19 @@ test("the scroll bar lies beside the posters, and moves them", async ({ page, is
   await page.mouse.wheel(0, -2000);
   await expect.poll(() => page.locator("main").evaluate((it) => it.scrollTop)).toBe(0);
 
+  // Sizes are often fractions on a TV. At the end of the page the bar still ends with the window,
+  // which would otherwise get a bar of its own and make the posters move back and forth.
+  for (const part of [0.25, 0.5, 0.75]) {
+    const beyond = await page.evaluate(async (padding) => {
+      document.querySelector<HTMLElement>(".top-bar")!.style.paddingBottom = `${padding}px`;
+      document.querySelector("main")!.scrollTop = 10_000;
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      const { scrollHeight, clientHeight } = document.documentElement;
+      return scrollHeight - clientHeight;
+    }, 12 + part);
+    expect(beyond).toBe(0);
+  }
+
   // Everything fits, so there is nothing to scroll.
   await page.setViewportSize({ width: 800, height: 1200 });
   await expect(bar).toBeHidden();
