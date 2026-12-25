@@ -8,7 +8,7 @@
  */
 import { parseTargetKey, type Capability, type ItemTarget } from "@vlm/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { keyNames, matchKeys } from "./keys.ts";
+import { keyNames, matchKeys, shownKeys } from "./keys.ts";
 import { can } from "./platform.ts";
 
 /** In the order they are listed. */
@@ -116,6 +116,16 @@ export const useRegisteredActions = (): Registered =>
 export const keysOf = (action: Action, customKeys: Registered["customKeys"]): string[] =>
   customKeys[action.id] ?? action.keys ?? [];
 
+/** The keys of an action as text for a tooltip, such as " (Shift+P)", or "" when it has none. */
+export function useKeyHint(actionId: string): string {
+  const { actions, customKeys } = useRegisteredActions();
+  const action = actions.find(({ id }) => id === actionId);
+  const [keys] = action ? keysOf(action, customKeys) : [];
+  if (!keys) return "";
+  const presses = shownKeys(keys).map((press) => press.join("+"));
+  return ` (${presses.join(" then ")})`;
+}
+
 /** Null gives the action its original keys back. */
 export function setCustomKeys(actionId: string, keys: string[] | null): void {
   const { [actionId]: _, ...others } = registered.customKeys;
@@ -193,5 +203,26 @@ export function useShortcutKeys(): void {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
+/**
+ * In its own window, the app has nothing to print or save, and no menu of the browser that shows
+ * it. Used once, by App, after useShortcutKeys: someone may have given these keys to an action.
+ */
+export function useNoBrowserMenus(): void {
+  useEffect(() => {
+    if (!can("window")) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (keyNames(event).some((name) => /^ctrl\+(shift\+)?[ps]$/.test(name)))
+        event.preventDefault();
+    };
+    const onContextMenu = (event: Event) => event.preventDefault();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("contextmenu", onContextMenu);
+    };
   }, []);
 }

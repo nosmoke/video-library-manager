@@ -366,7 +366,7 @@ export function OtherMovies({ series }: { series: FilmSeries }) {
       movies.length > 0 && (
         <section key={title} className="other-movies">
           <h2>{title}</h2>
-          <ul data-arrows>
+          <ul>
             {movies.map((movie) => (
               <li key={movie.id}>
                 <OtherMovieCard

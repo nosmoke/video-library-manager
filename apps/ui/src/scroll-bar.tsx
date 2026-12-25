@@ -51,7 +51,9 @@ export function ScrollBar({ of }: { of: RefObject<HTMLElement | null> }) {
       style.top = `${main.offsetTop + track.top}px`;
       style.height = `${track.height}px`;
       style.setProperty("--long", `${track.thumb}px`);
-      style.setProperty("--at", `${main.scrollTop / track.ratio}px`);
+      // The place can be a fraction further than the whole numbers of the sizes say.
+      const at = Math.min(main.scrollTop / track.ratio, track.height - track.thumb);
+      style.setProperty("--at", `${at}px`);
     };
     const drawSoon = () => (frame ||= requestAnimationFrame(draw));
     const sizes = new ResizeObserver(drawSoon);

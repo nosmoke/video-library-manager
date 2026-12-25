@@ -59,6 +59,8 @@ export const native = {
   /** Whether Windows starts the app when the person signs in. */
   startsWithWindows: () => invoke<boolean>("starts_with_windows"),
   setStartsWithWindows: (on: boolean) => invoke<void>("set_starts_with_windows", { on }),
+  /** Whether this PC shows the time as 21:05, and not as 9:05 PM. */
+  has24HourClock: () => invoke<boolean>("has_24_hour_clock"),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
     invoke<{

@@ -22,6 +22,42 @@ main.named h1 {
   z-index: 3;
   view-transition-name: bar;
 }
+/* Two sides of the same width keep the clock in the middle, for as long as both fit in them. */
+.top-bar .side {
+  display: contents;
+}
+.clock {
+  display: none;
+}
+@media (min-width: 900px) {
+  .top-bar:has(.clock) .side {
+    display: flex;
+    flex: 1 1 0;
+    gap: inherit;
+    align-items: center;
+  }
+  .top-bar:has(.clock) .end {
+    justify-content: flex-end;
+  }
+  .top-bar:has(.clock) form {
+    min-width: 44px;
+  }
+  .clock {
+    display: block;
+    flex: none;
+    font: 800 1.6rem / 1 var(--display);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .top-bar:has(~ main :is(.hero, .front-row, .with-art)) .clock {
+    text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
+  }
+}
+@media (min-width: 1200px) {
+  .top-bar:has(.clock) form {
+    min-width: 9rem;
+  }
+}
 .menu-button {
   display: flex;
   flex: none;

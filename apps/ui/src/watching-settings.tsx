@@ -3,16 +3,11 @@ import { useEffect, useState } from "react";
 import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { reportFailure } from "./notices.tsx";
 import { native } from "./platform.ts";
-import { choosePreset, chooseProgram } from "./players.ts";
+import { PLAYERS, choosePreset, chooseProgram, knownPlayer } from "./players.ts";
 import { changeSharedSettings } from "./shared-settings.ts";
 import { useWatching } from "./watching.ts";
 
 type Player = LocalSettings["player"];
-const PRESETS: Record<Player["preset"], string> = {
-  mpc: "MPC (MPC-HC or MPC-BE)",
-  vlc: "VLC",
-  custom: "Another player",
-};
 
 /** One argument on each line, so that spaces and quotes need no rules. */
 const toLines = (text: string) =>
@@ -27,6 +22,8 @@ export function PlayerSettings() {
   const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
   /** Undefined while it is still looking. */
   const found = search?.preset === player.preset ? search.path : undefined;
+  const program = knownPlayer(player);
+  const known = program && PLAYERS[program];
   const change = (next: (now: Player) => Player) =>
     updateLocalSettings((now) => ({ player: next(now.player) }));
 
@@ -59,11 +56,12 @@ export function PlayerSettings() {
             change((now) => choosePreset(now, event.target.value as Player["preset"]))
           }
         >
-          {Object.entries(PRESETS).map(([preset, name]) => (
+          {Object.entries(PLAYERS).map(([preset, { name }]) => (
             <option key={preset} value={preset}>
               {name}
             </option>
           ))}
+          <option value="custom">Another player</option>
         </select>
       </label>
       <p data-testid="player-path">
@@ -95,6 +93,12 @@ export function PlayerSettings() {
           </button>
         )}
       </div>
+      {known?.lacks && (
+        <p>
+          The app knows no option of {known.name} for {known.lacks}. Look for that in the settings
+          of the player itself.
+        </p>
+      )}
       <details>
         <summary>Extra options for the player</summary>
         <label className="field">
@@ -107,10 +111,12 @@ export function PlayerSettings() {
             onBlur={({ target }) => change((now) => ({ ...now, arguments: toLines(target.value) }))}
           />
         </label>
-        <p>
-          MPC, VLC, mpv and SMPlayer get their option for full screen here by themselves. Delete it
-          to start in a window.
-        </p>
+        {known && known.options.length > 0 && (
+          <p>
+            By default: {known.options.filter((each) => each !== "{file}").join(" and ")}. Delete
+            what you do not want.
+          </p>
+        )}
       </details>
     </section>
   );

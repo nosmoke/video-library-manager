@@ -1,7 +1,7 @@
 import { localSettingsSchema, type LocalSettings } from "@vlm/core";
 import { useSyncExternalStore } from "react";
 import { deviceId } from "./device.ts";
-import { withFullScreen } from "./players.ts";
+import { withOptions } from "./players.ts";
 
 /** Settings of this PC only; they are never uploaded. */
 const KEY = "vlm.localSettings";
@@ -20,7 +20,7 @@ function read(): LocalSettings {
   if (!parsed.success)
     console.warn("The settings of this PC were damaged and start again", parsed.error);
   const settings = parsed.success ? parsed.data : localSettingsSchema.parse(id);
-  return { ...settings, player: withFullScreen(settings.player) };
+  return { ...settings, player: withOptions(settings.player) };
 }
 
 export function getLocalSettings(): LocalSettings {

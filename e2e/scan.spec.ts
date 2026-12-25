@@ -141,7 +141,7 @@ test("the media player of this PC is chosen in Settings", async ({ page }) => {
   await expect(path).toHaveText("Found at C:\\mpc.exe");
   await page.getByText("Extra options for the player").click();
   const options = page.getByLabel(/^One option on each line/);
-  await expect(options).toHaveValue("/fullscreen");
+  await expect(options).toHaveValue("/fullscreen\n/close");
   await options.fill("/close");
   await options.blur();
   await page.reload();
@@ -160,7 +160,10 @@ test("the media player of this PC is chosen in Settings", async ({ page }) => {
 
   await player.selectOption("vlc");
   await expect(path).toHaveText("Found at C:\\vlc.exe");
-  await expect(options).toHaveValue("--fullscreen");
+  await expect(options).toHaveValue("--fullscreen\n--play-and-exit");
+  await player.selectOption("gom");
+  await expect(options).toHaveValue("");
+  await expect(page.getByText("The app knows no option of GOM Player")).toBeVisible();
 });
 
 test("the usage counts match what the database received", async ({ page }) => {

@@ -156,7 +156,7 @@ export function DiscsPage({ route: { query } }: { route: Route }) {
       ) : (
         groups && (
           <>
-            <div className="chips seasons" role="group" aria-label="Show" data-arrows>
+            <div className="chips seasons" role="group" aria-label="Show">
               {(Object.keys(SHOWS) as DiscShow[]).map((id) => {
                 const count = matching.filter(isShown[id]).length;
                 return id === "check" && count === 0 && show !== id ? null : (
