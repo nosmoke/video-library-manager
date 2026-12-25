@@ -2,6 +2,10 @@
 const number = new Intl.NumberFormat("en");
 const oneDecimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const time12 = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+/** The time as a clock shows it, such as 21:05 or 9:05 PM. */
+export const clockTime = (at: Date, has24Hours: boolean): string =>
+  (has24Hours ? time : time12).format(at);
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",

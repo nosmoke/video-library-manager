@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useCatalog } from "./catalog.ts";
+import { Clock } from "./clock.tsx";
 import { Dialog } from "./dialog.tsx";
 import { useEditing } from "./editing.ts";
 import { EditingSign, EditingSwitch } from "./editing-parts.tsx";
@@ -85,23 +86,28 @@ export function Shell({
   return (
     <div className="shell" data-page={current}>
       <header className="top-bar">
-        <button
-          className="menu-button"
-          aria-haspopup="dialog"
-          aria-label={page ? `Menu, now ${page.label}` : "Menu"}
-          title="Menu (M)"
-          onClick={() => showOverlay("menu")}
-        >
-          <Icon path="M4 8h16M4 16h11" />
-          <span>{page?.label ?? "Menu"}</span>
-        </button>
-        <Steps />
-        <SearchBox />
-        <div className="own" ref={setOwn} />
-        <UpdateButton />
-        <EditingSign />
-        {profile}
-        {can("window") && <FullScreenButton />}
+        <div className="side">
+          <button
+            className="menu-button"
+            aria-haspopup="dialog"
+            aria-label={page ? `Menu, now ${page.label}` : "Menu"}
+            title="Menu (M)"
+            onClick={() => showOverlay("menu")}
+          >
+            <Icon path="M4 8h16M4 16h11" />
+            <span>{page?.label ?? "Menu"}</span>
+          </button>
+          <Steps />
+        </div>
+        {can("window") && <Clock />}
+        <div className="side end">
+          <SearchBox />
+          <div className="own" ref={setOwn} />
+          <UpdateButton />
+          <EditingSign />
+          {profile}
+          {can("window") && <FullScreenButton />}
+        </div>
       </header>
       <main key={place} ref={main} tabIndex={-1} className={page && "named"}>
         <LimitNotice />

@@ -17,6 +17,7 @@ test("the native part answers, and Windows-only pages are there", async () => {
   const page = appPage();
   expect(String(await call("computer_name")).toLowerCase()).toBe(hostname().toLowerCase());
   expect(await call("plugin:app|version")).toBe(versions.windows);
+  expect(typeof (await call("has_24_hour_clock"))).toBe("boolean");
 
   await page.getByRole("link", { name: "About" }).click();
   await expect(page.getByTestId("app-version")).toHaveText(versions.windows);

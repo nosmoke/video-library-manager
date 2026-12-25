@@ -38,6 +38,22 @@ fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Unknown PC".into())
 }
 
+/// Whether this PC shows the time as 21:05. The web view only knows the language
+/// of Windows, and not the format that was chosen for the time.
+#[tauri::command]
+fn has_24_hour_clock() -> bool {
+    #[cfg(windows)]
+    {
+        winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey(r"Control Panel\International")
+            .and_then(|key| key.get_value::<String, _>("sShortTime"))
+            // Such as "HH:mm" or "h:mm tt".
+            .map_or(true, |format| format.contains('H'))
+    }
+    #[cfg(not(windows))]
+    true
+}
+
 /// Opens a web page in the person's own browser.
 #[tauri::command]
 fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -75,6 +91,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             google_sign_in,
             computer_name,
+            has_24_hour_clock,
             autostart::starts_with_windows,
             autostart::set_starts_with_windows,
             claude::ask_claude,
