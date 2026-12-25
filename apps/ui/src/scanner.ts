@@ -8,9 +8,11 @@ import {
   describeTracks,
   findGone,
   filesByPlace,
+  isAudioFile,
   isDisc,
   isInFolder,
   isUnchanged,
+  isWanted,
   markerFileSchema,
   matchSubtitles,
   needsAtmos,
@@ -320,7 +322,7 @@ export class Scanner {
     // Changes that other PCs make from here on are found when saving.
     const library = this.library!;
     const problems: ScanProblem[] = [];
-    const roots: ListedRoot[] = [];
+    const listed: ListedRoot[] = [];
     const locations = this.parts.locations();
     for (const [rootId, location] of Object.entries(locations)) {
       this.checkStopped();
@@ -330,12 +332,19 @@ export class Scanner {
           if (!this.roots!.has(rootId)) this.parts.forget(rootId);
           throw new Error(reason);
         }
-        roots.push(await this.list(rootId, location, problems));
+        listed.push(await this.list(rootId, location, problems));
       } catch (error) {
         problems.push({ rootId, path: null, reason: messageOf(error) });
       }
     }
-    await this.inspect(uid, roots, locations, memory, problems);
+    await this.inspect(uid, listed, locations, memory, problems);
+    // Only opening them tells which music files stay out. The memory keeps that, and nothing else does.
+    const roots = listed.map((root) => ({
+      ...root,
+      files: root.files.filter(({ path }) =>
+        isWanted(path, memory.facts.get(placeKey(root.rootId, path))),
+      ),
+    }));
 
     const parts = partsOfDiscs(roots, library);
     const known = new Map(library);
@@ -732,7 +741,7 @@ function subtitleFiles(roots: ListedRoot[]): Map<string, SubtitleTrack[]> {
     roots.flatMap(({ rootId, files, subtitles }) =>
       [
         ...matchSubtitles(
-          files.map(({ path }) => path),
+          files.map(({ path }) => path).filter((path) => !isAudioFile(path)),
           subtitles,
         ),
       ].map(([path, tracks]): [string, SubtitleTrack[]] => [placeKey(rootId, path), tracks]),

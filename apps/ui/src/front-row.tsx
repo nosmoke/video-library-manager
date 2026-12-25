@@ -15,7 +15,7 @@ import {
 } from "react";
 import { isTyping, useOpenItem } from "./actions.ts";
 import { Art, hasArt, prepareArt } from "./art.tsx";
-import { Facts } from "./facts.tsx";
+import { AUDIO_ONLY, Facts } from "./facts.tsx";
 import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { clickFor } from "./move-sound.ts";
@@ -265,6 +265,7 @@ export const factsOf = (item: Item) => {
   const resolution = quality(item.height);
   return [
     item.performer,
+    item.isAudioOnly && { text: AUDIO_ONLY, isStrong: true },
     item.year,
     item.durationSeconds && formatDuration(item.durationSeconds),
     item.kind === "series" && item.seasons > 0 && plural(item.seasons, "season"),

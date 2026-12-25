@@ -228,6 +228,35 @@ test("changes, moves and deletions reach the database", async () => {
   expect(world.files["c.mkv"]).toBe("missing");
 });
 
+test("music comes in only with surround sound, and nothing is saved about the rest", async () => {
+  world.disks["D:\\V"] = { "atmos.m4a": "a", "surround.m4a": "bb", "stereo.m4a": "ccc" };
+  world.sound["atmos.m4a"] = { channels: 6, atmos: true };
+  world.sound["surround.m4a"] = { channels: 6, atmos: false };
+  // Belongs to the video of that name, and not to the music.
+  world.disks["D:\\V"]["stereo.mkv"] = "dddd";
+  world.subtitles = ["English.srt"];
+  expect(await world.scan()).toMatchObject({ added: 3, problems: [] });
+  expect(world.files).toEqual({
+    "atmos.m4a": "present",
+    "stereo.mkv": "present",
+    "surround.m4a": "present",
+  });
+  const video = [...world.database.values()].find(({ path }) => path === "stereo.mkv")!;
+  expect(video.subtitles).toEqual(["en+"]);
+
+  // Remembered, so that no file is opened or saved again.
+  world.opened = [];
+  world.batches = [];
+  world.scanner = world.start();
+  expect(await world.scan()).toMatchObject({ added: 0, missing: 0 });
+  expect([world.opened, world.batches]).toEqual([[], []]);
+
+  // One that is in use may still be the same.
+  world.disks["D:\\V"]["atmos.m4a"] = "being written";
+  world.locked.add("atmos.m4a");
+  expect(await world.scan()).toMatchObject({ missing: 0 });
+});
+
 test("an offline drive changes nothing, and other folders are still scanned", async () => {
   world.locations = { r: "D:\\V", s: "E:\\V" };
   world.disks = { "D:\\V": { "a.mkv": "x" }, "E:\\V": { "b.mkv": "y" } };

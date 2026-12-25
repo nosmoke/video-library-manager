@@ -5,6 +5,9 @@ export interface Fact {
   isStrong?: boolean;
 }
 
+/** Of music without a picture, which is among the music videos. */
+export const AUDIO_ONLY = "Audio only";
+
 export function Facts({
   facts,
 }: {

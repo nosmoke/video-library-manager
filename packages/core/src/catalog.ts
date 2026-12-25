@@ -9,6 +9,7 @@ import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
+import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
 export interface CatalogFile extends FileEntry {
@@ -28,6 +29,8 @@ export interface Item {
   isWeb: boolean;
   /** A recorded concert, which is of the kind "movie". */
   isConcert: boolean;
+  /** Music without a picture: none of its files is a video. */
+  isAudioOnly: boolean;
   performer: string | null;
   /** The album of a song. */
   album: string | null;
@@ -119,6 +122,7 @@ function fileItem(file: CatalogFile): Item {
     kind: null,
     isWeb: false,
     isConcert: false,
+    isAudioOnly: isAudioFile(file.path),
     performer: null,
     album: null,
     albumYear: null,
@@ -161,6 +165,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
     isConcert: title.kind === "movie" && title.isConcert,
+    isAudioOnly: main.length > 0 && main.every(({ path }) => isAudioFile(path)),
     performer: title.performer,
     album: title.album || null,
     albumYear: title.albumYear,

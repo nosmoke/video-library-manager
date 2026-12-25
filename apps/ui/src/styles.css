@@ -376,6 +376,9 @@ select {
   color: #1b1822;
   background: var(--on-hero);
 }
+.hero .remark {
+  background: rgb(10 6 16 / 0.36);
+}
 .hero option {
   color: var(--text);
   background: var(--panel);

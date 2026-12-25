@@ -5,7 +5,7 @@
 import type { FileEntry } from "./compact-index.ts";
 import { isDisc, isPartOf } from "./discs.ts";
 import { newFileId } from "./ids.ts";
-import { isInFolder, pathKey } from "./paths.ts";
+import { isAudioFile, isInFolder, pathKey } from "./paths.ts";
 import { mayHaveAtmos, type Tracks, type TracksInside } from "./tracks.ts";
 
 /** What listing a folder tells about a video. */
@@ -205,6 +205,16 @@ export function needsTracks(
   const expected = beside.filter((language) => !inside.has(language.slice(0, -1)));
   const saved = subtitles?.filter((language) => language.endsWith("+")) ?? [];
   return expected.toSorted().join() !== saved.toSorted().join();
+}
+
+/**
+ * Whether a file on disk belongs in the library. Music without a picture does only with Dolby Atmos
+ * or surround sound, so that an ordinary music collection stays out. One that could not be opened
+ * counts, because it may be in the library already.
+ */
+export function isWanted(path: string, facts: FileFacts | undefined): boolean {
+  if (!facts || !isAudioFile(path)) return true;
+  return facts.tracks?.audio.some(({ channels, atmos }) => atmos || (channels ?? 0) > 2) ?? false;
 }
 
 /** Whether an older version saved the audio of a file without looking for Dolby Atmos. */
