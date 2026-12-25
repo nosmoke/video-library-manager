@@ -190,6 +190,10 @@ mod tests {
             let atmos: Vec<_> = tracks.audio.iter().map(|track| track.atmos).collect();
             assert_eq!(atmos, [true, false], "{name}");
         }
+        // Music without a picture has only the first.
+        let music = read_from(&mut Cursor::new(sample("atmos.m4a"))).unwrap();
+        let atmos: Vec<_> = music.audio.iter().map(|track| track.atmos).collect();
+        assert_eq!(atmos, [true]);
     }
 
     #[test]
@@ -210,6 +214,7 @@ mod tests {
             "atmos.mkv",
             "atmos.mp4",
             "atmos.m2t",
+            "atmos.m4a",
         ] {
             let whole = sample(name);
             // Where each format keeps its list of tracks.

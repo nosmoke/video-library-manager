@@ -1,6 +1,7 @@
 /** What can be read from a file name with certainty, without asking Claude. */
 
 import { isDisc, namedPath } from "../discs.ts";
+import { isAudioFile } from "../paths.ts";
 
 /** Shows that never had seasons often use the year. */
 const EPISODE =
@@ -43,9 +44,10 @@ export interface EpisodeName {
 
 /**
  * Reads names such as "Show.S01E02-E03.mkv" and "Show 1x02.avi". Returns null
- * for anything less clear, and for extras, which need a closer look.
+ * for anything less clear, for extras, which need a closer look, and for music.
  */
 export function parseEpisode(path: string): EpisodeName | null {
+  if (isAudioFile(path)) return null;
   const { folders, stem } = splitPath(path);
   const match = EPISODE.exec(stem) ?? EPISODE_X.exec(stem);
   if (!match) return null;

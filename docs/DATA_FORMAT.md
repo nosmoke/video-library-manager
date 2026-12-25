@@ -173,6 +173,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   version read the file. Each PC opens those once more, and writes only where it finds Atmos.
 - The index holds them in short: `"en 5.1"` or `"en 7.1 Atmos"` for each audio track, and the subtitle languages, with
   `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
+- `files/` also has music without a picture, as `.m4a`, but only with Dolby Atmos or more than two channels.
+  Nothing marks it but its path; see `isAudioFile`. A scan opens the others once, and only this PC
+  remembers them. Its `type` is always `music-video`, and no subtitle file belongs to it. Apps before
+  0.9.24 do not list these files, so a scan by one of them makes them `missing` until a newer app scans.
 - Several PCs may scan one folder at once. A scan plans its changes from the library as it was when it
   began, and `checkChange` compares each with the index again in the transaction that saves it. What
   another PC has done meanwhile is left alone.
