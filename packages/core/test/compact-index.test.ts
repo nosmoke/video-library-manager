@@ -110,6 +110,7 @@ test("a file survives packing", () => {
     durationSeconds: 2700,
     height: 1080,
     addedAt: now,
+    modifiedAt: now,
     missing: false,
     needsReview: true,
     hasThumbnail: true,
@@ -135,6 +136,10 @@ test("people nobody looked for differ from a title without any", () => {
 test("an entry from before label and edition still opens", () => {
   const older = JSON.stringify(["r", "a.mkv", 1, "t", 0, null, null, null, null, 60, 1080, 4]);
   expect(unpackFile(older)).toMatchObject({ hasThumbnail: true, label: null, edition: null });
+});
+
+test("an entry from before the date of the file says that it is not known", () => {
+  expect(unpackFile(JSON.stringify(["r", "a.mkv", 1])).modifiedAt).toBeNull();
 });
 
 test("season 0 and age 0 are kept, not treated as empty", () => {

@@ -75,7 +75,7 @@ export interface Item {
   hasVideo: boolean;
   /** Its DVDs and Blu-rays. Null when there are none. */
   physical: Physical | null;
-  /** When its newest video was added. */
+  /** When its newest video came, by the dates of the files; see cameAt. */
   addedAt: number;
   /** Of the longest copy. For a series this is null. */
   durationSeconds: number | null;
@@ -133,6 +133,13 @@ function allTracks(files: (string[] | null)[]): string[] | null {
   return tracks.length === 0 && (files.length === 0 || files.includes(null)) ? null : tracks;
 }
 
+/**
+ * When a video came, as well as its file tells. A scan often finds it much later, but never before
+ * it came, so a later date is from an edit or a wrong clock.
+ */
+const cameAt = ({ addedAt, modifiedAt }: CatalogFile): number =>
+  modifiedAt === null ? addedAt : Math.min(modifiedAt, addedAt);
+
 function fileItem(file: CatalogFile): Item {
   const target: ItemTarget = { type: "file", id: file.id };
   return {
@@ -163,7 +170,7 @@ function fileItem(file: CatalogFile): Item {
     owned: true,
     hasVideo: true,
     physical: null,
-    addedAt: file.addedAt,
+    addedAt: cameAt(file),
     durationSeconds: file.durationSeconds,
     height: file.height,
     audio: file.audio,
@@ -238,7 +245,7 @@ function titleItem(
     owned: main.length > 0 || physical !== null,
     hasVideo: main.length > 0,
     physical,
-    addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
+    addedAt: largest((main.length > 0 ? main : files).map(cameAt)) ?? title.addedAt,
     durationSeconds: isSeries
       ? null
       : main.length > 0

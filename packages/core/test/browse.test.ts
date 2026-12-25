@@ -238,6 +238,33 @@ test("sorting keeps what has no value at the end", () => {
   expect(names(sortItems(catalog.items, "performer", true))[0]).toBe("Live");
 });
 
+test("what is new goes by the date of the file, and not by when a scan found it", () => {
+  const found = 9_000_000;
+  const one = (id: string, modifiedAt: number | null, addedAt = found) =>
+    [id, file(id, `${id}.mkv`, { addedAt, modifiedAt })] as const;
+  const { items } = buildCatalog(
+    new Map(["edited", "late", "old", "unknown", "show"].map((id) => [id, title({ name: id })])),
+    new Map([
+      one("old", 1_000_000),
+      one("late", 8_000_000),
+      // Changed after the scan found it, or from a PC with a wrong clock.
+      one("edited", 99_000_000, 7_000_000),
+      one("unknown", null, 6_000_000),
+      one("show", 2_000_000),
+      ["show2", file("show", "show2.mkv", { addedAt: found, modifiedAt: 8_500_000 })],
+      ["loose", file(null, "loose.mkv", { addedAt: found, modifiedAt: 3_000_000 })],
+    ]),
+  );
+  expect(names(sortItems(items, "added", true))).toEqual([
+    "show",
+    "late",
+    "edited",
+    "unknown",
+    "loose",
+    "old",
+  ]);
+});
+
 test("quality follows the picture even when a wide movie is cut", () => {
   const expected = {
     2160: "4K",

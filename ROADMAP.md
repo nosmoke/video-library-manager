@@ -180,7 +180,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   while choosing what to watch. The Windows app makes a page for it from TMDB and TVmaze, in the
   background. "In your library" therefore includes discs, and "Video file" tells what can be played. A
   disc in doubt, or one that TMDB lacks, stays in Discs only.
-- All discs arrive at once, so they count as old in the order of date added and are never in the row New.
+- Since 0.9.33, New goes by the date of the file on disk, because the first scans found nearly everything at
+  once. A file that was changed after a scan found it counts from when it was found. A copied file can
+  keep an older date, and is then further back.
+- All discs arrive at once, so they count as old in the order of file date and are never in the row New.
 - A movie on disc whose only genre in TMDB is Music counts as a concert. Claude is not asked about discs.
 - A season on disc is not missing. A disc that names no season says nothing about that.
 - Videos on the review list are asked about again only when a person wants that. Only an answer that

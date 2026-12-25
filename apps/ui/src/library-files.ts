@@ -48,6 +48,11 @@ export interface FileWriter {
   save(changes: Change[], planned: Files): Promise<Map<string, Outcome>>;
   /** Saves audio tracks and subtitles. Fails without a connection. */
   saveTracks(tracks: ReadonlyMap<string, Tracks>): Promise<void>;
+  /**
+   * Adds the dates of files to one index record, where they are not in it yet. The records of the
+   * files have them already.
+   */
+  saveDates(shard: string, dates: ReadonlyMap<string, number>): Promise<void>;
   remove(ids: string[], library: Files): Promise<void>;
   markScanned(rootIds: string[]): Promise<void>;
 }
@@ -95,6 +100,7 @@ export function applyChange(
       ...(change.tracks && shortTracks(change.tracks)),
       rootId,
       path,
+      modifiedAt: facts.modifiedAt,
       missing: false,
       durationSeconds: facts.durationSeconds ?? (keep ? before.durationSeconds : null),
       height: facts.height ?? (keep ? before.height : null),
@@ -193,6 +199,19 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
             { merge: true },
           );
           entries.set(id, packFileEntry(entry));
+        }
+        addIndex(transaction, entries);
+      });
+    },
+
+    saveDates(shard, dates) {
+      return runTransaction(db, async (transaction) => {
+        const record = await transaction.get(at("index", shard));
+        const packed = indexShardSchema.safeParse(record.data()).data?.files ?? {};
+        const entries = new Map<string, string>();
+        for (const [id, modifiedAt] of dates) {
+          const entry = unpacked(packed[id], undefined);
+          if (entry?.modifiedAt === null) entries.set(id, packFileEntry({ ...entry, modifiedAt }));
         }
         addIndex(transaction, entries);
       });
