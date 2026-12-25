@@ -90,6 +90,17 @@ test("MPC starts where a video was stopped, and says where it was closed", async
   expect((await play(0)).stoppedSeconds).toBeLessThan(12);
 });
 
+test("MPC that closes itself at the end says that it came there", async () => {
+  const player = { ...mpc, arguments: ["/fullscreen", "/close"] };
+  const args = { folder, file: video("to the end.avi"), player, start: 20 };
+  const id = await call<number>("play_video", args);
+  const report = await call<Report>("playback_report", { id });
+  await call("playback_saved", { id });
+  expect(report.durationSeconds).toBeCloseTo(SECONDS, -1);
+  expect(report.stoppedSeconds).toBeGreaterThan(SECONDS * 0.9);
+  expect(report.furthestSeconds).toBe(report.stoppedSeconds);
+});
+
 /** Unpacks a tiny disc. It has a trailer of 5 seconds, and goes on to a movie of 30 seconds. */
 function disc(name: "dvd" | "blu-ray", ...path: string[]): string {
   const place = join(folder, ...path);

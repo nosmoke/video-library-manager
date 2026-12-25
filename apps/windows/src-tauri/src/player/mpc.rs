@@ -167,6 +167,8 @@ mod windows {
     const CONNECT: usize = 0x5000_0000;
     const NOW_PLAYING: usize = 0x5000_0003;
     const CURRENT_POSITION: usize = 0x5000_0007;
+    /// The position after a jump.
+    const NOTIFY_SEEK: usize = 0x5000_0008;
     const GET_NOW_PLAYING: usize = 0xA000_3002;
     const GET_CURRENT_POSITION: usize = 0xA000_3004;
 
@@ -339,7 +341,7 @@ mod windows {
                     following.player = wparam as HWND;
                 }
                 NOW_PLAYING => following.position.now_playing(&text),
-                CURRENT_POSITION => {
+                CURRENT_POSITION | NOTIFY_SEEK => {
                     let now = following.since.elapsed().as_secs_f64();
                     following.position.position(&text, now);
                 }

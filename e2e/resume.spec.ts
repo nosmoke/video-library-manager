@@ -104,8 +104,10 @@ test("a video that was stopped is resumed, and Home has it apart from the next e
     ).length;
   await expect.poll(ended).toBe(5);
 
-  // To the end this time.
-  report = { ...report, furthestSeconds: 7000, stoppedSeconds: 7000 };
+  // A jump to near the end this time.
+  report = {
+    ...report, playedSeconds: 20, furthestSeconds: 6290, stoppedSeconds: 6290, durationSeconds: 6543,
+  }; // prettier-ignore
   await go(page, "title/movie");
   await page.getByRole("button", { name: "Play from the beginning" }).click();
   await expect(page.getByText("Marked Example Movie as watched")).toBeVisible();
@@ -116,6 +118,14 @@ test("a video that was stopped is resumed, and Home has it apart from the next e
   await page.getByRole("button", { name: "Remove from Resume watching" }).click();
   await expect(page.getByRole("button", { name: "Play next: S1 E2" })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("button", { name: "Resume S1 E2 from 43:10" })).toBeVisible();
-  expect(await list(`${library}/profiles/first/history`)).toHaveLength(6);
+  await page.getByRole("button", { name: "Resume S1 E2 from 43:10" }).click();
+  await expect(page.getByText("Marked Second Series S1 E2 as watched")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Watched Episode 2" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await go(page, "home");
+  await expect(tab(page, "Continue watching")).toBeVisible();
+  await expect(tab(page, "Resume watching")).toHaveCount(0);
+  expect(await list(`${library}/profiles/first/history`)).toHaveLength(7);
 });

@@ -126,14 +126,15 @@ export interface PlaybackReport {
 
 export type ViewingResult = "watched" | "partly" | "unknown";
 
-/** Below this much playing, reaching the end was only a look at it. */
+/** Below this much playing, a jump ahead and back again was only a look at it. */
 const LEAST_PLAYED_SECONDS = 60;
 const LEAST_PLAYED_SHARE = 0.05;
 
 /**
  * Whether a viewing reached the watched threshold. The player's real position
  * decides when it is known, so a pause does not count, and finishing a movie
- * the next day does. Otherwise the time the player was open decides. `unknown`
+ * the next day does. Whoever stops past the threshold has watched it, also after
+ * jumping there. Otherwise the time the player was open decides. `unknown`
  * means nothing could be measured, and the person should be asked.
  */
 export function judgeViewing(
@@ -145,10 +146,9 @@ export function judgeViewing(
     const duration = report.durationSeconds ?? fileDurationSeconds;
     if (!duration) return "unknown";
     const leastPlayed = Math.min(LEAST_PLAYED_SECONDS, duration * LEAST_PLAYED_SHARE);
-    return report.furthestSeconds >= duration * threshold &&
-      (report.playedSeconds ?? 0) >= leastPlayed
-      ? "watched"
-      : "partly";
+    const reached =
+      (report.playedSeconds ?? 0) >= leastPlayed ? report.furthestSeconds : report.stoppedSeconds;
+    return (reached ?? 0) >= duration * threshold ? "watched" : "partly";
   }
   if (report.handedOver || !fileDurationSeconds) return "unknown";
   return report.openSeconds >= fileDurationSeconds * threshold ? "watched" : "partly";

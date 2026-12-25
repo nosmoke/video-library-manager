@@ -258,12 +258,16 @@ describe("the watched threshold", () => {
     stoppedSeconds: null,
     durationSeconds: null,
   });
-  const position = (playedSeconds: number, furthestSeconds: number): PlaybackReport => ({
+  const position = (
+    playedSeconds: number,
+    furthestSeconds: number,
+    stoppedSeconds = furthestSeconds,
+  ): PlaybackReport => ({
     openSeconds: 99_999,
     handedOver: false,
     playedSeconds,
     furthestSeconds,
-    stoppedSeconds: furthestSeconds,
+    stoppedSeconds,
     durationSeconds: 1000,
   });
 
@@ -280,7 +284,15 @@ describe("the watched threshold", () => {
     expect(judgeViewing(position(100, 100), 1000, 0.85)).toBe("partly");
     // The second half, on another day.
     expect(judgeViewing(position(400, 900), 1000, 0.85)).toBe("watched");
-    // A quick look at the ending.
-    expect(judgeViewing(position(5, 990), 1000, 0.85)).toBe("partly");
+    // A quick look at the ending, and back.
+    expect(judgeViewing(position(5, 990, 20), 1000, 0.85)).toBe("partly");
+  });
+
+  test("stopping past the threshold is enough, also after a jump", () => {
+    expect(judgeViewing(position(5, 990), 1000, 0.85)).toBe("watched");
+    expect(judgeViewing(position(5, 849), 1000, 0.85)).toBe("partly");
+    const movie = { ...position(20, 6290), durationSeconds: 6543 };
+    expect(judgeViewing(movie, null, 0.85)).toBe("watched");
+    expect(judgeViewing(movie, null, 0.97)).toBe("partly");
   });
 });
