@@ -23,6 +23,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
 };
 
 const WORKING = {
+  retrying: "Trying again what is on the review list",
   identifying: "Identifying videos",
   grouping: "Looking for web series and concerts",
   stills: "Making still images",

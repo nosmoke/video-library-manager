@@ -533,6 +533,20 @@ export type Grouped = Omit<Identified, "films"> & {
   emptied: ReadonlySet<string>;
 };
 
+/** The titles that a person always hides or always shows in a profile. */
+const listedTitles = (profiles: Awaited<ReturnType<typeof readProfiles>>): Set<string> =>
+  new Set(
+    profiles.flatMap((record) => {
+      const limits = profileSchema.safeParse(record.data()).data?.limits;
+      return [...(limits?.alwaysHide ?? []), ...(limits?.alwaysShow ?? [])].flatMap((target) =>
+        target.type === "title" ? [target.id] : [],
+      );
+    }),
+  );
+
+const isTouched = (title: Title | undefined): boolean =>
+  !title || title.source === "user" || title.userFields.length > 0;
+
 /**
  * Moves videos that had a page each into their web series. A video stays where it is when a person
  * chose its title, changed anything about that title, or decided who may see it.
@@ -543,14 +557,7 @@ export async function saveGrouped(
   now = Date.now(),
 ): Promise<void> {
   const profiles = await readProfiles(store);
-  const listed = new Set(
-    profiles.flatMap((record) => {
-      const limits = profileSchema.safeParse(record.data()).data?.limits;
-      return [...(limits?.alwaysHide ?? []), ...(limits?.alwaysShow ?? [])].flatMap((target) =>
-        target.type === "title" ? [target.id] : [],
-      );
-    }),
-  );
+  const listed = listedTitles(profiles);
   const profileIds = profiles.map(({ id }) => id);
   for (let start = 0; start < links.length; start += MOVES_AT_ONCE) {
     const part = links.slice(start, start + MOVES_AT_ONCE);
@@ -571,8 +578,7 @@ export async function saveGrouped(
       const free = new Set(
         oldTitles.flatMap((record) => {
           const title = titleSchema.safeParse(record.data()).data;
-          const isTouched = !title || title.source === "user" || title.userFields.length > 0;
-          return isTouched || listed.has(record.id) ? [] : [record.id];
+          return isTouched(title) || listed.has(record.id) ? [] : [record.id];
         }),
       );
       const index = new IndexChanges();
@@ -612,6 +618,103 @@ export async function saveGrouped(
       index.write(transaction, store);
     });
   }
+}
+
+/** A new and certain answer for videos on the review list. */
+export type Retried = Pick<Identified, "titleId" | "newTitle" | "episodes"> & {
+  /** `from` is the title that the file has, and `siblings` are all files of that title. */
+  links: { fileId: string; link: FileLink; from: string; siblings: string[] }[];
+};
+
+/** Writes needed for one call of saveRetried, at most: a title can be new and replace another. */
+export const writesForRetries = (files: number, titles: number): number =>
+  4 * files + 2 * titles + 32 * Math.ceil(files / MOVES_AT_ONCE);
+
+/**
+ * Gives videos on the review list their new title, and returns those that were changed. A video
+ * that a person decided about stays as it is. It also keeps its title when a person changed, marked
+ * or watched that title, or decided who may see it.
+ */
+export async function saveRetried(
+  store: Store,
+  found: Retried[],
+  now = Date.now(),
+): Promise<ReadonlySet<string>> {
+  const profiles = await readProfiles(store);
+  const listed = listedTitles(profiles);
+  const profileIds = profiles.map(({ id }) => id);
+  const links = found.flatMap((target) => target.links.map((link) => ({ ...link, target })));
+  const changed = new Set<string>();
+  /** Files that have another title now. */
+  const moved = new Set<string>();
+  for (let start = 0; start < links.length; start += MOVES_AT_ONCE) {
+    const part = links.slice(start, start + MOVES_AT_ONCE);
+    const oldIds = [
+      ...new Set(part.flatMap(({ from, target }) => (from === target.titleId ? [] : [from]))),
+    ];
+    const newIds = [...new Set(part.map(({ target }) => target.titleId))];
+    const result = await runTransaction(store.db, async (transaction) => {
+      const readTitles = async (ids: string[]) =>
+        new Map(
+          (await Promise.all(ids.map((id) => transaction.get(at(store, "titles", id))))).map(
+            (record) => [record.id, titleSchema.safeParse(record.data()).data],
+          ),
+        );
+      const [files, oldTitles, newTitles, marks] = await Promise.all([
+        readFiles(
+          transaction,
+          store,
+          part.map(({ fileId }) => fileId),
+        ),
+        readTitles(oldIds),
+        readTitles(newIds),
+        readMarks(transaction, store, profileIds, oldIds),
+      ]);
+      const marked = new Set(marks.map(({ titleId }) => titleId));
+      const index = new IndexChanges();
+      const done = { changed: new Set<string>(), moved: new Set<string>() };
+      for (const { fileId, link, from, target } of part) {
+        const { titleId, newTitle, episodes } = target;
+        const file = files.get(fileId);
+        if (!file || file.titleId !== from || !file.needsReview || file.identifiedBy === "user")
+          continue;
+        const isMoved = from !== titleId;
+        if (isMoved && (isTouched(oldTitles.get(from)) || listed.has(from) || marked.has(from)))
+          continue;
+        if (!newTitles.get(titleId)) {
+          // It was in the library, but a person has removed it meanwhile.
+          if (!newTitle) continue;
+          const title = withOutline(newTitle, episodes, now);
+          newTitles.set(titleId, title);
+          transaction.set(at(store, "titles", titleId), title);
+          index.title(titleId, title);
+          if (episodes) writeEpisodes(transaction, store, titleId, episodes, now);
+        }
+        const change = { ...link, titleId, updatedAt: now };
+        transaction.set(at(store, "files", fileId), change, { merge: true });
+        index.file(fileId, { ...file, ...change });
+        done.changed.add(fileId);
+        if (isMoved) done.moved.add(fileId);
+      }
+      for (const id of new Set(part.map(({ from }) => from))) {
+        const { siblings } = part.find(({ from }) => from === id)!;
+        const isEmptied = siblings.every((one) => moved.has(one) || done.moved.has(one));
+        // Another video in this part may have got this very title.
+        if (!isEmptied || newIds.includes(id)) continue;
+        transaction.delete(at(store, "titles", id));
+        if (oldTitles.get(id)?.kind === "series") {
+          transaction.delete(at(store, "episodes", id));
+          transaction.delete(at(store, "youtube", id));
+        }
+        index.title(id, null);
+      }
+      if (done.changed.size > 0) index.write(transaction, store);
+      return done;
+    });
+    for (const id of result.changed) changed.add(id);
+    for (const id of result.moved) moved.add(id);
+  }
+  return changed;
 }
 
 /** Removes a title that lost its last file, unless a profile has marked it. */

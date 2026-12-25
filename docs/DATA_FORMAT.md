@@ -52,6 +52,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   make one title.
 - Each file is read in the transaction that saves its result, and is left alone if it has a title by
   then. A correction therefore always wins.
+- A person can send the review list to Claude again. `saveRetried` then changes only files that still
+  need a review, and removes a guessed title that has no files left.
 - `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.

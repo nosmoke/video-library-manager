@@ -510,3 +510,55 @@ test("a list from YouTube is saved, refreshed with one write, and removed", asyn
   await save.saveYoutube(store, "missing", { content: content("PL1", "A") }, "app");
   expect(await read("youtube", "missing")).toBeUndefined();
 });
+
+test("a video that is certain now leaves its guessed title, which goes when it was the last", async () => {
+  const guess = { type: "short", identifiedBy: "claude", needsReview: true, reviewReason: "unsure" };
+  await addFile("a", { ...guess, titleId: "sa" });
+  await addFile("b", { ...guess, titleId: "sb" });
+  await addFile("copy", { ...guess, titleId: "sb" });
+  await addFile("same", { ...guess, titleId: "otters" });
+  for (const id of ["sa", "sb"]) await setDoc(ref("titles", id), short(id));
+  await setDoc(ref("titles", "otters"), { ...otters, userFields: ["name"] });
+  const sure = { ...link, titleId: "otters", type: "episode" as const, needsReview: false, reviewReason: null };
+  const to = (fileId: string, from: string, ...siblings: string[]) => ({ fileId, link: sure, from, siblings });
+  const changed = await save.saveRetried(
+    store,
+    [
+      { titleId: "otters", newTitle: null, episodes: null, links: [to("a", "sa", "a"), to("b", "sb", "b", "copy"), to("same", "otters", "same")] },
+      { titleId: "lost", newTitle: null, episodes: null, links: [to("copy", "sb", "b", "copy")] },
+    ],
+    9,
+  );
+  expect(changed).toEqual(new Set(["a", "b", "same"]));
+  for (const id of changed) {
+    expect(await read("files", id)).toMatchObject({ titleId: "otters", needsReview: false, fromNewerApp: "kept" });
+    expect(await fileEntry(id)).toMatchObject({ titleId: "otters", needsReview: false });
+  }
+  expect([await read("titles", "sa"), await titleEntry("sa")]).toEqual([undefined, undefined]);
+  // Its other copy is still there, because the title for that one is gone.
+  expect(await read("titles", "sb")).toBeDefined();
+  expect(await read("titles", "otters")).toMatchObject({ userFields: ["name"] });
+}); // prettier-ignore
+
+test("trying again leaves alone what a person decided, marked or watched", async () => {
+  const guess = { type: "short", identifiedBy: "claude", needsReview: true };
+  await addFile("confirmed", { ...guess, titleId: "s1", needsReview: false });
+  await addFile("mine", { ...guess, titleId: "s2", identifiedBy: "user" });
+  await addFile("renamed", { ...guess, titleId: "s3" });
+  await addFile("starred", { ...guess, titleId: "s4" });
+  await addFile("elsewhere", { ...guess, titleId: "s6" });
+  for (const n of [1, 2, 4, 5]) await setDoc(ref("titles", `s${n}`), short(`${n}`));
+  await setDoc(ref("titles", "s3"), short("3", { userFields: ["name"] }));
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_s4"), { favoriteAt: 5, updatedAt: 1 });
+  const ids = ["confirmed", "mine", "renamed", "starred", "elsewhere"];
+  const links = ids.map((fileId, i) => ({
+    fileId, from: `s${i + 1}`, siblings: [fileId], link: { ...link, titleId: "otters", needsReview: false },
+  }));
+  const changed = await save.saveRetried(store, [{ titleId: "otters", newTitle: otters, episodes: null, links }]);
+  expect(changed.size).toBe(0);
+  const titles = await Promise.all(ids.map(async (id) => (await read("files", id))!.titleId));
+  expect(titles).toEqual(["s1", "s2", "s3", "s4", "s6"]);
+  expect(await read("titles", "otters")).toBeUndefined();
+  expect(await read("titles", "s4")).toBeDefined();
+}); // prettier-ignore
