@@ -1,5 +1,6 @@
 import { CLAUDE_MODELS, createTmdb, createYoutube, type LocalSettings } from "@vlm/core";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { isBackupStep, useBackupState } from "../backup.ts";
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary } from "../library-index.ts";
 import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
@@ -46,6 +47,7 @@ export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
   const { working, done, total, problem, retryAt, waitsForScan, youtubeProblem } = useRunnerState();
+  const { step } = useBackupState();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
   const settings = useSharedSettings(store);
@@ -93,7 +95,13 @@ export function IdentificationPage() {
               : `${waiting.toLocaleString()} videos are not identified yet.`}
           </p>
         )}
-        {waitsForScan && (
+        {waitsForScan && isBackupStep(step) && (
+          <p>
+            It waits for the backup or the restore, and then goes on by itself.{" "}
+            <a href={href("backup")}>Look at it</a>
+          </p>
+        )}
+        {waitsForScan && !isBackupStep(step) && (
           <p>
             It waits until the library is scanned, and then goes on by itself.{" "}
             <a href={href("this-pc")}>Look at the scan</a>

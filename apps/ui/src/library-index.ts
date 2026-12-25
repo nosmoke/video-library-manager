@@ -44,7 +44,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   ignoredMarks: { files: {}, folders: [] },
 };
 
-interface Shard {
+export interface Shard {
   titles: [string, TitleEntry][];
   files: [string, FileEntry][];
   films: [number, FilmList][];
@@ -62,7 +62,7 @@ function unpackAll<T>(packed: Record<string, string>, unpack: (text: string) => 
   });
 }
 
-function unpackShard(data: DocumentData): Shard {
+export function unpackShard(data: DocumentData): Shard {
   const shard = indexShardSchema.safeParse(data).data;
   return shard
     ? {

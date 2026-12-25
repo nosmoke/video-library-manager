@@ -24,6 +24,9 @@
   /* A part of a panel that lies deeper, and what covers the page under a dialog. */
   --well: light-dark(rgb(23 40 80 / 0.045), rgb(10 12 18 / 0.35));
   --veil: light-dark(rgb(20 26 40 / 0.4), rgb(0 0 0 / 0.55));
+  /* The thumb of a scroll bar, over the page and over pictures. */
+  --thumb: oklch(0.62 0.08 var(--hue));
+  --thumb-held: oklch(0.72 0.12 var(--hue));
   --thin-veil: light-dark(rgb(20 26 40 / 0.15), rgb(0 0 0 / 0.25));
   font:
     16px/1.55 "Segoe UI Variable Text",
@@ -266,6 +269,66 @@ select {
 ::placeholder {
   color: var(--quiet);
   opacity: 1;
+}
+
+/* Scroll bars for a mouse. Fingers keep those of the system, which come and go by themselves. */
+@media (hover: hover) and (pointer: fine) {
+  .shell > main {
+    scrollbar-width: none;
+  }
+  .scroll-bar:not([hidden]) {
+    display: block;
+  }
+  ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+  /* The border keeps it slim, and leaves more to take hold of. */
+  ::-webkit-scrollbar-thumb {
+    min-height: 56px;
+    background: var(--thumb) padding-box;
+    border: 4px solid transparent;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--thumb-held);
+  }
+  /* Off the round corners of a dialog. */
+  ::-webkit-scrollbar-track {
+    margin-block: 10px;
+  }
+  ::-webkit-scrollbar-corner {
+    background: none;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-color: var(--thumb) transparent;
+    }
+  }
+}
+/* The one of the page; see scroll-bar.tsx. */
+.scroll-bar {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  display: none;
+  width: 18px;
+  touch-action: none;
+}
+.scroll-bar > span {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  width: 8px;
+  height: var(--long);
+  translate: 0 var(--at);
+  background: var(--thumb);
+  border-radius: 6px;
+}
+.scroll-bar:is(:hover, .held) > span {
+  right: 3px;
+  width: 12px;
+  background: var(--thumb-held);
 }
 
 /* The top of a page with posters. The picture runs on behind the top bar. */
@@ -779,6 +842,13 @@ select {
 }
 .file-list li > p {
   margin: 0;
+}
+/* One of several files with the same episode. */
+.file-list .copy {
+  flex-basis: 100%;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
 }
 .file-list .path {
   font-size: 0.85rem;
@@ -1296,13 +1366,14 @@ details {
   gap: 0.75rem;
   margin: 1rem 0;
 }
-.filters label {
+.filters label,
+.check {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   min-height: 44px;
 }
-.filters input[type="checkbox"] {
+:is(.filters, .check) input[type="checkbox"] {
   width: 1.2rem;
   height: 1.2rem;
   accent-color: var(--link);
@@ -1810,6 +1881,22 @@ textarea {
   padding: 0;
   border-radius: 22px;
 }
+.full-screen-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border-radius: 22px;
+}
+footer .full-screen-button {
+  width: 36px;
+  border-radius: 14px;
+}
+footer .full-screen-button .icon {
+  width: 16px;
+  height: 16px;
+}
 .pin-field {
   font-size: 1.4rem;
   letter-spacing: 0.3em;
@@ -1829,6 +1916,16 @@ button.link {
 }
 .file-actions button {
   padding: 0;
+}
+.file-actions [aria-pressed="false"] {
+  color: var(--quiet);
+}
+.file-actions [aria-pressed="true"] {
+  color: var(--panel);
+  background: var(--link);
+}
+.file-actions [aria-pressed="true"] .icon {
+  stroke-width: 2.6;
 }
 .item-actions button,
 .file-actions button {
@@ -1960,6 +2057,14 @@ body:has(.choosing) .toasts {
   }
   .profile-button {
     padding-inline-end: 0.4rem;
+  }
+  /* The menu has it too. */
+  .top-bar .full-screen-button:not(.on) {
+    display: none;
+  }
+  footer .full-screen-button {
+    width: 44px;
+    border-radius: 22px;
   }
   .rows li {
     flex-wrap: wrap;

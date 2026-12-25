@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import versions from "../versions.json" with { type: "json" };
-import { appPage, call, startApp } from "./windows-app.ts";
+import { appPage, call, coversScreen, maximize, startApp } from "./windows-app.ts";
 
 startApp();
 
@@ -32,6 +32,17 @@ test("the native part answers, and Windows-only pages are there", async () => {
   await page.getByRole("button", { name: "Close" }).click();
 });
 
+test("the contents of a backup reach the native part as they are", async () => {
+  // Without a name no window opens, which a test could not close.
+  const answer = await appPage().evaluate(() => {
+    const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, contents: Uint8Array) => Promise<unknown> };
+    };
+    return tauri.invoke("save_file", new Uint8Array([31, 139, 0])).catch(String);
+  });
+  expect(answer).toBe("the file has no name");
+});
+
 test("the title bar follows the theme", async () => {
   const page = appPage();
   const titleBar = () => call("plugin:window|theme", { label: "main" });
@@ -40,6 +51,45 @@ test("the title bar follows the theme", async () => {
   await expect.poll(titleBar).toBe(theme);
   await page.keyboard.press("t");
   await expect.poll(titleBar).toBe(theme === "light" ? "dark" : "light");
+});
+
+test("full screen covers the title bar and the taskbar, and gives them back", async () => {
+  const page = appPage();
+  const height = () => page.evaluate(() => window.innerHeight);
+  /** Windows gives the title bar back first, and the size after it. */
+  const settled = async () => {
+    let last = 0;
+    await expect
+      .poll(async () => last === (last = await height()), { intervals: [300] })
+      .toBe(true);
+    return last;
+  };
+  // It starts this way.
+  await expect.poll(coversScreen).toBe(true);
+  await page.getByRole("button", { name: "Leave full screen" }).first().click();
+  await expect.poll(coversScreen).toBe(false);
+  const before = await settled();
+  await page.keyboard.press("F11");
+  await expect.poll(coversScreen).toBe(true);
+  await page.keyboard.press("F11");
+  await expect.poll(height).toBe(before);
+
+  maximize();
+  await expect.poll(height).not.toBe(before);
+  const maximized = await settled();
+  expect(await coversScreen()).toBe(false);
+  await page.keyboard.press("F11");
+  await expect.poll(coversScreen).toBe(true);
+  await page.keyboard.press("F11");
+  await expect.poll(height).toBe(maximized);
+});
+
+test("Windows starts the app only when asked to", async () => {
+  expect(await call("starts_with_windows")).toBe(false);
+  await call("set_starts_with_windows", { on: true });
+  expect(await call("starts_with_windows")).toBe(true);
+  await call("set_starts_with_windows", { on: false });
+  expect(await call("starts_with_windows")).toBe(false);
 });
 
 test("the app reads real folders with long and non-English names", async () => {

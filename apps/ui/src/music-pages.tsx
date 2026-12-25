@@ -171,7 +171,7 @@ function Videos({
                   quality(video.height),
                 ]}
               />
-              {best && <FileActions file={best} name={video.name} />}
+              {best && <FileActions file={best} copies={files} name={video.name} />}
             </li>
           );
         })}

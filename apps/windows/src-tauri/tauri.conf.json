@@ -14,7 +14,8 @@
         "width": 1280,
         "height": 800,
         "minWidth": 480,
-        "minHeight": 480
+        "minHeight": 480,
+        "fullscreen": true
       }
     ],
     "security": {

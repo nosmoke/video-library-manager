@@ -25,6 +25,8 @@ interface ActionBase {
   needs?: Capability;
   /** False while there is nothing to do. The list of shortcuts still shows it. */
   available?: boolean;
+  /** Its keys also work while a dialog is open. */
+  inDialogs?: boolean;
 }
 
 export type Action =
@@ -179,14 +181,16 @@ export function useShortcutKeys(): void {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
       // An open dialog has its own keys.
-      if (document.querySelector("dialog:modal")) return;
+      const inDialog = document.querySelector("dialog:modal") !== null;
       const names = keyNames(event);
       if (names.length === 0) return;
       const plain = !/^(ctrl|alt)\+|^(shift\+)?f\d+$/.test(names[0]!);
       if (plain && isTyping(document.activeElement)) return;
 
       const bindings = new Map<string, Action>();
-      for (const action of registered.actions.filter(({ available }) => available !== false))
+      for (const action of registered.actions.filter(
+        ({ available, inDialogs }) => available !== false && (!inDialog || inDialogs),
+      ))
         for (const keys of keysOf(action, registered.customKeys)) bindings.set(keys, action);
 
       const waiting = first && event.timeStamp - first.at < PAIR_MS ? first.name : null;

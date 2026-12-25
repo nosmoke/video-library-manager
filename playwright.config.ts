@@ -25,13 +25,13 @@ export default defineConfig({
     {
       name: "desktop",
       testMatch:
-        /(website|about|browsing|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection|editing|pick)\.spec\.ts/,
+        /(website|about|browsing|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection|editing|pick|backup)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|about|browsing|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection|editing|pick)\.spec\.ts/,
+        /(website|about|browsing|front-row|long-names|film-series|releases|ignored|watching|limits|correct|review|theme|web-series|concerts|discs-collection|editing|pick|backup)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {
@@ -43,6 +43,7 @@ export default defineConfig({
         "dvd-profiler.spec.ts",
         "forgotten-pin.spec.ts",
         "resume.spec.ts",
+        "full-screen.spec.ts",
       ],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },

@@ -16,12 +16,14 @@ import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
 import { useEditing } from "./editing.ts";
 import { EditingSign, EditingSwitch } from "./editing-parts.tsx";
+import { toggleFullScreen, useFullScreen } from "./full-screen.ts";
 import { ICONS } from "./icons.ts";
 import { DEFAULT_HUE, PAGES, type Page } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { usePageHue } from "./page-colors.ts";
-import { appVersion, platform } from "./platform.ts";
+import { appVersion, can, platform } from "./platform.ts";
 import { goBack, goForward, useCanGoBack, useCanGoForward } from "./route.ts";
+import { ScrollBar } from "./scroll-bar.tsx";
 import { SearchBox } from "./search-box.tsx";
 import { formatNumber } from "./text.ts";
 import { THEMES, setTheme, useTheme, type Theme } from "./theme.ts";
@@ -99,11 +101,13 @@ export function Shell({
         <UpdateButton />
         <EditingSign />
         {profile}
+        {can("window") && <FullScreenButton />}
       </header>
       <main key={place} ref={main} tabIndex={-1} className={page && "named"}>
         <LimitNotice />
         <TopBarPlace value={own}>{children}</TopBarPlace>
       </main>
+      <ScrollBar key={`scroll ${place}`} of={main} />
       {useOverlay() === "menu" && <Menu current={current} databaseVersion={databaseVersion} />}
     </div>
   );
@@ -193,7 +197,24 @@ export function Versions({
       {databaseVersion !== null && <span>Database {databaseVersion}</span>}
       {link && <a href="#/about">About</a>}
       <ThemeSwitch />
+      {can("window") && <FullScreenButton />}
     </footer>
+  );
+}
+
+/** Without a title bar, this is the way out for a mouse or a finger. */
+function FullScreenButton() {
+  const isOn = useFullScreen();
+  const label = isOn ? "Leave full screen" : "Full screen";
+  return (
+    <button
+      className={isOn ? "full-screen-button on" : "full-screen-button"}
+      aria-label={label}
+      title={label}
+      onClick={toggleFullScreen}
+    >
+      <Icon path={isOn ? ICONS.leaveFullScreen : ICONS.fullScreen} />
+    </button>
   );
 }
 

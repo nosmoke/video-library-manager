@@ -4,9 +4,11 @@ import {
   groupDiscs,
   isLimited,
   limitLibrary,
+  markCopies,
   type ProfileItems,
+  type UnclearCopy,
 } from "@vlm/core";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DiscsContext, useDiscCollection } from "./discs.ts";
 import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
@@ -19,13 +21,20 @@ import { Notices, notify, reportFailure } from "./notices.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { itemHref } from "./poster.tsx";
 import { ProfileDialog, openProfiles } from "./profile-dialog.tsx";
-import { createFirstProfile, followItems, followProfiles, type NamedProfile } from "./profiles.ts";
+import {
+  createFirstProfile,
+  followItems,
+  followProfiles,
+  settleCopies,
+  type NamedProfile,
+} from "./profiles.ts";
 import { DEFAULT_SHARED_SETTINGS, followSharedSettings } from "./shared-settings.ts";
 import { go, useRoute } from "./route.ts";
 import {
   WatchingContext,
   commands,
   continueWatching,
+  filesOf,
   isWatched,
   type Watching,
 } from "./watching.ts";
@@ -116,6 +125,28 @@ export function WatchingProvider({
     () => buildCatalog(library.titles, library.files, library.ignored, library.films),
     [library],
   );
+  // Each copy of a movie or an episode has its own mark, which older marks do not say.
+  const { items: allMarks, unclear } = useMemo(
+    () =>
+      library.ready && marks
+        ? markCopies(marks.items, (id) => filesOf(library, { type: "title", id }))
+        : { items: marks?.items ?? EMPTY, unclear: [] },
+    [library, marks],
+  );
+  const marksOwner = marks?.profileId ?? null;
+  const settled = useRef(new Set<string>());
+  useEffect(() => {
+    if (!db || !uid || marksOwner === null) return;
+    const idOf = ({ target, key }: UnclearCopy) => `${uid} ${marksOwner} ${target} ${key}`;
+    // Once for each start of the app is enough, also when it fails.
+    const open = unclear.filter((each) => !settled.current.has(idOf(each)));
+    if (open.length === 0) return;
+    for (const each of open) settled.current.add(idOf(each));
+    settleCopies({ db, uid, profileId: marksOwner }, open).catch((error: unknown) =>
+      console.error("The marks of the copies were not saved", error),
+    );
+  }, [db, uid, marksOwner, unclear]);
+
   const limits = current?.limits ?? null;
   const visible = useMemo(() => {
     // Until the profile is known, nothing may be shown that it should not see.
@@ -154,12 +185,12 @@ export function WatchingProvider({
         localStorage.setItem(chosenKey(uid), id);
         setChoice({ uid, id });
       },
-      items: ready ? marks.items : EMPTY,
+      items: ready ? allMarks : EMPTY,
       ready,
       shared,
       whole,
     };
-  }, [db, uid, current, profileId, profiles, marks, shared, whole]);
+  }, [db, uid, current, profileId, profiles, marks, allMarks, shared, whole]);
 
   return (
     <WatchingContext value={watching}>

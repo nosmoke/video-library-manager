@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { IdentificationPage } from "./identify/identification-page.tsx";
 import { ReviewPage } from "./identify/review-page.tsx";
 import { AboutPage } from "./about-page.tsx";
+import { BackupPage } from "./backup-page.tsx";
 import { BrowsePage } from "./browse-page.tsx";
 import { SectionPage } from "./section-page.tsx";
 import { SECTION_INFO } from "./browsing.ts";
@@ -186,6 +187,14 @@ const ALL_PAGES: Page[] = [
     icon: "M3 5h18v11H3zM9 20h6M12 16v4",
     needs: "local-settings",
     render: () => <ThisPcPage />,
+  },
+  {
+    id: "backup",
+    label: "Backup",
+    manages: true,
+    icon: "M4 4h16v5H4zM5 9v11h14V9M12 11v6M9.5 14.5 12 17l2.5-2.5",
+    goKey: "k",
+    render: () => <BackupPage />,
   },
   {
     id: "usage",

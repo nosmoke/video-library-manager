@@ -5,6 +5,7 @@ import type { Account } from "./navigation.tsx";
 import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
 import { ShortcutSettings } from "./shortcut-list.tsx";
+import { StartSettings } from "./start-settings.tsx";
 import { PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
 
 export function SettingsPage({ account }: { account: Account }) {
@@ -17,6 +18,7 @@ export function SettingsPage({ account }: { account: Account }) {
       </p>
       <button onClick={account.signOut}>Sign out</button>
       <PinSetting />
+      {can("window") && <StartSettings />}
       {can("play") && <PlayerSettings />}
       <WatchedSetting />
       <RatingCountry />
