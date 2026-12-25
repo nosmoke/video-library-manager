@@ -410,7 +410,7 @@ function WhatIsOnIt({
       ? []
       : [...library.titles]
           .filter(([, title]) =>
-            [title.name, title.originalName, title.englishName].some(
+            [title.name, title.originalName, title.englishName, title.listedName].some(
               (each) => each && normalizeName(each).includes(wanted),
             ),
           )

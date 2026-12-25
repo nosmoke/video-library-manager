@@ -28,6 +28,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   name: "Untitled",
   originalName: null,
   englishName: null,
+  listedName: null,
   language: null,
   year: null,
   performer: null,
@@ -349,4 +350,19 @@ test("a wide picture is fetched in the size of the window, where its source has 
   expect(artAddress("/a.jpg", "large")).toBe("https://image.tmdb.org/t/p/w1280/a.jpg");
   expect(artAddress("1/2.jpg", "small")).toBe(artAddress("1/2.jpg", "original"));
   expect(artAddress(null, "large")).toBeNull();
+});
+
+test("the other names of a title are each shown once", () => {
+  const otherNames = (fields: Partial<TitleEntry>) =>
+    buildCatalog(new Map([["t", title(fields)]]), new Map()).items[0]!.otherNames;
+  const listedName = "Sanzoku no Musume Ronja";
+  const originalName = "山賊の娘ローニャ";
+  expect(otherNames({ name: "Ronja", originalName, listedName })).toEqual([
+    originalName,
+    listedName,
+  ]);
+  expect(otherNames({ name: "Elite", originalName: "Élite", listedName: "Élite" })).toEqual([]);
+  expect(
+    otherNames({ name: "Red Queen", originalName: "Reina Roja", listedName: "Reina Roja" }),
+  ).toEqual(["Reina Roja"]);
 });

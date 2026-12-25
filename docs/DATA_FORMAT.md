@@ -66,6 +66,11 @@ allowed account can read these counts, so the rules refuse any field that is not
   is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
 - `people` is null when nobody looked, and the runner then does so once. A title without known people
   has empty lists. For a series, `writers` are its creators and `directors` is empty.
+- `name` of a series is the English one when there is one, by what TMDB calls it; `englishFirst` decides.
+  `listedName` is then what TVmaze lists it as. For a web series, Claude hears the listed name, because
+  the other can be TMDB's.
+- `namesCheckedAt` in `settings/shared` is null until the runner has looked for English names of the
+  series that were identified before 0.9.23. Only those that change are written.
 - `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
   own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.

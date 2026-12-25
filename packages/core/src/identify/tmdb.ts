@@ -140,6 +140,7 @@ export type TitleDetails = Pick<
   | "name"
   | "originalName"
   | "englishName"
+  | "listedName"
   | "language"
   | "year"
   | "genres"
@@ -280,6 +281,7 @@ export function createTmdb(
       name,
       originalName: found.original_title ?? found.original_name,
       englishName: name,
+      listedName: null,
       language: found.original_language,
       year: yearOf(found.release_date ?? found.first_air_date),
       genres: found.genres.map((genre) => genre.name),

@@ -180,7 +180,7 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
   ]);
   const details: TitleDetails = {
     ref: { type: "movie", id: 603 },
-    name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
+    name: "The Matrix", originalName: null, englishName: null, listedName: null, language: "en", year: 1999, genres: ["Action"],
     overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
   await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
@@ -198,7 +198,7 @@ test("a show that only TVmaze has is refreshed too, and keeps its files and corr
   await addFile("a");
   await save.saveIdentified(store, found("a"));
   const show: TitleDetails = {
-    ref: null, tvmaze: { id: 526, posterPath: "1/2.jpg" }, name: "Shtisel", originalName: null, englishName: null,
+    ref: null, tvmaze: { id: 526, posterPath: "1/2.jpg" }, name: "Shtisel", originalName: null, englishName: null, listedName: null,
     language: "he", year: 2013, genres: [], overview: null, minimumAge: null, ratingLabel: null, posterPath: null,
     seasons: [1], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
@@ -545,6 +545,49 @@ test("a list from YouTube is saved, refreshed with one write, and removed", asyn
   expect(await read("titles", "w")).toMatchObject({ youtube: null, userFields: [] });
   await save.saveYoutube(store, "missing", { content: content("PL1", "A") }, "app");
   expect(await read("youtube", "missing")).toBeUndefined();
+});
+
+test("English names are shown first, and names that a person typed stay", async () => {
+  const series = (name: string, fields: object = {}) =>
+    titleSchema.parse({
+      kind: "series", name, englishName: "Ronja", language: "ja", source: "tmdb", createdAt: 1, updatedAt: 1, ...fields,
+    }); // prettier-ignore
+  await setDoc(ref("titles", "ronja"), {
+    ...series("Sanzoku no Musume Ronja"),
+    fromNewerApp: "kept",
+  });
+  await setDoc(ref("titles", "typed"), series("My Ronja", { userFields: ["name"] }));
+  await setDoc(ref("titles", "right"), series("Ronja", { englishName: "Ronja" }));
+  const names = {
+    name: "Ronja the Robber's Daughter",
+    originalName: "山賊の娘ローニャ",
+    language: "ja",
+  };
+  const all = new Map(
+    ["ronja", "typed", "right", "gone"].map((id) => [
+      id,
+      id === "right" ? { ...names, name: "Ronja" } : names,
+    ]),
+  );
+  await save.saveNames(store, all, 9);
+  const wanted = {
+    name: "Ronja the Robber's Daughter",
+    englishName: "Ronja the Robber's Daughter",
+    listedName: "Sanzoku no Musume Ronja",
+  };
+  expect(await read("titles", "ronja")).toMatchObject({
+    ...wanted,
+    updatedAt: 9,
+    fromNewerApp: "kept",
+  });
+  expect(unpackTitle(await titleEntry("ronja"))).toMatchObject({ ...wanted, englishName: null });
+  for (const id of ["typed", "right"]) {
+    expect(await read("titles", id)).toMatchObject({ updatedAt: 1 });
+    expect(await titleEntry(id)).toBeUndefined();
+  }
+  // Another PC may look once more, and must not take the English name for the listed one.
+  await save.saveNames(store, all, 10);
+  expect(await read("titles", "ronja")).toMatchObject({ ...wanted, updatedAt: 9 });
 });
 
 test("a video that is certain now leaves its guessed title, which goes when it was the last", async () => {

@@ -1,6 +1,7 @@
 /** Everything that identification and corrections write to the database. */
 import {
   copyKey,
+  englishFirst,
   episodeListSchema,
   episodeOutline,
   fileSchema,
@@ -904,6 +905,34 @@ export async function saveRefreshed(
       if (packTitle(next) !== packTitle(title)) index.title(id, next);
       if (episodes) writeEpisodes(transaction, store, id, episodes, now);
       else if (!details) transaction.delete(at(store, "episodes", id));
+    }
+    index.write(transaction, store);
+  });
+}
+
+/** What TMDB calls a series. */
+export type TmdbNames = Pick<TitleDetails, "name" | "originalName" | "language">;
+
+/** Shows the English names of series, by title with what TMDB calls them; see englishFirst. */
+export async function saveNames(
+  store: Store,
+  names: ReadonlyMap<string, TmdbNames | null>,
+  now = Date.now(),
+): Promise<void> {
+  if (names.size === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      [...names.keys()].map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const record of records) {
+      const title = titleSchema.safeParse(record.data()).data;
+      // One with a listed name has its English name already, from another PC.
+      if (!title || title.userFields.includes("name") || title.listedName !== null) continue;
+      const change = englishFirst(title, names.get(record.id)!);
+      if (change.name === title.name && change.englishName === title.englishName) continue;
+      transaction.update(record.ref, { ...change, updatedAt: now });
+      index.title(record.id, { ...title, ...change });
     }
     index.write(transaction, store);
   });

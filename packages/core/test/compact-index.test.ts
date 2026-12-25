@@ -17,6 +17,7 @@ const title = titleSchema.parse({
   name: "שטיסל",
   originalName: "שטיסל",
   englishName: "Shtisel",
+  listedName: "Shtisl",
   language: "he",
   year: 2013,
   genres: ["Drama"],
@@ -66,6 +67,7 @@ test("a title survives packing", () => {
     name: "שטיסל",
     originalName: null, // same as the shown name
     englishName: "Shtisel",
+    listedName: "Shtisl",
     language: "he",
     year: 2013,
     performer: null,
