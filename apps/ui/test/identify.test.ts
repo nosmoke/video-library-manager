@@ -99,6 +99,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     },
     episodes: () => Promise.resolve([]),
     saveNumbers: () => Promise.resolve(),
+    saveRetried: (found) =>
+      Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
@@ -1115,4 +1117,99 @@ test("a missing cover is told apart from an archive that is out of reach", async
   await expect(find([other])).rejects.toMatchObject({ reason: "offline" }); // left alone for a while
   vi.advanceTimersByTime(3_600_000);
   expect(await find([other])).toEqual(other);
+});
+
+/** A library with a review list: a guess, two episodes of a corrected series, and a decided video. */
+const reviewList = () =>
+  library(
+    {
+      a: file("A.mkv", { titleId: "ta", type: "movie", needsReview: true, reviewReason: "unsure" }),
+      b: file("B.mkv", { titleId: "tb", type: "movie", needsReview: true, reviewReason: "unsure" }),
+      fixed: file("Show/Show.S01E01.mkv", { titleId: "right", type: "episode", season: 1, episode: 1 }),
+      late: file("Show/Show.S01E02.mkv", { titleId: "wrong", type: "episode", season: 1, episode: 2, needsReview: true }),
+      done: file("Done.mkv", { titleId: "td", type: "movie" }),
+      new: file("New.mkv"),
+    },
+    {
+      ta: title("A?"), tb: title("B?"), td: title("Done"),
+      right: title("Right", { kind: "series" }), wrong: title("Wrong", { kind: "series" }),
+    },
+  ); // prettier-ignore
+
+test("the review list is tried again, and only what is certain is changed", async () => {
+  const saveRetried = vi.fn<Backend["saveRetried"]>((found) =>
+    Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
+  );
+  const { backend, saved, asked } = fakeBackend({ saveRetried });
+  const ask: Backend["ask"] = (items) => {
+    asked.push(items.map((item) => item.files[0]!.path));
+    return Promise.resolve(
+      items.map((item): Answer => {
+        const isA = item.files[0]!.path === "A.mkv";
+        return { kind: "short", role: "main", title: "Found", confidence: isA ? 0.9 : 0.3 };
+      }),
+    );
+  };
+  const runner = new Runner();
+  runner.connect({ ...backend, ask });
+  runner.update(reviewList(), false);
+  await runner.retry(["b", "a", "late", "done", "gone"]);
+
+  // The series was corrected by a person for another episode, so nothing is asked about it.
+  expect(asked).toEqual([["A.mkv", "B.mkv"]]);
+  const links = saveRetried.mock.calls.flatMap(([found]) => found.flatMap((one) => one.links));
+  expect(links).toMatchObject([
+    { fileId: "late", from: "wrong", siblings: ["late"], link: { titleId: "right", episode: 2 } },
+    { fileId: "a", from: "ta", siblings: ["a"], link: { needsReview: false } },
+  ]);
+  // The new title came from either answer, and is there for the certain one.
+  expect(saveRetried.mock.calls[1]![0][0]!.newTitle).toMatchObject({ name: "Found" });
+  const { retry, working } = runner.getState();
+  expect(retry).toEqual({ waiting: new Set(), done: 5, settled: 2 });
+  // Identification is off, so the new video waits.
+  expect([working, saved]).toEqual([null, []]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(1);
+});
+
+test("a retry waits for Claude's limit, can be stopped, and takes more videos along", async () => {
+  let limited = true;
+  const { backend, asked } = fakeBackend();
+  const runner = new Runner();
+  const ask: Backend["ask"] = (items, webSeries) => {
+    if (limited) return Promise.reject(new IdentifyError("claude-limit", "Limit"));
+    // Chosen while the first one is asked about.
+    if (asked.length === 0) void runner.retry(["b"]);
+    return backend.ask(items, webSeries);
+  };
+  runner.connect({ ...backend, ask });
+  runner.update(reviewList(), false);
+  await runner.retry(["a"]);
+  expect(runner.getState()).toMatchObject({ problem: { reason: "claude-limit" } });
+  expect(runner.getState().retry!.waiting).toEqual(new Set(["a"]));
+  limited = false;
+  await vi.advanceTimersByTimeAsync(31 * 60_000);
+  await vi.waitFor(() => expect(runner.getState().working).toBeNull());
+  expect(asked).toEqual([["A.mkv"], ["B.mkv"]]);
+  expect(runner.getState()).toMatchObject({
+    problem: null,
+    retry: { done: 2, waiting: new Set() },
+  });
+
+  limited = true;
+  await runner.retry(["a"]);
+  await runner.stopRetry();
+  limited = false;
+  await vi.advanceTimersByTimeAsync(31 * 60_000);
+  expect(asked).toHaveLength(2);
+  expect(runner.getState()).toMatchObject({ problem: null, retry: { done: 0 } });
+});
+
+test("with identification on, the review list comes before new videos", async () => {
+  const { backend, asked } = fakeBackend();
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(reviewList(), true);
+  await runner.retry(["a"]);
+  expect(asked).toEqual([["A.mkv"], ["New.mkv"]]);
 });
