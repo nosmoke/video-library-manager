@@ -147,7 +147,7 @@ export const FILE_FIELDS_NOT_INDEXED = [
   "audio",
   "subtitles",
 ];
-export const TITLE_FIELDS_NOT_INDEXED = ["overview", "outline", "people", "song"];
+export const TITLE_FIELDS_NOT_INDEXED = ["overview", "outline", "episodeNames", "people", "song"];
 
 const THUMBNAIL_SIZE = 15_000;
 /** The field names and values of one audio track or subtitle. */

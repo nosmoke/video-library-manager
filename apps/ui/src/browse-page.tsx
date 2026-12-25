@@ -28,6 +28,7 @@ import {
 import { useCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
 import { useEditing } from "./editing.ts";
+import { EpisodeResults } from "./episode-results.tsx";
 import { Dialog } from "./dialog.tsx";
 import { formatNumber, plural } from "./text.ts";
 import { ICONS } from "./icons.ts";
@@ -338,6 +339,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
       <LibraryStatus />
       {items.length > 0 ? (
         <ChoosingPosters value={choosing}>
+          {page === "search" && !choosing && <EpisodeResults items={items} route={route} />}
           <Grid
             // Each movie of a film series, or video of an album, can be chosen by itself.
             items={choosing ? items : shown}

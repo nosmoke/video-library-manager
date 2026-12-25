@@ -1,5 +1,6 @@
 /** Finds titles by any of their names, their people, year or files. */
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
+import { episodesIn } from "./search-episodes.ts";
 
 /**
  * Text reduced to what people type: no accents, Hebrew vowel points, case or
@@ -73,7 +74,14 @@ function score(item: Item, catalog: Catalog | null, whole: string, words: string
     people.some((person) => person.includes(` ${word}`));
   // "matrix reeves" is a title and a person. Two people are told apart by the check above.
   const isAbout = words.some((word) => about.includes(` ${word}`) || files.includes(word));
-  return isAbout && words.every(isSomewhere) ? 1 : 0;
+  if (isAbout && words.every(isSomewhere)) return 1;
+  return catalog && episodesIn(item, catalog, whole, words).length > 0 ? 1 : 0;
+}
+
+/** Whether a title has a name with these words together in it, so that it is likely the one meant. */
+export function isNamed(item: Item, query: string): boolean {
+  const whole = searchable(query);
+  return whole !== "" && score(item, null, whole, whole.split(" ")) >= 5;
 }
 
 /** Best matches first. Nothing typed finds nothing. File names can be left out. */

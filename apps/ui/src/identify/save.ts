@@ -4,6 +4,7 @@ import {
   englishFirst,
   episodeListSchema,
   episodeOutline,
+  packEpisodeNames,
   fileSchema,
   isRatedByHand,
   libraryPath,
@@ -144,7 +145,13 @@ function writeEpisodes(
 
 /** The title with its episodes in short, for the pages that list many series. */
 const withOutline = (title: Title, episodes: EpisodeInfo[] | null, now: number): Title =>
-  episodes ? { ...title, outline: episodeOutline(episodes, title.isEnded, now) } : title;
+  episodes
+    ? {
+        ...title,
+        outline: episodeOutline(episodes, title.isEnded, now),
+        episodeNames: packEpisodeNames(episodes),
+      }
+    : title;
 
 export type Identified = Omit<Resolution, "details" | "links"> & {
   episodes: EpisodeInfo[] | null;

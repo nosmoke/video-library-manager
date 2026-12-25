@@ -69,6 +69,8 @@ export interface TitleEntry {
   filmSeriesId: number | null;
   /** The episodes of a series; see episodeOutline. Null when nobody looked. */
   outline: string[] | null;
+  /** The names of its episodes; see packEpisodeNames. Null when nobody looked. */
+  episodeNames: string[] | null;
   /** Null when nobody looked. */
   people: Pick<People, "directors" | "writers" | "actors"> | null;
   /** Of a song: the name, "" when none is known, or null when nobody looked. */
@@ -174,6 +176,7 @@ export function packTitle(title: Title): string {
     title.tvdb && (title.tvdb.id === null ? title.tvdb.videos : String(title.tvdb.id)),
     title.picture && Math.floor(title.picture.changedAt / 1000),
     title.picture && (PICTURE_STATES.indexOf(title.picture.state) || null),
+    title.episodeNames,
   ]);
 }
 
@@ -200,6 +203,7 @@ export function unpackTitle(packed: string): TitleEntry {
     filmSeriesPoster: text(at(14)),
     filmSeriesId: number(at(15)),
     outline: list(at(16)),
+    episodeNames: list(at(30)),
     people: list(at(17)) && {
       directors: names(at(17)),
       writers: names(at(18)),

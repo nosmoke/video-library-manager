@@ -708,7 +708,15 @@ test("titles that an older version saved are looked up once more for what is mis
     saveRefreshed,
   });
   const show = (id: number, outline: string[] | null, more = {}) =>
-    title("Show", { kind: "series", tvmaze: { id }, outline, people: {}, art: {}, ...more });
+    title("Show", {
+      kind: "series",
+      tvmaze: { id },
+      outline,
+      episodeNames: outline && [],
+      people: {},
+      art: {},
+      ...more,
+    });
   // As version 0.7.7 packed a movie of a film series.
   const old = {
     ...title("Movie", { tmdb: { type: "movie", id: 5, fetchedAt: 1 } }),
@@ -716,12 +724,13 @@ test("titles that an older version saved are looked up once more for what is mis
   };
   const runner = new Runner();
   runner.connect(backend);
-  runner.update(library({}, { a: show(1, null), b: show(2, []), c: show(3, [], { people: null }), d: show(4, [], { art: null }), old }), false); // prettier-ignore
+  runner.update(library({}, { a: show(1, null), b: show(2, []), c: show(3, [], { people: null }), d: show(4, [], { art: null }), e: show(5, [], { episodeNames: null }), old }), false); // prettier-ignore
   await runner.start();
   expect(saveRefreshed.mock.calls.flatMap(([fresh]) => fresh.map(({ id }) => id))).toEqual([
     "a",
     "c",
     "d",
+    "e",
     "old",
   ]);
 });

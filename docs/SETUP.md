@@ -69,6 +69,9 @@ npm run build:windows-ui
 npm run test:e2e        # the website at desktop and phone sizes, and scanning real folders
 ```
 
+The browser tests start the emulators again for each project, because the Firestore emulator never frees
+the memory of what was deleted. In one run of them all it fills up, and the last tests then fail.
+
 `npm run build:windows` builds the Windows installer, and `cargo test` in `apps/windows/src-tauri`
 tests its native part. The tests of the installed app, with a real MPC, run on GitHub: the Windows
 job in `.github/workflows/ci.yml` shows how. `npm run dev` starts the website with live reload.

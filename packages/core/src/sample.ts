@@ -12,6 +12,7 @@ import {
   type Title,
   type VideoFile,
 } from "./format.ts";
+import { packEpisodeNames } from "./episode-names.ts";
 import { episodeOutline } from "./releases.ts";
 import { INDEX_SHARDS, packFile, packTitle, shardOf } from "./compact-index.ts";
 
@@ -222,6 +223,7 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
     if (random() < 0.3) addExtra(titleId, `TV/${name}`, "trailer");
     if (random() < 0.3) addExtra(titleId, `TV/${name}`, "featurette", { season: 1 });
     series.outline = episodeOutline(known, false, NEWEST);
+    series.episodeNames = packEpisodeNames(known);
     library.episodes.set(titleId, episodeListSchema.parse({ episodes: known, updatedAt: NEWEST }));
   }
 

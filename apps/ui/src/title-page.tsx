@@ -64,6 +64,7 @@ import { href, replace, type Route } from "./route.ts";
 import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
+import { useWantedEpisode, withoutEpisode, type Wanted } from "./wanted-episode.ts";
 import { YoutubeButton } from "./youtube-dialog.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
@@ -512,10 +513,13 @@ function FileRow({
   file,
   name,
   date = null,
+  isWanted = false,
 }: {
   file: CatalogFile;
   name: string;
   date?: string | null;
+  /** Whether a search led here. */
+  isWanted?: boolean;
 }) {
   const facts = [
     date && formatDay(date),
@@ -524,7 +528,7 @@ function FileRow({
     quality(file.height),
   ];
   return (
-    <li>
+    <li className={isWanted ? "wanted" : undefined}>
       <Choose files={[file]} name={name} />
       <span className="file-name" dir="auto">
         {name}
@@ -594,11 +598,17 @@ function Series({
   // With all of them or none, there is nothing to choose.
   const isPartial = episodes.some(isHere) && !episodes.every(isHere);
   const onlyOwned = useOnlyOwned() && isPartial;
+  const wanted = useWantedEpisode(route);
   const seasons = onlyOwned
-    ? view.seasons.filter((each) => each.extras.length > 0 || each.episodes.some(isHere))
+    ? view.seasons.filter(
+        (each) =>
+          each.extras.length > 0 ||
+          each.episodes.some((one) => isHere(one) || wanted.isEpisode(one)),
+      )
     : view.seasons;
   const chosen = route.query.get("season");
   const season =
+    seasons.find((each) => each.episodes.some(wanted.isEpisode)) ??
     seasons.find((each) => String(each.season) === chosen) ??
     // Without a choice, the first season there is something of.
     seasons.find((each) => each.episodes.some((episode) => episode.files.length > 0)) ??
@@ -621,7 +631,7 @@ function Series({
               aria-label={seasonName(each.season, byYear !== null)}
               aria-pressed={each === season}
               onClick={() => {
-                const query = new URLSearchParams(route.query);
+                const query = withoutEpisode(route.query);
                 query.set("season", String(each.season));
                 replace(href("title", route.id, query));
               }}
@@ -640,6 +650,7 @@ function Series({
           onlyOwned={onlyOwned}
           isYear={byYear !== null}
           hasLinks={!isLimited}
+          wanted={wanted}
         />
       )}
       {view.unplaced.length > 0 && (
@@ -654,6 +665,7 @@ function Series({
                 file={file}
                 name={video?.name ?? (isWeb ? videoName(file.path, names) : fileTitle(file.path))}
                 date={video?.date ?? (isWeb ? dateInName(file.path) : null)}
+                isWanted={wanted.isFile(file)}
               />
             );
           })}
@@ -691,6 +703,7 @@ function Season({
   onlyOwned,
   isYear,
   hasLinks,
+  wanted,
 }: {
   season: SeriesSeason;
   /** By episodeKey, as is the next. */
@@ -703,6 +716,7 @@ function Season({
   isYear: boolean;
   /** Whether videos that are not here lead to YouTube. */
   hasLinks: boolean;
+  wanted: Wanted;
 }) {
   const what = isYear ? "video" : "episode";
   const name = seasonName(season.season, isYear);
@@ -736,13 +750,14 @@ function Season({
       </h2>
       <ol className="episodes">
         {season.episodes
-          .filter((each) => !onlyOwned || isHere(each))
+          .filter((each) => !onlyOwned || isHere(each) || wanted.isEpisode(each))
           .map((episode) => (
             <Episode
               key={episode.videoId ?? episode.episode}
               episode={episode}
               absence={absence(episode)}
               hasLink={hasLinks}
+              isWanted={wanted.isEpisode(episode)}
             />
           ))}
       </ol>
@@ -755,10 +770,13 @@ function Episode({
   episode,
   absence,
   hasLink,
+  isWanted,
 }: {
   episode: SeriesEpisode;
   absence: string | null;
   hasLink: boolean;
+  /** Whether a search led here. */
+  isWanted: boolean;
 }) {
   const { info, files, extras, videoId } = episode;
   const [first] = files;
@@ -777,7 +795,9 @@ function Episode({
     absence && { text: absence, isStrong: true },
   ];
   return (
-    <li className={first ? undefined : "absent"}>
+    <li
+      className={[!first && "absent", isWanted && "wanted"].filter(Boolean).join(" ") || undefined}
+    >
       {!videoId && <span className="episode-number">{episode.episode}</span>}
       {files.length === 1 && (
         <Choose files={files} name={videoId ? name : `episode ${episode.episode}`} />

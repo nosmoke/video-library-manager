@@ -129,6 +129,10 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
+- `episodeNames` of a series holds the names of all its episodes, and `packEpisodeNames` explains how. It is
+  also in the index, so that search finds episodes without reading `episodes/`. It is saved with `outline`,
+  and null means the same. Names such as "Episode 3" are left out, and so is what goes over 40,000 letters.
+  Titles from YouTube are never in it.
 - `tmdb.refreshAt` says when a title is fetched again, `tvmaze.refreshAt` when it is not in TMDB, or
   `tvdb.refreshAt` when it is in neither. The
   runner queries them once a day.

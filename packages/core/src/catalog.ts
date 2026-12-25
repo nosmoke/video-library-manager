@@ -89,6 +89,8 @@ export interface Item {
   subtitles: string[] | null;
   episodes: number;
   seasons: number;
+  /** The names of all episodes of a series; see readEpisodeNames. */
+  episodeNames: readonly string[];
   /** Those of a series whose episode is not known. */
   unnumbered: number;
   trailers: number;
@@ -175,6 +177,7 @@ function fileItem(file: CatalogFile): Item {
     subtitles: file.subtitles,
     episodes: 0,
     seasons: 0,
+    episodeNames: [],
     unnumbered: 0,
     trailers: 0,
     extras: 0,
@@ -261,6 +264,7 @@ function titleItem(
       ),
     ).size,
     seasons: new Set(placed.map((file) => file.season)).size,
+    episodeNames: (isSeries && title.episodeNames) || [],
     unnumbered: isSeries ? main.filter((file) => episodesOf(file).length === 0).length : 0,
     trailers: files.filter((file) => file.role === "trailer").length,
     extras: files.length - main.length,
