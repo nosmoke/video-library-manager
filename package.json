@@ -22,7 +22,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore \"vitest run --config vitest.rules.config.ts\"",
-    "test:e2e": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=desktop --project=phone --project=scan\""
+    "test:e2e": "npm run test:e2e:desktop && npm run test:e2e:phone && npm run test:e2e:scan",
+    "test:e2e:desktop": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=desktop\"",
+    "test:e2e:phone": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=phone\"",
+    "test:e2e:scan": "firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth \"playwright test --project=scan\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
