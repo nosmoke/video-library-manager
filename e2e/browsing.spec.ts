@@ -437,6 +437,33 @@ test("every screen works by keyboard alone", async ({ page, isMobile }) => {
   await expect(page.locator(".title-page")).toBeVisible();
 });
 
+test("an arrow key right after End or Home goes one row", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "movies?show=wall");
+  await expect(cards(page).first()).toBeVisible();
+  // The browser reports scrolling a moment later, and a quick key comes before that. Here it never
+  // reports it, so that the test does not depend on how quick the computer is.
+  await page.evaluate(() =>
+    window.addEventListener("scroll", (event) => event.isTrusted && event.stopPropagation(), true),
+  );
+  const { keyboard } = page;
+  await keyboard.press("ArrowDown");
+  const columns = await page.locator("main .grid [data-target]").evaluateAll((all) => {
+    const tops = all.map((one) => Math.round(one.getBoundingClientRect().top));
+    return tops.filter((top) => top === tops[0]).length;
+  });
+  for (const [far, near, end, next] of [
+    ["End", "ArrowUp", movies.length - 1, movies.length - 1 - columns],
+    ["Home", "ArrowDown", 0, columns],
+  ] as const) {
+    await keyboard.press(far);
+    await expect.poll(() => inFocus(page)).toBe(movies[end]!.key);
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    await keyboard.press(near);
+    expect(await inFocus(page)).toBe(movies[next]!.key);
+  }
+});
+
 test("the command box finds titles and actions", async ({ page, isMobile }) => {
   test.skip(isMobile, "phones have no keyboard");
   await open(page, "home");
