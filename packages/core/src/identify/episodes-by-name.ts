@@ -70,6 +70,14 @@ const withoutRemarks = (name: string) =>
 /** "Place: The Name", "Place - The Name" and "The Name aka Another". */
 const SEPARATOR = /\s*[:;|–—]\s*|\s+-\s+|\baka\b/i;
 
+/** What stands between the names of several episodes. A name can have some of these too. */
+const BETWEEN = [
+  /\s+[-–—]\s+/,
+  /\s*[+/;|]\s*|\s+&\s+/,
+  /\s+[-–—]\s+|\s*[+/;|]\s*|\s+&\s+/,
+  /\s+[-–—]\s+|\s*[+/;|,]\s*|\s+&\s+|\s+and\s+/i,
+];
+
 /** A later look at an earlier episode, which has the same name with one of these words. */
 const LATER = /(?<!\p{L})(?:revisit(?:ed|ing|s)?|updated?)(?!\p{L})/iu;
 
@@ -275,7 +283,8 @@ export function changeByName(file: Placed, place: NamedPlace): NamedPlace | null
     file.season === season &&
     file.episode === episode &&
     // Claude can know that a video without numbers has several episodes.
-    (file.episodeEnd === place.episodeEnd || !parseEpisode(file.path));
+    (file.episodeEnd === place.episodeEnd ||
+      (place.episodeEnd === null && !parseEpisode(file.path)));
   if (!isThere) return place;
   // It was moved there before, and may have been confirmed since.
   if (reason === "other-number") return null;
@@ -293,6 +302,9 @@ export function reviewByName(
   if (needsReview && !SETTLED_BY_NAME.has(reviewReason)) return { needsReview, reviewReason };
   return { needsReview: reason !== null, reviewReason: reason };
 }
+
+/** Several episodes in a row. */
+type Run = EpisodeNumber & { episodeEnd: number };
 
 type Verdict =
   | { is: "place"; place: NamedPlace }
@@ -389,6 +401,75 @@ export function placesByName(
       : { is: "nothing" };
   };
 
+  /**
+   * The episodes that a file names one after another, although it has one number or none:
+   * "1x02 - The Mill - The Barn". Each part must be the name of one, and they must be in a row.
+   */
+  const runIn = (path: string, title: string, own: EpisodeNumber | null): Run | null => {
+    const later = saysLater(path);
+    const strong = matchesOf(title).filter((one) => one.isLater === later);
+    if (strong.some((one) => one.isSame)) return null;
+    const runs =
+      BETWEEN.map((between) =>
+        runsOf(
+          title.split(between).filter((part) => isTellingName(withoutShow(part, shows))),
+          later,
+        ),
+      ).find((found) => found.length > 0) ?? runsTogether(title, later);
+    const year = yearOf(path);
+    const narrow = [
+      (run: Run) => year !== undefined && byNumber.get(episodeKey(run))?.year === year,
+      (run: Run) => own !== null && episodeKey(run) === episodeKey(own),
+      (run: Run) => own !== null && run.season === own.season,
+    ];
+    return (
+      narrow
+        .map((fits) => runs.filter(fits))
+        .concat([runs])
+        .find((found) => found.length === 1)?.[0] ?? null
+    );
+  };
+
+  const runsOf = (parts: string[], later: boolean): Run[] => {
+    if (parts.length < 2) return [];
+    const hits = parts.map((part) => {
+      const strong = matchesOf(part).filter((one) => isStrong(one) && one.isLater === later);
+      const titled = strong.filter((one) => one.isTitle);
+      return new Set((titled.length > 0 ? titled : strong).map(({ at }) => episodeKey(at)));
+    });
+    if (hits.some((found) => found.size === 0)) return [];
+    return listed.flatMap(({ at }) => {
+      for (let length = parts.length; length > 1; length--) {
+        const keys = Array.from({ length }, (_, i) =>
+          episodeKey({ season: at.season, episode: at.episode + i }),
+        );
+        const inRun = hits.map((found) => keys.filter((key) => found.has(key)));
+        // A part such as the place can belong to all of them, but each needs one of its own.
+        if (
+          inRun.every((found) => found.length > 0) &&
+          keys.every((key) => inRun.some((found) => found.length === 1 && found[0] === key))
+        )
+          return [{ ...at, episodeEnd: at.episode + length - 1 }];
+      }
+      return [];
+    });
+  };
+
+  /** The same for two names without anything between them. */
+  const runsTogether = (title: string, later: boolean): Run[] => {
+    const whole = spellAll(formsOf(title, shows).whole);
+    return listed.flatMap(({ at, forms }) => {
+      const next = byNumber.get(episodeKey({ season: at.season, episode: at.episode + 1 }))?.forms;
+      if (!next || forms.isLater !== later || next.isLater !== later) return [];
+      if (forms.whole.words.length === 0 || next.whole.words.length === 0) return [];
+      const both: Name = {
+        words: [...new Set([...forms.whole.words, ...next.whole.words])],
+        numbers: [...forms.whole.numbers, ...next.whole.numbers].toSorted(),
+      };
+      return isSameName(whole, both) ? [{ ...at, episodeEnd: at.episode + 1 }] : [];
+    });
+  };
+
   const judge = (video: NamedVideo): Verdict => {
     const numbers = parseEpisode(video.path);
     if (!numbers) return { is: "nothing" };
@@ -397,6 +478,15 @@ export function placesByName(
     const title = after ?? before;
     if (title === null) return { is: "nothing" };
     if (numbers.episodeEnd !== null) return placeRun(video.path, title, own, numbers.episodeEnd);
+    const run = runIn(video.path, title, own);
+    if (run) {
+      const { episodeEnd, ...first } = run;
+      return place(
+        first,
+        episodeKey(first) === episodeKey(own) ? null : "other-number",
+        episodeEnd,
+      );
+    }
     const isOwn = ({ at }: Match) => episodeKey(at) === episodeKey(own);
     const matches = matchesOf(title, own);
     const mine = matches.find(isOwn);
@@ -439,6 +529,10 @@ export function placesByName(
     return otherwise ? { is: "place", place: otherwise } : { is: "nothing" };
   };
 
+  const keysOf = ({ season, episode, episodeEnd }: NamedPlace) =>
+    Array.from({ length: (episodeEnd ?? episode) - episode + 1 }, (_, i) =>
+      episodeKey({ season, episode: episode + i }),
+    );
   const places = new Map<string, NamedPlace>();
   const open = new Map<string, Extract<Verdict, { is: "open" }>>();
   const unnumbered: NamedVideo[] = [];
@@ -451,7 +545,7 @@ export function placesByName(
 
   // Where several episodes have one name, another video can have the first of them already.
   const taken = new Set(
-    [...places.values()].flatMap((one) => (one.reason === "other-name" ? [] : [episodeKey(one)])),
+    [...places.values()].flatMap((one) => (one.reason === "other-name" ? [] : keysOf(one))),
   );
   for (const [id, { matches, otherwise }] of open) {
     const left = matches.filter(({ at }) => !taken.has(episodeKey(at)));
@@ -471,6 +565,11 @@ export function placesByName(
     }
     const { stem } = splitPath(video.path);
     const title = ` ${stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
+    const run = runIn(video.path, title, null);
+    if (run) {
+      places.set(video.id, { ...run, reason: null });
+      continue;
+    }
     const same = matchesOf(title).filter(
       (one) => one.isTitle && one.isLater === saysLater(video.path),
     );

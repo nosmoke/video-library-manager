@@ -111,6 +111,39 @@ describe("the name of an episode decides", () => {
     expect(run("Mills S05E03-E04 Something + The Glass Barn.mkv")).toBeUndefined();
   });
 
+  test("a file with one number that names several episodes has all of them", () => {
+    const at = (path: string, season: number | null = 1, episode: number | null = 1) => {
+      const place = placesByName(["Mills"], episodes, [{ id: "a", path, season, episode }]).get(
+        "a",
+      );
+      return place && [place.season, place.episode, place.episodeEnd, place.reason];
+    };
+    expect(at("Mills - 1x01 - The Red Mill - The Glass Barn (1080p).mp4")).toEqual([1, 1, 2, null]);
+    expect(at("Mills - 1x05 - The Periscopes House - The Undergruond House (1080p).mp4")).toEqual([2, 2, 3, "other-number"]); // prettier-ignore
+    expect(at("Mills 1x05 The Red Mill & The Glass Barn.mp4")).toEqual([1, 1, 2, "other-number"]);
+    expect(at("Mills - The Red Mill - The Glass Barn.mp4", null, null)).toEqual([1, 1, 2, null]);
+    // Not in a row, or only one of them is known.
+    expect(at("Mills - 1x01 - The Red Mill - Timber Workshops.mp4")?.[2]).toBeNull();
+    expect(at("Mills - 1x01 - The Red Mill - Something Else.mp4")?.[2]).toBeNull();
+  });
+
+  test("files that are numbered by pairs of episodes", () => {
+    const pairs = list(
+      [1, 1, "The Lost Kite"], [1, 2, "Baking With Ben"], [1, 3, "Ben on Ice"], [1, 4, "Rosa's Lost Tooth"],
+      [1, 5, "Judge Ben"], [1, 6, "Umpire Ben"],
+    ); // prettier-ignore
+    const videos = [
+      "Kite Street - 1x01 - The Lost Kite - Baking with Ben.mp4",
+      "Kite Street - 1x02 - Ben on Ice - Rosas Lost Tooth.mp4",
+      "Kite.Street.S01E03.Judge.Ben.Umpire.Ben.1080p.WEB-DL.mp4",
+    ].map((path, i) => ({ id: String(i), path, season: 1, episode: i + 1 }));
+    expect([...placesByName(["Kite Street"], pairs, videos).values()]).toEqual([
+      { season: 1, episode: 1, episodeEnd: 2, reason: null },
+      { season: 1, episode: 3, episodeEnd: 4, reason: "other-number" },
+      { season: 1, episode: 5, episodeEnd: 6, reason: "other-number" },
+    ]);
+  });
+
   test("a video without numbers gets those of its name", () => {
     expect(find("Mills - The Glass Barn.mkv")).toEqual([1, 2, null]);
     expect(find("03 - Mills - Timber Workshops.mkv")).toEqual([3, 5, null]);
@@ -163,6 +196,16 @@ describe("marks of videos that become other episodes", () => {
     expect(marksAfterMove(marks, files, new Map([["a", to(2)]])).watched).toEqual({});
     const unseen = item({ watched: { s1e3: 9, "f:c": 9 } });
     expect(marksAfterMove(unseen, files, new Map([["a", to(2)]])).watched).toEqual({});
+  });
+
+  test("a file that turns out to have two episodes marks both", () => {
+    const places = new Map([
+      ["a", { season: 1, episode: 1, episodeEnd: 2 }],
+      ["b", { season: 1, episode: 3, episodeEnd: 4 }],
+    ]);
+    const files = [file("a", 1), file("b", 2)];
+    const change = marksAfterMove(item({ watched: { s1e2: 5, "f:b": 5 } }), files, places);
+    expect(change.watched).toEqual({ s1e2: null, s1e3: 5, s1e4: 5 });
   });
 
   test("the place where somebody stopped goes along", () => {

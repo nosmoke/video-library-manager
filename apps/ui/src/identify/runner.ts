@@ -1063,7 +1063,7 @@ export class Runner {
       if (!place) continue;
       const { reason, ...numbers } = place;
       const isKnown = link.season === place.season && link.episode === place.episode;
-      if (!isKnown || reason !== null) Object.assign(link, numbers);
+      if (!isKnown || reason !== null || place.episodeEnd !== null) Object.assign(link, numbers);
       Object.assign(link, reviewByName(link, reason));
     }
   }

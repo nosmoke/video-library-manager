@@ -309,9 +309,15 @@ const useListOf = (titleId: string | null): EpisodeList | null =>
 
 /** What the list calls the episode that a video is now, beside the number in its file name. */
 function InList({ list, file }: { list: EpisodeList | null; file: FileEntry }) {
-  const name = list?.episodes.find(
-    ({ season, episode }) => season === file.season && episode === file.episode,
-  )?.name;
+  const last = file.episodeEnd ?? file.episode ?? 0;
+  const name = list?.episodes
+    .filter(
+      ({ season, episode }) =>
+        season === file.season && episode >= (file.episode ?? 0) && episode <= last,
+    )
+    .map((one) => one.name)
+    .filter(Boolean)
+    .join(" + ");
   const inName = parseEpisode(file.path);
   return (
     <p className="in-list">
