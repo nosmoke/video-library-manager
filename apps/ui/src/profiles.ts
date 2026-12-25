@@ -22,6 +22,7 @@ import {
   type Profile,
   type ProfileItems,
   type ProfileLimits,
+  type Span,
   type Stop,
   type UnclearCopy,
   type ViewableFile,
@@ -31,9 +32,11 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  countRecords,
   deleteField,
   doc,
   getDocs,
+  getDocsFromCache,
   limit,
   onSnapshot,
   orderBy,
@@ -47,6 +50,7 @@ import {
   writeBatch,
   type Firestore,
   type FirestoreError,
+  type QuerySnapshot,
   type WriteBatch,
 } from "./metered.ts";
 import { followRecords } from "./synced-records.ts";
@@ -407,6 +411,49 @@ export async function readHistory(
   });
   const last: unknown = page.docs.at(-1)?.get("startedAt");
   return { entries, next: page.size === count && typeof last === "number" ? last : null };
+}
+
+const readEntries = (page: QuerySnapshot): HistoryEntry[] =>
+  page.docs.flatMap((record) => historyEntrySchema.safeParse(record.data()).data ?? []);
+
+/** A viewing that another device was still adding when this one looked may have changed since. */
+const MAY_CHANGE_MS = 24 * 60 * 60_000;
+
+/**
+ * All viewings of a span. Those that this device has already are not read again: it asks for the
+ * newer ones, and for how many there are. Only when that differs, because some were removed or came
+ * back from a backup, does it read the whole span. `isCurrent` is false without a connection.
+ */
+export async function readViewings(
+  profile: ProfileRef,
+  { from, to }: Span,
+): Promise<{ entries: HistoryEntry[]; isCurrent: boolean }> {
+  const since = (start: number) =>
+    query(historyOf(profile), where("startedAt", ">=", start), where("startedAt", "<", to));
+  const span = since(from);
+  const saved = await getDocsFromCache(span);
+  if (saved.size > 0) {
+    const newest = Math.max(...saved.docs.map((one) => Number(one.get("startedAt"))));
+    try {
+      const [count] = await Promise.all([
+        countRecords(span),
+        getDocs(since(Math.max(from, newest - MAY_CHANGE_MS))),
+      ]);
+      const all = await getDocsFromCache(span);
+      if (all.size === count) return { entries: readEntries(all), isCurrent: true };
+    } catch (error) {
+      console.warn("The history could not be updated", error);
+      return { entries: readEntries(saved), isCurrent: false };
+    }
+  }
+  const all = await getDocs(span);
+  return { entries: readEntries(all), isCurrent: !all.metadata.fromCache };
+}
+
+/** When the oldest viewing began, or null without any. */
+export async function firstViewing(profile: ProfileRef): Promise<number | null> {
+  const found = await getDocs(query(historyOf(profile), orderBy("startedAt"), limit(1)));
+  return readEntries(found)[0]?.startedAt ?? null;
 }
 
 /** Removes one viewing. Whether the video counts as watched does not change. */

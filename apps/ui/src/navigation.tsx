@@ -146,7 +146,7 @@ const ALL_PAGES: Page[] = [
     label: "History",
     icon: ICONS.history,
     goKey: "h",
-    render: () => <HistoryPage />,
+    render: ({ route }) => <HistoryPage route={route} />,
   },
   {
     id: "files",

@@ -270,7 +270,9 @@ test("the arrow keys reach everything on every page", async ({ page }) => {
     ..."title/m1 title/show title/web title/song file/loose file/ignored".split(" "),
     ..."movies series web-series music other".split(" ").map((id) => `${id}?show=wall`),
     ..."pick search?q=a performer/Band album/Album".split(" "),
-    ..."missing discs favorites wishlist history files ignored review identification".split(" "),
+    ..."missing discs favorites wishlist history history/statistics files ignored review identification".split(
+      " ",
+    ),
     ..."this-pc backup usage settings about".split(" "),
   ];
   const missed: Record<string, string[]> = {};

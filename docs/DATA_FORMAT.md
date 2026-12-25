@@ -294,6 +294,10 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   that is not identified. Before 0.9.12 it had the key of the video. It is saved in the
   batch that completes the viewing, so it costs one write at most. It counts only for its `fileId`, and
   only while it is later than the time in `watched`; read it with `stopOf`. Finishing removes it.
+- Statistics have no records. `statistics.ts` works them out from `history/`, one year at a time. A device
+  has most of it already, so `readViewings` asks only for newer viewings and for how many there are, and
+  reads the year again when that number differs. A completed viewing can be short, when the person jumped
+  to the end, so look at `watchedSeconds` too.
 - MPC reports its real position, and that decides whether the watched threshold was reached. For
   other players, the time they were open does.
 
