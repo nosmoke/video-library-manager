@@ -169,6 +169,53 @@ test("a list in a form is passed by, and Enter opens it", async ({ page }) => {
   await expect(sort).not.toHaveValue(before);
 });
 
+/** Whether the app keeps the browser from acting on this. */
+const isTaken = (page: Page, type: "keydown" | "contextmenu", keys: object = {}) =>
+  page.evaluate(
+    ([name, init]) => {
+      const options = { ...init, bubbles: true, cancelable: true };
+      const event =
+        name === "keydown" ? new KeyboardEvent(name, options) : new MouseEvent(name, options);
+      document.activeElement!.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
+    [type, keys] as const,
+  );
+
+test("the browser's print, save and right-click menu never open", async ({ page }) => {
+  const print = { key: "p", code: "KeyP", ctrlKey: true };
+  const save = { key: "s", code: "KeyS", ctrlKey: true };
+  const expectNone = async () => {
+    for (const keys of [print, save]) {
+      expect(await isTaken(page, "keydown", keys)).toBe(true);
+      const { key } = keys;
+      const shifted = { ...keys, key: key.toUpperCase(), shiftKey: true };
+      expect(await isTaken(page, "keydown", shifted)).toBe(true);
+      expect(await isTaken(page, "keydown", { ...keys, key: "פ" })).toBe(true); // Hebrew
+    }
+    expect(await isTaken(page, "contextmenu")).toBe(true);
+  };
+  await go(page, "title/m1");
+  await expectNone();
+  await page.getByRole("searchbox", { name: "Search" }).focus();
+  await expectNone();
+  for (const key of ["c", "v", "x", "a"]) {
+    const keys = { key, code: `Key${key.toUpperCase()}`, ctrlKey: true };
+    expect(await isTaken(page, "keydown", keys)).toBe(false);
+  }
+  await page.locator("main").focus();
+  await page.keyboard.press("m");
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  await expectNone();
+  await page.keyboard.press("Escape");
+  expect(played).toEqual([]);
+
+  // P alone still plays.
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await page.keyboard.press("p");
+  await expect.poll(() => played).toHaveLength(1);
+});
+
 /** What the arrows never get to, from wherever they start on this page or in the open dialog. */
 const unreached = (page: Page) =>
   page.evaluate(async () => {
