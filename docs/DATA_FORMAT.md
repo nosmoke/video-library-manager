@@ -229,6 +229,10 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - `films` is a map from the number of a film series in TMDB to its movies; see `packFilms`. Only the
   index has these lists. The runner fetches them again after a week, going by the time inside, and
   removes those that no title needs.
+- `modifiedAt` of a file is in its entry since 0.9.33. A scan adds it to older entries from the list of
+  files on disk. That writes only the index, because the records in `files/` have it already. An older
+  app drops it when it writes an entry, and the next scan adds it again.
+- "New" and the order "File date" go by the earlier of `modifiedAt` and `addedAt`; see `cameAt`.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
 
 ## Discs

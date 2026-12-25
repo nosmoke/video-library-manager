@@ -4,6 +4,7 @@ import {
   backgroundRoom,
   checkChange,
   placeKey,
+  shardOf,
   shortTracks,
   unpackFile,
   type Change,
@@ -41,6 +42,8 @@ class World {
   batches: number[] = [];
   contentReads = 0;
   scanned: string[] = [];
+  /** The index records that got dates. */
+  dated: string[] = [];
   used = { ...NO_COUNTS };
   resetsAt = new Date("2026-12-24T08:00:00Z");
   hold: Promise<void> | null = null;
@@ -140,6 +143,13 @@ class World {
           this.batches.push(tracks.size);
           for (const [id, found] of tracks)
             this.database.set(id, { ...this.database.get(id)!, ...shortTracks(found) });
+          scanner.setLibrary(new Map(this.database));
+        },
+        saveDates: async (shard, dates) => {
+          this.dated.push(shard);
+          for (const [id, modifiedAt] of dates)
+            this.database.set(id, { ...this.database.get(id)!, modifiedAt });
+          this.used.writes += 1;
           scanner.setLibrary(new Map(this.database));
         },
         remove: async (ids) => {
@@ -427,6 +437,32 @@ test("new videos are saved with their audio tracks and subtitles", async () => {
   expect(world.tracksRead).toEqual([]);
 });
 
+test("a scan adds the dates of files that an older version left out, once", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy", "c.mkv": "zzz" };
+  await world.scan();
+  const dates = () => [...world.database.values()].map(({ modifiedAt }) => modifiedAt);
+  const expected = dates();
+  expect(expected).not.toContain(null);
+  expect(world.dated).toEqual([]);
+
+  for (const [id, file] of world.database) world.database.set(id, { ...file, modifiedAt: null });
+  world.scanner.setLibrary(new Map(world.database));
+  world.opened = [];
+  // Without room, the scan still ends, and a later one does it.
+  world.used.writes = 20_000;
+  expect(await world.scan()).toMatchObject({ added: 0, problems: [] });
+  expect(world.dated).toEqual([]);
+  world.used.writes = 0;
+  expect(await world.scan()).toMatchObject({ added: 0, problems: [] });
+  expect(dates()).toEqual(expected);
+  expect(world.opened).toEqual([]);
+  expect(world.dated.length).toBe(new Set([...world.database.keys()].map(shardOf)).size);
+
+  world.dated = [];
+  await world.scan();
+  expect(world.dated).toEqual([]);
+});
+
 test("videos from an older version get their tracks after they are identified", async () => {
   world.oldVersion = true;
   world.disks["D:\\V"] = { "a.mkv": "x", "b.mpg": "yy" };
@@ -658,7 +694,7 @@ test("a rescan keeps what identification and the person decided", () => {
   const change = { kind: "updated", id: "i", rootId: "r", path: "b.mkv", facts } as const;
   const how = { moved: true, returned: false };
   const moved = applyChange({ ...change, ...how, replaced: false }, before, 9)!;
-  expect(moved.entry).toEqual({ ...before, path: "b.mkv" });
+  expect(moved.entry).toEqual({ ...before, path: "b.mkv", modifiedAt: 1 });
   expect(moved.record).not.toHaveProperty("durationSeconds");
   expect(moved.record).not.toHaveProperty("titleId");
   // Another video in the same place has another running time.

@@ -27,10 +27,10 @@ const files = new Map(
   [...titles.keys()].map((id, i) => [
     id,
     fileSchema.parse({
-      rootId: "root", path: `${id}.mkv`, titleId: id, size: 1, modifiedAt: 1, fingerprint: id,
+      rootId: "root", path: `${id}.mkv`, titleId: id, size: 1, fingerprint: id,
       type: id === "harbor" ? "episode" : "movie",
-      // The first is the newest.
-      addedAt: 1_700_000_000_000 - i * 86_400_000, updatedAt: 1,
+      // The first is the newest. A scan found all of them at once.
+      modifiedAt: 1_700_000_000_000 - i * 86_400_000, addedAt: 1_700_000_000_000, updatedAt: 1,
       ...(id === "harbor" && { season: 1, episode: 1 }),
     }),
   ]),

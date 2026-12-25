@@ -33,7 +33,7 @@ const { items } = buildCatalog(
         titleId: name,
         type: kind === "series" ? "episode" : "movie",
         size: 1,
-        modifiedAt: 1,
+        modifiedAt: 1000 + i * 1000,
         fingerprint: name,
         addedAt: 1000 + i * 1000,
         updatedAt: 1,
