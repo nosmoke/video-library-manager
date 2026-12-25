@@ -1,4 +1,4 @@
-//! MP4, MOV and M4V, which are made of boxes inside boxes (ISO/IEC 14496-12).
+//! MP4, MOV, M4V and M4A, which are made of boxes inside boxes (ISO/IEC 14496-12).
 
 use super::{dolby, invalid, text, Audio, Subtitles, Tracks};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -203,7 +203,13 @@ fn audio_format(name: &[u8], format: &[u8]) -> (Option<&'static str>, Option<u32
         b"dtsc" => (Some("DTS"), stated),
         b"dtsh" | b"dtsl" | b"dtse" => (Some("DTS-HD"), stated),
         b"mlpa" => (Some("TrueHD"), None),
-        b"alac" => (Some("ALAC"), stated),
+        b"alac" => {
+            // The details are in a box with the same name as the description around them.
+            let exact = inside(format.get(8..).unwrap_or_default(), b"alac")
+                .and_then(|data| Some(u32::from(*data.get(13)?)))
+                .filter(|&count| count > 0);
+            (Some("ALAC"), exact.or(stated))
+        }
         b"fLaC" => (Some("FLAC"), stated),
         b"Opus" => (Some("Opus"), stated),
         b".mp3" => (Some("MP3"), stated),
@@ -307,9 +313,9 @@ fn elementary(data: &[u8]) -> (Option<&'static str>, Option<u32>) {
                     .get(at..)
                     .unwrap_or_default()
                     .iter()
-                    .take(8)
-                    .fold((0u64, 0), |(all, count), byte| {
-                        (all << 8 | u64::from(*byte), count + 8)
+                    .take(16)
+                    .fold((0u128, 0), |(all, count), byte| {
+                        (all << 8 | u128::from(*byte), count + 8)
                     });
                 return (codec, aac_channels(bits));
             }
@@ -319,19 +325,43 @@ fn elementary(data: &[u8]) -> (Option<&'static str>, Option<u32>) {
     (codec, None)
 }
 
-fn aac_channels((bits, count): (u64, u32)) -> Option<u32> {
+/// Reads an AudioSpecificConfig (ISO/IEC 14496-3).
+fn aac_channels((bits, count): (u128, u32)) -> Option<u32> {
     let mut left = count;
     let mut take = |length: u32| {
         left = left.checked_sub(length)?;
         Some(bits >> left & ((1 << length) - 1))
     };
-    if take(5)? == 31 {
+    let kind = take(5)?;
+    if kind == 31 {
         take(6)?;
     }
     if take(4)? == 15 {
         take(24)?;
     }
     match take(4)? as u32 {
+        // A list of its own, such as for 5.1 with speakers at the sides.
+        0 if kind == 2 => {
+            take(1)?;
+            if take(1)? == 1 {
+                take(14)?;
+            }
+            take(1 + 4 + 2 + 4)?;
+            let speakers = take(4)? + take(4)? + take(4)?;
+            let bass = take(2)?;
+            take(3 + 4)?;
+            for length in [4, 4, 3] {
+                if take(1)? == 1 {
+                    take(length)?;
+                }
+            }
+            let mut channels = bass as u32;
+            for _ in 0..speakers {
+                channels += if take(1)? == 1 { 2 } else { 1 };
+                take(4)?;
+            }
+            Some(channels).filter(|&count| count > 0)
+        }
         count @ 1..=6 => Some(count),
         7 | 12 | 14 => Some(8),
         11 => Some(7),
@@ -342,6 +372,49 @@ fn aac_channels((bits, count): (u64, u32)) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channels_of_aac_are_counted_also_without_a_number_for_them() {
+        // Written by ffmpeg for stereo, 5.1, 5.1 with side speakers, 7.1 (wide) and four speakers.
+        for (config, expected) in [
+            (&[0x11_u8, 0x90, 0x56, 0xE5, 0x00][..], Some(2)),
+            (&[0x11, 0xB0, 0x56, 0xE5, 0x00], Some(6)),
+            (
+                &[0x11, 0x80, 0x04, 0xC8, 0x44, 0x00, 0x20, 0x00, 0xC4, 0x0D],
+                Some(6),
+            ),
+            (
+                &[
+                    0x11, 0x80, 0x04, 0xC8, 0x48, 0x00, 0x20, 0x00, 0xC6, 0x40, 0x0D,
+                ],
+                Some(8),
+            ),
+            (
+                &[0x11, 0x80, 0x04, 0xC4, 0x04, 0x00, 0x21, 0x10, 0x0D],
+                Some(4),
+            ),
+            (&[0x11, 0x80, 0x04], None),
+        ] {
+            let bits = config.iter().fold((0u128, 0), |(all, count), byte| {
+                (all << 8 | u128::from(*byte), count + 8)
+            });
+            assert_eq!(aac_channels(bits), expected, "{config:02X?}");
+        }
+    }
+
+    #[test]
+    fn channels_of_alac_come_from_its_details() {
+        // iTunes states 2 channels in the description, whatever there are.
+        let mut format = vec![0; 36];
+        format[4..8].copy_from_slice(b"alac");
+        format[25] = 2;
+        format.extend(b"\0\0\0\x24alac\0\0\0\0\0\0\x10\0\0\x10\x28\x0A\x0E\x06");
+        assert_eq!(audio_format(b"alac", &format), (Some("ALAC"), Some(6)));
+        assert_eq!(
+            audio_format(b"alac", &format[..36]),
+            (Some("ALAC"), Some(2))
+        );
+    }
 
     #[test]
     fn atmos_is_told_by_the_details_of_dolby_digital_plus() {

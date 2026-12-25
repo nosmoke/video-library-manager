@@ -29,6 +29,12 @@ const TRACKS = {
   subtitles: [],
 };
 
+/** Music is in stereo, unless its name says otherwise. */
+const tracksOf = (path: string) =>
+  path.endsWith(".m4a") && !path.includes("Atmos")
+    ? { ...TRACKS, audio: [{ ...TRACKS.audio[0]!, channels: 2 }] }
+    : { ...TRACKS, audio: [{ ...TRACKS.audio[0]!, atmos: path.includes("Atmos.m4a") }] };
+
 /**
  * Answers the interface's native commands from real folders of this computer,
  * so that scanning can be tested against the emulators without Windows. The
@@ -67,7 +73,7 @@ export async function standInForNative(
     pick_folder: nextFolder,
     async list_videos({ folder }) {
       const entries = await readdir(folder, { recursive: true, withFileTypes: true });
-      const isVideo = listsDiscs() ? /\.(mkv|mp4)$/ : /\.(mkv|mp4|VOB)$/;
+      const isVideo = listsDiscs() ? /\.(mkv|mp4|m4a)$/ : /\.(mkv|mp4|VOB)$/;
       const videos = entries.filter((entry) =>
         entry.isFile() ? isVideo.test(entry.name) : listsDiscs() && entry.name === "VIDEO_TS",
       );
@@ -90,7 +96,7 @@ export async function standInForNative(
           durationSeconds: 3725,
           width: 1920,
           height: 1080,
-          tracks: TRACKS,
+          tracks: tracksOf(path),
         })),
       ),
     async read_tracks({ folder, paths }) {
@@ -100,7 +106,7 @@ export async function standInForNative(
       };
       const videos = files.map(({ path }) => path);
       return {
-        tracks: paths.map(() => TRACKS),
+        tracks: paths.map(tracksOf),
         reached: paths.map((path) => videos.includes(path)),
         videos,
         subtitles,

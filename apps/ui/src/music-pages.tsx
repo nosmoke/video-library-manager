@@ -12,7 +12,7 @@ import {
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
 import { useCatalog, useRecord } from "./catalog.ts";
-import { Facts } from "./facts.tsx";
+import { AUDIO_ONLY, Facts } from "./facts.tsx";
 import { Grid } from "./grid.tsx";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -166,6 +166,7 @@ function Videos({
               <Facts
                 facts={[
                   withPerformer && video.performer,
+                  video.isAudioOnly && AUDIO_ONLY,
                   video.year,
                   video.durationSeconds && formatDuration(video.durationSeconds),
                   quality(video.height),
