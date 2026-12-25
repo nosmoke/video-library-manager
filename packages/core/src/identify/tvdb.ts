@@ -45,8 +45,8 @@ const pageSchema = z.object({
 const MOST_PAGES = 20;
 
 const REFUSED =
-  "TheTVDB did not accept the key. A new key may have to be approved by TheTVDB first. A key for " +
-  "“End-User Subscriptions” does not work here, because it needs a paid PIN.";
+  "TheTVDB did not accept the key. It may have expired, or TheTVDB may still have to approve it. A " +
+  "key for “End-User Subscriptions” does not work here, because it needs a paid PIN.";
 
 export type Tvdb = ReturnType<typeof createTvdb>;
 
