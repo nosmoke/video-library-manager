@@ -96,6 +96,13 @@ allowed account can read these counts, so the rules refuse any field that is not
   it to files, titles or the index. Pages compare the titles with the file names when shown, so a
   refresh is one write, and removing the record leaves nothing behind. Ignore it when `isCurrent` says
   that it is too old.
+- `tvdb` of a series is null when nobody looked for it in TheTVDB. With an `id`, `episodes/` and
+  `outline` are from there, and so are the numbers of its files and marks. Never write a list from
+  another source to it, because that one can number the episodes differently. With a null `id`, there was
+  no better list, and `videos` is how many videos were in no list, because with more it is worth another
+  look. The index holds the `id` as text, or else `videos` as a number. Show `TvdbCredit` with the list.
+- Change the list of a series to another source only with `switchList`. It moves the numbers of files,
+  also those that a person gave, and the keys in `watched` and `stopped`, or refuses.
 - `song` of a music video is null when nobody looked, and the runner then does so once. The index holds
   the name of the album, "" when none is known. `overview` is then a text from Wikipedia, and must be
   shown with the link in `song.page`. With `isCover`, the article is about the original, so `song` has
@@ -111,7 +118,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
-- `tmdb.refreshAt` says when a title is fetched again, or `tvmaze.refreshAt` when it is not in TMDB. The
+- `tmdb.refreshAt` says when a title is fetched again, `tvmaze.refreshAt` when it is not in TMDB, or
+  `tvdb.refreshAt` when it is in neither. The
   runner queries them once a day.
 - `posterPath` is short: with a slash in front it is TMDB's, with a number TVmaze's, and `album:` or
   `single:` begins that of a cover, which only the index has. See `posterAddress`.
@@ -127,7 +135,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   there is no rating.
 - `settings/shared` holds the person's own TMDB key, so the website can look up titles too. The
   Claude API key, if any, stays in Windows Credential Manager. `tmdbForClaude` says whether Claude may
-  see the titles and years that TMDB found. `youtubeKey` is there for the same reason.
+  see the titles and years that TMDB found. `youtubeKey` is there for the same reason, and
+  so is `tvdbKey`, which only the Windows app uses.
 - Only one file of a title without a poster gets a still image.
 
 ## Ignored videos

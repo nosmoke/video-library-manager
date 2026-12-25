@@ -1,6 +1,7 @@
 /** The one runner of this app, connected to Claude Code, TVmaze, TMDB and the database. */
 import {
   createTmdb,
+  createTvdb,
   createTvmaze,
   createWikipedia,
   createYoutube,
@@ -41,6 +42,7 @@ import {
   saveRetried,
   saveSongs,
   saveStills,
+  saveTvdb,
   saveYoutube,
   setConcerts,
   setWebSeries,
@@ -88,6 +90,7 @@ function backendFor(store: Store): Backend {
         concertsCheckedAt,
         namesCheckedAt,
         youtubeKey,
+        tvdbKey,
       } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
       return {
@@ -98,6 +101,7 @@ function backendFor(store: Store): Backend {
         findConcerts: mustFindConcerts(concertsCheckedAt),
         findNames: namesCheckedAt === null,
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
+        tvdb: tvdbKey === null ? null : createTvdb(tvdbKey),
       };
     },
     async rootNames() {
@@ -176,6 +180,7 @@ function backendFor(store: Store): Backend {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);
     },
+    saveTvdb: (titleId, list, files) => saveTvdb(store, titleId, list, files),
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveFilms: (lists) => saveFilms(store, lists),
     youtubeDue: () => youtubeToRefresh(store, 50),

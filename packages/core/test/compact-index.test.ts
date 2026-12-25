@@ -63,6 +63,7 @@ test("a title survives packing", () => {
     isWeb: false,
     isConcert: false,
     youtube: null,
+    tvdb: null,
     kind: "series",
     name: "שטיסל",
     originalName: null, // same as the shown name
@@ -193,4 +194,12 @@ test("the index says which list in YouTube a web series has, or why it has none"
   expect(inIndex({ youtube: { listId: "PL1" } })).toBe("PL1");
   expect(inIndex({ youtube: { listId: null, videos: 3 } })).toBe(3);
   expect(inIndex({ youtube: { listId: null }, userFields: ["youtube"] })).toBe("");
+});
+
+test("the index says which series in TheTVDB the episodes are from, or that it had no better list", () => {
+  const inIndex = (tvdb: object | null) =>
+    unpackTitle(packTitle(titleSchema.parse({ ...title, tvdb }))).tvdb;
+  expect(inIndex({ id: 12 })).toBe("12");
+  expect(inIndex({ id: null, videos: 3 })).toBe(3);
+  expect(inIndex(null)).toBeNull();
 });

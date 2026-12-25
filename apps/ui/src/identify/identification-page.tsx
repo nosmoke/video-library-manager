@@ -1,4 +1,11 @@
-import { CLAUDE_MODELS, createTmdb, createYoutube, type LocalSettings } from "@vlm/core";
+import {
+  CLAUDE_MODELS,
+  createTmdb,
+  createTvdb,
+  createYoutube,
+  TVDB_ADDRESS,
+  type LocalSettings,
+} from "@vlm/core";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { isBackupStep, useBackupState } from "../backup.ts";
 import { services } from "../firebase.ts";
@@ -27,6 +34,7 @@ const WORKING = {
   identifying: "Identifying videos",
   discs: "Adding what you have on disc",
   grouping: "Looking for web series and concerts",
+  completing: "Looking for missing episode lists in TheTVDB",
   stills: "Making still images",
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
@@ -48,7 +56,8 @@ const time = new Intl.DateTimeFormat(undefined, {
 export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
-  const { working, done, total, problem, retryAt, waitsForScan, youtubeProblem } = useRunnerState();
+  const { working, done, total, problem, retryAt, waitsForScan, youtubeProblem, tvdbProblem } =
+    useRunnerState();
   const { step } = useBackupState();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
@@ -195,6 +204,48 @@ export function IdentificationPage() {
       <p className="hint">
         When the title, the year and the length do not settle it, Claude sees the titles and years
         that TMDB found, and nothing else from TMDB.
+      </p>
+
+      <h2>TheTVDB</h2>
+      <p>
+        Optional. With a key of your own, the app looks in{" "}
+        <a href={TVDB_ADDRESS} target="_blank" rel="noreferrer">
+          TheTVDB
+        </a>{" "}
+        for the episodes of each series that has videos without a place in its list, also of those
+        that are in your library already. It uses that list only when more of your videos are in it.
+        TheTVDB decides whether a key is free. Choose “Negotiated Contract”, because a key for
+        “End-User Subscriptions” needs a paid PIN. The key is saved in your library, so your other
+        PCs can use it too.
+      </p>
+      <div className="buttons">
+        <button onClick={() => void openLink(`${TVDB_ADDRESS}/api-information`)}>
+          Read the terms
+        </button>
+        <button onClick={() => void openLink(`${TVDB_ADDRESS}/api-information/signup`)}>
+          Create a key
+        </button>
+      </div>
+      <SecretField
+        label="TheTVDB key"
+        saved={Boolean(settings?.tvdbKey)}
+        save={async (key) => {
+          if (!store) return;
+          if (key) await createTvdb(key).check();
+          await changeSharedSettings(store, { tvdbKey: key });
+          identifier.tvdbChanged();
+        }}
+      />
+      {tvdbProblem && settings?.tvdbKey && (
+        <p role="alert">
+          {tvdbProblem} Episodes that were found with it stay as they are, but their lists are not
+          updated.
+        </p>
+      )}
+      <p className="hint">
+        Only the names and numbers of series are sent to TheTVDB, and nothing from TheTVDB goes to
+        Claude. What you have watched and what you corrected stays with its episode, also where
+        TheTVDB numbers the episodes in another way.
       </p>
 
       <h2>YouTube</h2>

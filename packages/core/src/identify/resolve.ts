@@ -213,7 +213,8 @@ export function withoutDetails(title: Title, now: number): Title {
     tmdb: null,
     tvmaze: null,
     filmSeries: title.filmSeries?.tmdbId ? null : title.filmSeries,
-    outline: null,
+    // The list from TheTVDB is still there.
+    outline: title.tvdb?.id ? title.outline : null,
     people: null,
     art: null,
     isEnded: false,
