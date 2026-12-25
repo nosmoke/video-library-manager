@@ -10,6 +10,8 @@ export const CAPABILITIES = [
   /** Reads the collection of DVD Profiler on this PC. */
   "dvd-profiler",
   "install-updates",
+  /** Album covers stay on this PC after they were shown once. */
+  "keep-covers",
   /** It has a window of its own, with a title bar. */
   "window",
 ] as const;

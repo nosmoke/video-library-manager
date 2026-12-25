@@ -1,15 +1,10 @@
-import {
-  CONCERT_LABEL,
-  WEB_SERIES_LABEL,
-  posterAddress,
-  type FileEntry,
-  type ReviewReason,
-} from "@vlm/core";
+import { CONCERT_LABEL, WEB_SERIES_LABEL, type FileEntry, type ReviewReason } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { services } from "../firebase.ts";
 import { ICONS } from "../icons.ts";
 import { setIgnored } from "../ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
+import { posterAddress } from "../picture-address.ts";
 import { can } from "../platform.ts";
 import { Icon } from "../shell.tsx";
 import { formatDuration, formatNumber, plural } from "../text.ts";

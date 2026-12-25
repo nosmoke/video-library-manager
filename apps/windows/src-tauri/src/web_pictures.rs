@@ -10,7 +10,7 @@ use image::{ImageReader, Limits, RgbImage};
 use reqwest::{
     dns::{Addrs, Name, Resolve, Resolving},
     header::CONTENT_TYPE,
-    redirect, Client,
+    redirect, Client, ClientBuilder,
 };
 use serde::Serialize;
 use std::{
@@ -41,7 +41,7 @@ pub struct WebPicture {
 /// The pictures of those pages that have one, in the same order.
 #[tauri::command]
 pub async fn web_pictures(pages: Vec<String>) -> Result<Vec<WebPicture>, String> {
-    let client = client().map_err(|error| error.to_string())?;
+    let client = client().build().map_err(|error| error.to_string())?;
     let tasks: Vec<_> = pages
         .into_iter()
         .take(MOST_PAGES)
@@ -66,7 +66,8 @@ pub async fn web_pictures(pages: Vec<String>) -> Result<Vec<WebPicture>, String>
     Ok(found)
 }
 
-fn client() -> reqwest::Result<Client> {
+/// Asks only public servers, and gives up after a while.
+pub(crate) fn client() -> ClientBuilder {
     Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent("video-library-manager")
@@ -79,11 +80,10 @@ fn client() -> reqwest::Result<Client> {
                 attempt.stop()
             }
         }))
-        .build()
 }
 
 /// An address made of numbers would go around the check of the names.
-fn is_allowed(address: &Url) -> bool {
+pub(crate) fn is_allowed(address: &Url) -> bool {
     address.scheme() == "https"
         && address.port().is_none()
         && matches!(address.host(), Some(Host::Domain(_)))
@@ -147,7 +147,11 @@ async fn picture_of(client: &Client, page: &str) -> Option<Vec<u8>> {
 }
 
 /// The kind of the content, the content, and the address that it is from.
-async fn fetch(client: &Client, address: Url, most: usize) -> Option<(String, Vec<u8>, Url)> {
+pub(crate) async fn fetch(
+    client: &Client,
+    address: Url,
+    most: usize,
+) -> Option<(String, Vec<u8>, Url)> {
     if !is_allowed(&address) {
         return None;
     }

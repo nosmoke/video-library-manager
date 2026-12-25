@@ -3,7 +3,6 @@ import {
   createTmdb,
   isShown,
   normalizeName,
-  posterAddress,
   sortFormats,
   titleFinder,
   tmdbKeyOf,
@@ -27,6 +26,7 @@ import { useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { notify, reportFailure } from "./notices.tsx";
 import { usePictureColors } from "./page-colors.ts";
+import { posterAddress } from "./picture-address.ts";
 import { can } from "./platform.ts";
 import { Poster, itemHref } from "./poster.tsx";
 import { go, href, replace, type Route } from "./route.ts";

@@ -44,6 +44,32 @@ test("the contents of a backup reach the native part as they are", async () => {
   expect(answer).toBe("the file has no name");
 });
 
+test("an album cover that is kept on this PC is shown from there", async () => {
+  const id = "0a1b2c3d-0000-4000-8000-000000000001"; // not an album
+  const folder = join(process.env.LOCALAPPDATA!, "io.github.nosmoke.videolibrarymanager", "covers");
+  const file = join(folder, `${id}.jpg`);
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(file, Buffer.from(png, "base64"));
+  /** With `crossOrigin`, it loads only if the page may read its colors. */
+  const loads = (name: string) =>
+    appPage().evaluate(async (address) => {
+      const image = Object.assign(new Image(), { crossOrigin: "anonymous", src: address });
+      return image.decode().then(
+        () => true,
+        () => false,
+      );
+    }, `http://cover.localhost/${name}`);
+  try {
+    expect(await loads(id)).toBe(true);
+    expect(await loads("no-album")).toBe(false);
+  } finally {
+    rmSync(file, { force: true });
+    rmSync(join(folder, `${id}.txt`), { force: true });
+  }
+});
+
 test("the title bar follows the theme", async () => {
   const page = appPage();
   const titleBar = () => call("plugin:window|theme", { label: "main" });

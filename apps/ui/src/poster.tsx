@@ -2,7 +2,6 @@ import {
   isDiscOnly,
   isFilmSeries,
   isMusicGroup,
-  posterAddress,
   type FilmSeries,
   type Item,
   type MusicGroup,
@@ -11,6 +10,7 @@ import {
 import { createContext, use, useState } from "react";
 import { useStill } from "./catalog.ts";
 import { ICONS } from "./icons.ts";
+import { posterAddress } from "./picture-address.ts";
 import { Icon } from "./shell.tsx";
 import { plural } from "./text.ts";
 import { href } from "./route.ts";
