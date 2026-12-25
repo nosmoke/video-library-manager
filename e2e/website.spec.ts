@@ -18,9 +18,7 @@ test("the owner signs in, and an empty database is prepared", async ({ page }) =
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
   await page.getByRole("button", { name: "Menu, now Home" }).click();
-  await expect(page.getByRole("contentinfo")).toHaveText(
-    `Website ${versions.web}Database ${versions.database}`,
-  );
+  await expect(page.getByRole("contentinfo")).toHaveText(`Website ${versions.web}`);
   await page.getByRole("button", { name: "Close" }).click();
   const [library, ...others] = await list("libraries");
   expect(others).toEqual([]);

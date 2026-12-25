@@ -60,7 +60,6 @@ export function InTopBar({ children }: { children: ReactNode }) {
 export function Shell({
   current,
   place,
-  databaseVersion,
   profile,
   children,
 }: {
@@ -68,7 +67,6 @@ export function Shell({
   current: string;
   /** Changes when something else is shown, which then starts at the top. */
   place: string;
-  databaseVersion: number | null;
   /** The button that shows and switches the profile. */
   profile: ReactNode;
   children: ReactNode;
@@ -114,7 +112,7 @@ export function Shell({
         <TopBarPlace value={own}>{children}</TopBarPlace>
       </main>
       <ScrollBar key={`scroll ${place}`} of={main} />
-      {useOverlay() === "menu" && <Menu current={current} databaseVersion={databaseVersion} />}
+      {useOverlay() === "menu" && <Menu current={current} />}
     </div>
   );
 }
@@ -136,7 +134,7 @@ function Steps() {
 }
 
 /** Every page, over the whole window: the ones to watch from in large letters, and the others below. */
-function Menu({ current, databaseVersion }: { current: string; databaseVersion: number | null }) {
+function Menu({ current }: { current: string }) {
   const { items } = useCatalog();
   const counts = useMemo(() => {
     const owned = items.filter((item) => item.owned);
@@ -182,25 +180,18 @@ function Menu({ current, databaseVersion }: { current: string; databaseVersion: 
           {hasLibrary && <EditingSwitch before={close} />}
         </div>
       </nav>
-      <Versions databaseVersion={databaseVersion} />
+      <Versions />
     </Dialog>
   );
 }
 
-export function Versions({
-  databaseVersion,
-  link,
-}: {
-  databaseVersion: number | null;
-  link?: boolean;
-}) {
+export function Versions({ link }: { link?: boolean }) {
   return (
     <footer>
       {link && <UpdateButton />}
       <span>
         {platform === "windows" ? "Windows app" : "Website"} {appVersion}
       </span>
-      {databaseVersion !== null && <span>Database {databaseVersion}</span>}
       {link && <a href="#/about">About</a>}
       <ThemeSwitch />
       {can("window") && <FullScreenButton />}
