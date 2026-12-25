@@ -373,7 +373,11 @@ export const restoredEntry = (
 
 export interface RestorePlan {
   settings: Partial<BackupSettings>;
-  ignored: { files: Record<string, boolean>; folders: IgnoredMarks["folders"] | null };
+  ignored: {
+    files: Record<string, boolean>;
+    folders: IgnoredMarks["folders"] | null;
+    kept: IgnoredMarks["kept"];
+  };
   roots: Map<string, LibraryRoot>;
   profiles: Map<string, Partial<Profile>>;
   titles: Map<string, { title: Title; episodes: EpisodeList | null }>;
@@ -548,6 +552,9 @@ export function planRestore(
   const ignoredFiles = Object.entries(backup.ignored.files).filter(
     ([id, mark]) => current.ignored.files[id] !== mark,
   );
+  const kept = Object.entries(backup.ignored.kept).filter(
+    ([id, titleId]) => current.ignored.kept[id] !== titleId,
+  );
   const newFolders = backup.ignored.folders.filter(
     (folder) => !current.ignored.folders.some((each) => isSame(each, folder)),
   );
@@ -556,6 +563,7 @@ export function planRestore(
     ignored: {
       files: Object.fromEntries(ignoredFiles),
       folders: newFolders.length > 0 ? [...current.ignored.folders, ...newFolders] : null,
+      kept: Object.fromEntries(kept),
     },
     roots: new Map(
       [...backup.roots]

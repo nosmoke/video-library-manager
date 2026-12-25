@@ -217,21 +217,25 @@ export function isWanted(path: string, facts: FileFacts | undefined): boolean {
   return facts.tracks?.audio.some(({ channels, atmos }) => atmos || (channels ?? 0) > 2) ?? false;
 }
 
-/** The dates of the files in the library whose index entry does not have one yet, by file ID. */
-export function missingDates(
+/** What the index holds since a later version, and the list of files on disk tells. */
+export type Listed = Pick<ListedFile, "modifiedAt" | "size">;
+
+/** The dates and sizes of the files in the library whose index entry lacks one, by file ID. */
+export function missingListed(
   roots: Pick<ListedRoot, "rootId" | "files">[],
   known: ReadonlyMap<string, FileEntry>,
-): Map<string, number> {
+): Map<string, Listed> {
   const places = filesByPlace(known);
-  const dates = new Map<string, number>();
+  const found = new Map<string, Listed>();
   for (const { rootId, files } of roots)
-    for (const { path, modifiedAt } of files) {
+    for (const { path, modifiedAt, size } of files) {
       const id = places.get(placeKey(rootId, path));
       if (id === undefined) continue;
       const entry = known.get(id)!;
-      if (!entry.missing && entry.modifiedAt === null) dates.set(id, modifiedAt);
+      if (!entry.missing && (entry.modifiedAt === null || entry.size === null))
+        found.set(id, { modifiedAt, size });
     }
-  return dates;
+  return found;
 }
 
 /** Whether an older version saved the audio of a file without looking for Dolby Atmos. */

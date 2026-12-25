@@ -145,10 +145,10 @@ class World {
             this.database.set(id, { ...this.database.get(id)!, ...shortTracks(found) });
           scanner.setLibrary(new Map(this.database));
         },
-        saveDates: async (shard, dates) => {
+        saveListed: async (shard, listed) => {
           this.dated.push(shard);
-          for (const [id, modifiedAt] of dates)
-            this.database.set(id, { ...this.database.get(id)!, modifiedAt });
+          for (const [id, facts] of listed)
+            this.database.set(id, { ...this.database.get(id)!, ...facts });
           this.used.writes += 1;
           scanner.setLibrary(new Map(this.database));
         },
@@ -437,15 +437,19 @@ test("new videos are saved with their audio tracks and subtitles", async () => {
   expect(world.tracksRead).toEqual([]);
 });
 
-test("a scan adds the dates of files that an older version left out, once", async () => {
+test("a scan adds the dates and sizes of files that an older version left out, once", async () => {
   world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy", "c.mkv": "zzz" };
   await world.scan();
-  const dates = () => [...world.database.values()].map(({ modifiedAt }) => modifiedAt);
-  const expected = dates();
-  expect(expected).not.toContain(null);
+  const listed = () =>
+    [...world.database.values()].map(({ modifiedAt, size }) => [modifiedAt, size]);
+  const expected = listed();
+  expect(expected.flat()).not.toContain(null);
   expect(world.dated).toEqual([]);
 
-  for (const [id, file] of world.database) world.database.set(id, { ...file, modifiedAt: null });
+  // Between 0.9.33 and 0.9.35, the index had the dates and not the sizes.
+  const [first] = world.database.keys();
+  for (const [id, file] of world.database)
+    world.database.set(id, { ...file, size: null, ...(id === first && { modifiedAt: null }) });
   world.scanner.setLibrary(new Map(world.database));
   world.opened = [];
   // Without room, the scan still ends, and a later one does it.
@@ -454,7 +458,7 @@ test("a scan adds the dates of files that an older version left out, once", asyn
   expect(world.dated).toEqual([]);
   world.used.writes = 0;
   expect(await world.scan()).toMatchObject({ added: 0, problems: [] });
-  expect(dates()).toEqual(expected);
+  expect(listed()).toEqual(expected);
   expect(world.opened).toEqual([]);
   expect(world.dated.length).toBe(new Set([...world.database.keys()].map(shardOf)).size);
 
@@ -694,7 +698,7 @@ test("a rescan keeps what identification and the person decided", () => {
   const change = { kind: "updated", id: "i", rootId: "r", path: "b.mkv", facts } as const;
   const how = { moved: true, returned: false };
   const moved = applyChange({ ...change, ...how, replaced: false }, before, 9)!;
-  expect(moved.entry).toEqual({ ...before, path: "b.mkv", modifiedAt: 1 });
+  expect(moved.entry).toEqual({ ...before, path: "b.mkv", modifiedAt: 1, size: 1 });
   expect(moved.record).not.toHaveProperty("durationSeconds");
   expect(moved.record).not.toHaveProperty("titleId");
   // Another video in the same place has another running time.

@@ -111,6 +111,7 @@ test("a file survives packing", () => {
     height: 1080,
     addedAt: now,
     modifiedAt: now,
+    size: 1,
     missing: false,
     needsReview: true,
     hasThumbnail: true,
@@ -138,8 +139,11 @@ test("an entry from before label and edition still opens", () => {
   expect(unpackFile(older)).toMatchObject({ hasThumbnail: true, label: null, edition: null });
 });
 
-test("an entry from before the date of the file says that it is not known", () => {
-  expect(unpackFile(JSON.stringify(["r", "a.mkv", 1])).modifiedAt).toBeNull();
+test("an entry from before the date and size of the file says that they are not known", () => {
+  expect(unpackFile(JSON.stringify(["r", "a.mkv", 1]))).toMatchObject({
+    modifiedAt: null,
+    size: null,
+  });
 });
 
 test("season 0 and age 0 are kept, not treated as empty", () => {

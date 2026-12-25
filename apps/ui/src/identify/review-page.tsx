@@ -11,19 +11,18 @@ import {
 import { useMemo, useState } from "react";
 import { useRecord } from "../catalog.ts";
 import { services } from "../firebase.ts";
-import { ICONS } from "../icons.ts";
 import { setIgnored } from "../ignored.ts";
+import { DuplicateReview, useDuplicates } from "./duplicate-review.tsx";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { posterAddress } from "../picture-address.ts";
 import { can } from "../platform.ts";
-import { Icon } from "../shell.tsx";
-import { formatDuration, formatNumber, plural } from "../text.ts";
-import { useCommands } from "../watching-parts.tsx";
+import { formatNumber, plural } from "../text.ts";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
 import { href, type Route } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
 import { PosterReview, posterItems } from "./poster-review.tsx";
 import { asIdentifyError } from "./problem.ts";
+import { PlayButton, episodeText, lengthText } from "./review-parts.tsx";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
 import { correctFiles } from "./save.ts";
 
@@ -45,12 +44,13 @@ const REASONS: Record<ReviewReason, string> = {
   "other-name": "The file name has another episode name than the list has for this number.",
 };
 
-/** Two lists: what the videos are, and the pictures of titles that have no poster. */
+/** What the videos are, the pictures of titles that have no poster, and videos with several copies. */
 export function ReviewPage({ route }: { route: Route }) {
   const library = useLibrary();
   const toIdentify = useMemo(() => reviewItems(library).length, [library]);
   const posters = useMemo(() => posterItems(library).length, [library]);
-  const isPosters = route.id === "posters";
+  const duplicates = useDuplicates();
+  const open = route.id === "posters" || route.id === "duplicates" ? route.id : null;
   const tab = (name: string, count: number, id: string | null, isOpen: boolean) => (
     <a href={href("review", id)} aria-current={isOpen ? "page" : undefined}>
       {name} <span className="count">{formatNumber(count)}</span>
@@ -60,10 +60,17 @@ export function ReviewPage({ route }: { route: Route }) {
     <>
       <h1>Review</h1>
       <nav className="review-tabs" aria-label="What to review">
-        {tab("Identification", toIdentify, null, !isPosters)}
-        {tab("Posters", posters, "posters", isPosters)}
+        {tab("Identification", toIdentify, null, open === null)}
+        {tab("Posters", posters, "posters", open === "posters")}
+        {tab("Duplicates", duplicates.length, "duplicates", open === "duplicates")}
       </nav>
-      {isPosters ? <PosterReview /> : <IdentificationReview />}
+      {open === "posters" ? (
+        <PosterReview />
+      ) : open === "duplicates" ? (
+        <DuplicateReview titles={duplicates} />
+      ) : (
+        <IdentificationReview />
+      )}
     </>
   );
 }
@@ -331,28 +338,4 @@ function InList({ list, file }: { list: EpisodeList | null; file: FileEntry }) {
         `${name ? " · " : ""}File name: ${episodeText({ ...file, ...inName })?.toLowerCase()}`}
     </p>
   );
-}
-
-function PlayButton({ entry: [id, file] }: { entry: [string, FileEntry] }) {
-  const { act } = useCommands();
-  if (!can("play")) return null;
-  return (
-    <button
-      className="play"
-      aria-label={`Play ${file.path.split("/").at(-1)}`}
-      onClick={() => void act.previewFile({ ...file, id })}
-    >
-      <Icon path={ICONS.play} /> Play
-    </button>
-  );
-}
-
-const lengthText = ({ durationSeconds }: FileEntry) =>
-  durationSeconds === null ? "Length not known" : formatDuration(durationSeconds);
-
-function episodeText(file: FileEntry): string | null {
-  if (file.season === null) return null;
-  if (file.episode === null) return `Season ${file.season}`;
-  const last = file.episodeEnd === null ? "" : `–${file.episodeEnd}`;
-  return `Season ${file.season}, episode ${file.episode}${last}`;
 }

@@ -132,6 +132,11 @@ export const ignoredMarksSchema = z.looseObject({
   files: z.record(z.string(), z.boolean()).default({}),
   /** Videos that are added to these later are ignored too. */
   folders: z.array(ignoredFolderSchema).default([]),
+  /**
+   * Not ignored: copies of one video that the person wants to keep, with the ID of their title.
+   * See duplicates.ts.
+   */
+  kept: z.record(z.string(), z.string()).default({}),
 });
 export type IgnoredMarks = z.infer<typeof ignoredMarksSchema>;
 

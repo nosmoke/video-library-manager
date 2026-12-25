@@ -174,6 +174,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   replace all marks.
 - `library.files` in the app has the ignored files too. Skip `library.ignored` wherever videos are
   shown, counted or identified. The catalog does so already.
+- `kept` has nothing to do with ignoring. It holds the files that a person wants to keep beside other
+  copies, each with the ID of its title, so that they are not listed as duplicates; see `duplicates.ts`.
+  It is here because this record is loaded anyway. A video is listed again when a copy without a mark
+  comes, or when a file gets another title.
 - One mark takes about 22 bytes, so the 1 MiB limit is reached at about 45,000 ignored videos.
 
 ## Folders and paths
@@ -236,6 +240,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - `modifiedAt` of a file is in its entry since 0.9.33. A scan adds it to older entries from the list of
   files on disk. That writes only the index, because the records in `files/` have it already. An older
   app drops it when it writes an entry, and the next scan adds it again.
+- `size` of a file is in its entry since 0.9.35, to compare copies. It comes with the scan in the same way,
+  in the same write.
 - "New" and the order "File date" go by the earlier of `modifiedAt` and `addedAt`; see `cameAt`.
 - Thumbnails never go into the index, only the `hasThumbnail` flag.
 

@@ -59,7 +59,7 @@ const library: LibraryIndex = {
   ]),
   films: new Map(),
   ignored: new Set(),
-  ignoredMarks: { files: {}, folders: [] },
+  ignoredMarks: { files: {}, folders: [], kept: {} },
 };
 const items = (all: Record<string, Record<string, number>>): ProfileItems =>
   new Map(
