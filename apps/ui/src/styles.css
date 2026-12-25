@@ -563,6 +563,25 @@ select {
   background: rgb(10 12 18 / 0.85);
   border-radius: 4px;
 }
+/* At the bottom, because the marks are at the top. Without a poster, the name is there. */
+.card-image > .badge.disc-badge {
+  top: auto;
+  bottom: 12px;
+  display: flex;
+  max-width: calc(100% - 10px);
+  gap: 0.2rem;
+  align-items: center;
+  white-space: nowrap;
+}
+.disc-badge .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.card-image > .no-poster ~ .badge.disc-badge {
+  top: 5px;
+  bottom: auto;
+}
 .tick {
   position: absolute;
   right: 8px;

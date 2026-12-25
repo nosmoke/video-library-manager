@@ -880,6 +880,29 @@ export async function saveRetried(
   return changed;
 }
 
+/** Adds titles that have no files, for what is only on disc. One that is there by now stays. */
+export async function saveNewTitles(
+  store: Store,
+  found: readonly { titleId: string; newTitle: Title; episodes: EpisodeInfo[] | null }[],
+  now = Date.now(),
+): Promise<void> {
+  if (found.length === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const known = await Promise.all(
+      found.map(({ titleId }) => transaction.get(at(store, "titles", titleId))),
+    );
+    const index = new IndexChanges();
+    for (const [i, { titleId, newTitle, episodes }] of found.entries()) {
+      if (known[i]!.exists()) continue;
+      const title = withOutline(newTitle, episodes, now);
+      transaction.set(at(store, "titles", titleId), title);
+      index.title(titleId, title);
+      if (episodes) writeEpisodes(transaction, store, titleId, episodes, now);
+    }
+    index.write(transaction, store);
+  });
+}
+
 /** Removes a title that lost its last file, unless a profile has marked it. */
 export async function removeIfUnused(store: Store, titleId: string): Promise<void> {
   const profiles = await readProfiles(store);

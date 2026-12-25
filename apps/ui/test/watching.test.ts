@@ -295,3 +295,28 @@ test("a title is started once any of it was watched or stopped, but not its extr
   const half = new Map([["title_film", profileItemSchema.parse({ stopped, updatedAt: 1 })]]);
   expect(isStarted(library, half, film)).toBe(true);
 });
+
+test("a series that is only on disc can be marked as watched, and has nothing to play", () => {
+  const onDisc: LibraryIndex = {
+    ...library,
+    titles: new Map([["box", { ...title("series", "Box"), outline: ["1x1-2", "2x1 2999-01-01"] }]]),
+    files: new Map(),
+  };
+  const target = { type: "title", id: "box" } as const;
+  const item = { name: "Box", physical: { formats: [] }, hasVideo: false };
+  const run = (marks: ProfileItems) =>
+    commands(onDisc, {
+      profile: { ref },
+      items: marks,
+      whole: { byKey: new Map([["title_box", item]]) },
+    } as unknown as Watching);
+  run(items({})).toggleWatched(target);
+  const change = store.saveWatched.mock.lastCall![1] as WatchedChange;
+  expect(Object.keys(change.get("title_box")!)).toEqual(["s1e1", "s1e2"]);
+  const marks = items({ title_box: { s1e1: 1, s1e2: 1 } });
+  expect(isWatched(onDisc, marks, target)).toBe(true);
+  expect(isWatched(onDisc, items({ title_box: { s1e1: 1 } }), target)).toBe(false);
+  run(marks).playItem(target);
+  expect(notify).toHaveBeenLastCalledWith({ text: "You have Box only on disc" });
+  expect(play).not.toHaveBeenCalled();
+});

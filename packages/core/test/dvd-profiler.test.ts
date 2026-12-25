@@ -2,6 +2,10 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   buildCatalog,
+  isDiscOnly,
+  physicalCopies,
+  sortItems,
+  titlesWithoutPage,
   decodeExport,
   discChanges,
   discFacet,
@@ -490,6 +494,20 @@ describe("the discs of a library", () => {
       ["Twins", 1950, 1],
     ]);
     expect(named("check")).toEqual([["Lantern", 1990, 1]]);
+  });
+
+  test("what is only on disc is in the library, and is no missing movie", () => {
+    const all = { discs, answers };
+    const physical = physicalCopies(all, titles);
+    const { byKey } = buildCatalog(titles, files, new Set(["f3"]), new Map(), physical);
+    const [lantern, twins] = [byKey.get("title_lantern")!, byKey.get("title_old")!];
+    expect(lantern.physical).toMatchObject({ formats: ["Blu-ray", "DVD"] });
+    expect(lantern).toMatchObject({ owned: true, hasVideo: true });
+    // Only a trailer of Twins is there, and the disc tells how long it is.
+    expect(twins).toMatchObject({ owned: true, hasVideo: false, durationSeconds: 6000 });
+    expect([lantern, twins].map(isDiscOnly)).toEqual([false, true]);
+    expect(sortItems([twins, lantern], "added", false)).toEqual([lantern, twins]);
+    expect(titlesWithoutPage(all, titles).map((one) => one.title)).toEqual(["m20", "m30"]);
   });
 
   test("titles can be filtered by their physical copies", () => {

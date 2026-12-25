@@ -9,6 +9,7 @@ import {
   unpackFile,
   unpackTitle,
   type Answer,
+  type Disc,
   type NewPicture,
   type QuestionItem,
   type Sources,
@@ -96,6 +97,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     setConcerts: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
     saveNames: () => Promise.resolve(),
+    saveNewTitles: () => Promise.resolve(),
     namesChecked: () => Promise.resolve(),
     webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
@@ -618,6 +620,73 @@ test("lists of film series are fetched when missing or old, and removed when not
   ]);
   await runner.start();
   expect(films).toHaveBeenCalledTimes(2);
+});
+
+test("what is only on disc gets a page, without asking Claude", async () => {
+  const movies: Record<number, object> = {
+    20: { name: "Compass", genres: ["Drama", "Music"] },
+    21: { name: "Harbor Live", genres: ["Music"] },
+  };
+  const details = vi.fn((ref: { type: string; id: number }) =>
+    Promise.resolve(
+      movies[ref.id]
+        ? { ref, names: [], posterPath: null, year: 1990, runtimeMinutes: 100, ...movies[ref.id] }
+        : null,
+    ),
+  );
+  const saved: [string, boolean][] = [];
+  const { backend, asked } = fakeBackend({
+    settings: () =>
+      Promise.resolve({
+        country: "US",
+        groupWebSeries: false,
+        findCovers: false,
+        findConcerts: false,
+        findNames: false,
+        youtube: null,
+        tvdb: null,
+        sources: { tmdb: { details } } as unknown as Sources,
+      }),
+    saveNewTitles: (found) => {
+      saved.push(...found.map(({ newTitle }) => [newTitle.name, newTitle.isConcert] as never));
+      return Promise.resolve();
+    },
+  });
+  const disc = (link: string | null, doubt: "several" | null = null) =>
+    ({
+      title: "On disc", year: 1990, formats: ["DVD"], seasons: [], minutes: 100,
+      match: { title: link, posterPath: null, doubt, lookedOn: 1 },
+    }) as unknown as Disc; // prettier-ignore
+  const runner = new Runner();
+  runner.updateDiscs({
+    discs: new Map([
+      ["1", disc("m1")],
+      ["2", disc("m20")],
+      ["3", disc("m21")],
+      ["4", disc("m20")],
+      ["gone", disc("m99")],
+      ["doubtful", disc("m22", "several")],
+      ["unknown", disc(null)],
+    ]),
+    answers: new Map(),
+  });
+  runner.connect(backend);
+  const film = title("Lantern", {
+    tmdb: { type: "movie", id: 1, fetchedAt: 1 },
+    filmSeries: { name: null },
+    people: { directors: [], writers: [], actors: [] },
+    art: { path: null },
+  });
+  runner.update(library({}, { lantern: film }), false);
+  await runner.start();
+  expect(runner.getState().problem).toBeNull();
+  expect(saved).toEqual([
+    ["Compass", false],
+    ["Harbor Live", true],
+  ]);
+  expect(asked).toEqual([]);
+  await runner.start();
+  expect(details).toHaveBeenCalledTimes(3);
 });
 
 test("titles that an older version saved are looked up once more for what is missing, for people and for wide pictures", async () => {

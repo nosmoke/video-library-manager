@@ -40,7 +40,7 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A title has any number of files. `role` is `main` for the video itself, including each copy or
   edition, and otherwise names the kind of extra.
 - An extra's `season` and `episode` say what it belongs to: neither means the whole title.
-- A title without files is on a wishlist. A title with only extras is marked as not in the library.
+- A title without files is on a wishlist, or on a disc in `discs/`. A title with only extras is marked as not in the library.
 - Pages list only files that exist in `files/`, never extras found online.
 - `titleId` is null until a file is identified. A home video gets a title of its own.
 - A value set by the user (`identifiedBy: "user"`, or a name in `userFields`) is never overwritten.
@@ -230,6 +230,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   answers stay, and a disc that is removed there and comes back still has its answer.
 - A disc names its movie or series by the ID in TMDB, or by `titleId` for a title that TMDB lacks. It
   never says whether that is also a video in the library: pages compare the two when they are shown.
+- Since 0.9.30, the runner makes a record in `titles/` for each title that is only on disc. Nothing in the
+  record says so: `physicalCopies` compares the discs with the titles. When no disc has the title any
+  more, `removeUnusedTitles` removes it, unless it has files or marks.
 - The app finds what is on a disc again after 150 days, when DVD Profiler changed it, and in each update
   while there is a doubt.
 - `updatedAt` is `serverTimestamp()`, and devices read only the changed records.

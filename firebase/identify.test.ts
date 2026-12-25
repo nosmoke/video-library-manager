@@ -12,6 +12,8 @@ import {
   unpackFile,
   unpackFilms,
   unpackTitle,
+  type Disc,
+  type FileEntry,
   type FileLink,
   type TitleDetails,
 } from "../packages/core/src/index.ts";
@@ -648,6 +650,40 @@ test("trying again leaves alone what a person decided, marked or watched", async
   expect(await read("titles", "otters")).toBeUndefined();
   expect(await read("titles", "s4")).toBeDefined();
 }); // prettier-ignore
+
+test("a title that is only on disc is added without files, and removed when no disc has it", async () => {
+  const { removeUnusedTitles } = await import("../apps/ui/src/discs.ts");
+  const one = { name: "One", airDate: "1990-01-01", overview: null, runtimeMinutes: null };
+  const episodes = [{ season: 1, episode: 1, ...one }];
+  await setDoc(ref("titles", "mine"), { ...title, name: "Mine" });
+  await save.saveNewTitles(store, [
+    { titleId: "t", newTitle: title, episodes: null },
+    { titleId: "s", newTitle: titleSchema.parse({ ...title, kind: "series" }), episodes },
+    { titleId: "mine", newTitle: title, episodes: null },
+  ]);
+  const entry = unpackTitle(await titleEntry("t"));
+  expect(entry).toMatchObject({ name: "The Matrix", tmdb: "m603" });
+  expect(unpackTitle(await titleEntry("s"))).toMatchObject({ outline: ["1x1"] });
+  expect((await read("episodes", "s"))!.episodes).toHaveLength(1);
+  expect(await read("titles", "mine")).toMatchObject({ name: "Mine" });
+
+  const discTitle = { title: "m603", name: "The Matrix", year: 1999, posterPath: null };
+  const disc = { match: { title: null, doubt: null } } as unknown as Disc;
+  const holding = (titles: (typeof discTitle)[]) => ({
+    discs: new Map([["1", disc]]),
+    answers: new Map([["1", titles]]),
+  });
+  const library = { titles: new Map([["t", entry]]), files: new Map() };
+  const [before, after] = [holding([discTitle]), holding([])];
+  await removeUnusedTitles(store, library, before, before);
+  expect(await read("titles", "t")).toBeDefined();
+  const file = { titleId: "t" } as FileEntry;
+  await removeUnusedTitles(store, { ...library, files: new Map([["f", file]]) }, before, after);
+  expect(await read("titles", "t")).toBeDefined();
+  await removeUnusedTitles(store, library, before, after);
+  expect(await read("titles", "t")).toBeUndefined();
+  expect(await titleEntry("t")).toBeUndefined();
+});
 
 const listed = (season: number, number: number, name: string) => ({
   season, episode: number, name, airDate: null, overview: null, runtimeMinutes: null,

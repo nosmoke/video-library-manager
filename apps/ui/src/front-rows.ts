@@ -1,5 +1,12 @@
 /** The rows to flick through in Front row, for Home and for each section. */
-import { SECTIONS, sortItems, type Catalog, type Item, type SectionId } from "@vlm/core";
+import {
+  SECTIONS,
+  isDiscOnly,
+  sortItems,
+  type Catalog,
+  type Item,
+  type SectionId,
+} from "@vlm/core";
 import { SECTION_INFO } from "./browsing.ts";
 
 export interface FrontRowOf {
@@ -36,7 +43,11 @@ const MOST_GENRES = 16;
 export const sectionOf = (item: Item): SectionId =>
   HOME_SECTIONS.find((id) => SECTIONS[id](item)) ?? "other";
 
+/** What is only on disc comes last. */
 const newest = (items: Item[]) => sortItems(items, "added", true);
+/** The discs come from DVD Profiler all at once, so none of them is news. */
+const newVideos = (items: Item[]) =>
+  newest(items.filter((item) => !isDiscOnly(item))).slice(0, MOST_NEW);
 
 const filled = (rows: FrontRowOf[]) => rows.filter(({ items }) => items.length > 0);
 
@@ -51,7 +62,7 @@ export function homeRows({ items }: Pick<Catalog, "items">, personal: FrontRowOf
   const isMixed = sections.filter((row) => row.items.length > 0).length > 1;
   return filled([
     ...personal,
-    ...(isMixed ? [{ id: "new", name: "New", items: owned.slice(0, MOST_NEW) }] : []),
+    ...(isMixed ? [{ id: "new", name: "New", items: newVideos(owned) }] : []),
     ...sections,
   ]);
 }
@@ -77,7 +88,7 @@ export function sectionRows(
     .slice(0, MOST_GENRES);
   return filled([
     ...personal.map((row) => ({ ...row, items: row.items.filter((item) => shown.has(item)) })),
-    { id: "new", name: "New", items: newest(items).slice(0, MOST_NEW) },
+    { id: "new", name: "New", items: newVideos(items) },
     ...byGenre.map(([genre, those]) => ({
       id: `genre ${genre}`,
       name: genre,

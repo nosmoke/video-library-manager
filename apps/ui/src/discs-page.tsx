@@ -16,7 +16,7 @@ import {
   type TitleEntry,
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
-import { saveAnswer, useDiscs } from "./discs.ts";
+import { removeUnusedTitles, saveAnswer, useDiscs } from "./discs.ts";
 import { useEditing } from "./editing.ts";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { Facts } from "./facts.tsx";
@@ -357,7 +357,7 @@ function WhatIsOnIt({
 }) {
   const library = useWholeLibrary();
   const { shared } = useWatching();
-  const { groups } = useDiscs();
+  const { collection, groups } = useDiscs();
   const { tmdbKey } = shared;
   const { match } = disc;
   const [name, setName] = useState(disc.title);
@@ -425,9 +425,13 @@ function WhatIsOnIt({
 
   const save = (titles: DiscTitle[] | null) => {
     if (!services || !library.uid) return;
-    saveAnswer({ db: services.db, uid: library.uid }, id, titles).catch(
-      reportFailure("This change could not be saved. Try again in a moment."),
-    );
+    const store = { db: services.db, uid: library.uid };
+    const answers = new Map(collection!.answers);
+    if (titles) answers.set(id, [...titles]);
+    else answers.delete(id);
+    saveAnswer(store, id, titles)
+      .then(() => removeUnusedTitles(store, library, collection!, { ...collection!, answers }))
+      .catch(reportFailure("This change could not be saved. Try again in a moment."));
     const next = doubt ? groups?.find((group) => group.doubt && group.discs[0]!.id !== id) : null;
     const left = (groups?.filter(isShown.check).length ?? 1) - 1;
     notify({

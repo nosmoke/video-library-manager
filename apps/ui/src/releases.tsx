@@ -77,10 +77,15 @@ function track(library: LibraryIndex, whole: LibraryIndex, catalog: Catalog, tod
   const series: TrackedSeries[] = [];
   let unchecked = 0;
   for (const item of catalog.items) {
-    if (item.kind !== "series" || !item.owned) continue;
+    if (item.kind !== "series" || !item.hasVideo) continue;
     const { outline = null, tmdb, tvmaze } = library.titles.get(item.target.id) ?? {};
     if (outline === null && (tmdb || tvmaze)) unchecked++;
-    const releases = seriesReleases(outline, held(whole).get(item.target.id), today);
+    const releases = seriesReleases(
+      outline,
+      held(whole).get(item.target.id),
+      today,
+      item.physical?.seasons,
+    );
     if (releases) series.push({ item, releases });
   }
   const films = [...catalog.filmSeries.values()]
@@ -405,7 +410,10 @@ export function SeriesNote({ item, isEnded }: { item: Item; isEnded: boolean }) 
   const outline = library.titles.get(id)?.outline ?? null;
   const today = localDay();
   const releases = useMemo(
-    () => (item.owned ? seriesReleases(outline, held(whole).get(id), today) : null),
+    () =>
+      item.hasVideo
+        ? seriesReleases(outline, held(whole).get(id), today, item.physical?.seasons)
+        : null,
     [item, outline, whole, id, today],
   );
   if (!releases || releases.out.length === 0) return null;

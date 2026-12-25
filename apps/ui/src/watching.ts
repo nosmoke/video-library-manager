@@ -16,6 +16,9 @@ import {
   marksOf,
   nextEpisode,
   parseTargetKey,
+  isDiscOnly,
+  isOut,
+  readOutline,
   preferredCopy,
   stopOf,
   targetKey,
@@ -277,6 +280,18 @@ export function continueWatching(library: LibraryIndex, items: ProfileItems): In
   return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
 }
 
+/**
+ * The keys of all regular episodes that are out, for a series without videos, such as one that is
+ * only on disc.
+ */
+function episodesWithoutFiles(library: LibraryIndex, target: ItemTarget): string[] {
+  const outline = target.type === "title" ? library.titles.get(target.id)?.outline : null;
+  const today = localDay();
+  return readOutline(outline ?? []).flatMap(({ season, episode, date }) =>
+    isOut(date, today) ? [watchKey({ type: "episode", season, episode })] : [],
+  );
+}
+
 /** Whether all of it is watched. An empty series is not. One watched copy of a video is enough. */
 export function isWatched(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
   const files = filesOf(library, target).filter((file) => !isExtra(file.role));
@@ -287,7 +302,11 @@ export function isWatched(library: LibraryIndex, items: ProfileItems, target: It
   if (files.length === 0 && !isSeries(library, target))
     return items.get(targetKey(target))?.watched.main !== undefined;
   if (!isSeries(library, target)) return files.some((file) => videoWatchedAt(items, file) !== null);
-  return files.length > 0 && files.every((file) => videoWatchedAt(items, file) !== null);
+  if (files.length > 0) return files.every((file) => videoWatchedAt(items, file) !== null);
+  const marks = items.get(targetKey(target))?.watched ?? {};
+  if (Object.keys(marks).length === 0) return false;
+  const episodes = episodesWithoutFiles(library, target);
+  return episodes.length > 0 && episodes.every((key) => marks[key] !== undefined);
 }
 
 /** Whether any of it is watched, or was stopped in the middle. Counts episodes that are no longer here, but not its extras. */
@@ -386,6 +405,10 @@ export function commands(library: LibraryIndex, watching: Watching) {
       return;
     }
 
+    if (files.length === 0) {
+      markWithoutFiles(target, watched);
+      return;
+    }
     const before = watchedEpisodes(items, targetKey(target), files);
     const keys = new Set(
       files
@@ -402,6 +425,42 @@ export function commands(library: LibraryIndex, watching: Watching) {
       text: `Marked ${amount} of ${name} as ${watched ? "watched" : "unwatched"}`,
       actions: [{ label: "Undo", run: undo }],
     });
+  }
+
+  /** All episodes of a series that has no videos here. */
+  function markWithoutFiles(target: ItemTarget, watched: boolean): void {
+    const name = nameOf(target);
+    const old = itemOf(target)?.watched ?? {};
+    const keys = episodesWithoutFiles(library, target).filter(
+      (key) => watched === (old[key] === undefined),
+    );
+    if (keys.length === 0) {
+      notify({ text: `${name} has no episodes to mark` });
+      return;
+    }
+    const at = Date.now();
+    const save = (marks: Record<string, number | null>): void =>
+      void saveWatched(profile!, new Map([[targetKey(target), marks]])).catch(
+        reportFailure(NOT_SAVED),
+      );
+    save(Object.fromEntries(keys.map((key) => [key, watched ? at : null])));
+    notify({
+      text: `Marked ${keys.length === 1 ? "1 episode" : `${keys.length} episodes`} of ${name} as ${watched ? "watched" : "unwatched"}`,
+      actions: [
+        {
+          label: "Undo",
+          run: () => save(Object.fromEntries(keys.map((key) => [key, old[key] ?? null]))),
+        },
+      ],
+    });
+  }
+
+  /** Why there is nothing to play, for what is only on disc. */
+  function isOnlyOnDisc(target: ItemTarget): boolean {
+    const item = watching.whole?.byKey.get(targetKey(target));
+    if (!item || !isDiscOnly(item)) return false;
+    notify({ text: `You have ${item.name} only on disc` });
+    return true;
   }
 
   /** To see what a video is. Its title may be wrong, so nothing is marked or put in the history. */
@@ -459,6 +518,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
       notify({ text: `${name} is not a series` });
       return;
     }
+    if (isOnlyOnDisc(target)) return;
     const next = nextOf(library, items, target);
     const found = nextFile(library, items, target, next);
     const stopped = stoppedIn(library, items, target);
@@ -487,7 +547,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
       target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
     );
     if (file) void playFile(file, fromStart);
-    else notify({ text: `${nameOf(target)} is not in your library` });
+    else if (!isOnlyOnDisc(target)) notify({ text: `${nameOf(target)} is not in your library` });
   }
 
   /** Takes it out of Resume watching. */

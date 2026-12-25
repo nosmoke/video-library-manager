@@ -2,6 +2,8 @@
 import {
   discShardOf,
   discShardSchema,
+  linkedTitles,
+  titleFinder,
   libraryPath,
   packAnswer,
   unpackAnswer,
@@ -9,6 +11,8 @@ import {
   type DiscCollection,
   type DiscGroup,
   type DiscTitle,
+  type FileEntry,
+  type TitleEntry,
 } from "@vlm/core";
 import { createContext, useContext, useEffect, useState } from "react";
 import {
@@ -21,6 +25,7 @@ import {
   type FieldValue,
   type Firestore,
 } from "./metered.ts";
+import { removeIfUnused } from "./identify/save.ts";
 import { followRecords } from "./synced-records.ts";
 
 export interface Discs {
@@ -115,4 +120,23 @@ export function saveAnswer(
     { answers, updatedAt: serverTimestamp() },
     { merge: true },
   );
+}
+
+/** An empty export must not cost a day of writes. What stays is only marked as not in the library. */
+const MOST_REMOVED = 100;
+
+/** Removes the pages of what was only on discs that are gone, or that hold something else. */
+export async function removeUnusedTitles(
+  store: Store,
+  library: { titles: ReadonlyMap<string, TitleEntry>; files: ReadonlyMap<string, FileEntry> },
+  before: DiscCollection,
+  after: DiscCollection,
+): Promise<void> {
+  const left = linkedTitles(after);
+  const gone = [...linkedTitles(before).keys()].filter((link) => !left.has(link));
+  if (gone.length === 0) return;
+  const find = titleFinder(library.titles);
+  const withFiles = new Set([...library.files.values()].map(({ titleId }) => titleId));
+  const unused = gone.map(find).filter((id) => id !== null && !withFiles.has(id));
+  for (const id of unused.slice(0, MOST_REMOVED)) await removeIfUnused(store, id!);
 }
