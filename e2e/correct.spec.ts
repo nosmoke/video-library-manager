@@ -111,3 +111,20 @@ test("a single video is changed from its poster, by keyboard", async ({ page, is
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator("main .card")).toContainText("The Lantern");
 });
+
+test("the English name is the heading, and the others are below it", async ({ page }) => {
+  const ronja = {
+    ...title("series", "Ronja the Robber's Daughter", 2014),
+    originalName: "山賊の娘ローニャ",
+    englishName: "Ronja the Robber's Daughter",
+    listedName: "Sanzoku no Musume Ronja",
+  };
+  await fill(
+    library,
+    { titles: new Map([["ronja", ronja]]), files: new Map(), episodes: new Map() },
+    ["ronja"],
+  );
+  await page.goto("/#/title/ronja");
+  await expect(heading(page, ronja.name)).toBeVisible();
+  await expect(page.locator(".other-name")).toHaveText([ronja.originalName, ronja.listedName]);
+});

@@ -104,7 +104,7 @@ function inLibrary(library: LibraryIndex, choice: KindChoice, text: string): Cho
     .filter(
       ([, title]) =>
         choiceOf(title) === choice &&
-        [title.name, title.originalName, title.englishName, title.performer].some(
+        [title.name, title.originalName, title.englishName, title.listedName, title.performer].some(
           (name) => name && normalizeName(name).includes(wanted),
         ),
     )

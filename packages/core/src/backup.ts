@@ -46,6 +46,7 @@ export const BACKUP_SETTINGS = [
   "webSeriesCheckedAt",
   "coversCheckedAt",
   "concertsCheckedAt",
+  "namesCheckedAt",
 ] as const satisfies (keyof SharedSettings)[];
 type BackupSettings = Pick<SharedSettings, (typeof BACKUP_SETTINGS)[number]>;
 
@@ -433,7 +434,12 @@ function planSettings(
     change.ratingCountryChangedAt = present.size > 0 ? at : saved.ratingCountryChangedAt;
   }
   // Null means that nobody has looked through all titles, which is so if either says it.
-  for (const key of ["webSeriesCheckedAt", "coversCheckedAt", "concertsCheckedAt"] as const) {
+  for (const key of [
+    "webSeriesCheckedAt",
+    "coversCheckedAt",
+    "concertsCheckedAt",
+    "namesCheckedAt",
+  ] as const) {
     if (titles.size === 0) continue;
     const isNew = present.size === 0 && now[key] === null && saved[key] !== null;
     const isUndone = saved[key] === null && now[key] !== null;
