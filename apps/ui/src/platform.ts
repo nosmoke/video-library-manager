@@ -18,7 +18,7 @@ export const appVersion = __APP_VERSION__;
 /** Whether the running app has an ability. Ask this, never for the platform. */
 export const can = (capability: Capability): boolean => platformCan(platform, capability);
 
-/** The `code` of a refused playVideo; see apps/windows/src-tauri/src/player.rs. */
+/** The `code` of a refused playVideo or showInFolder; see apps/windows/src-tauri/src/player.rs. */
 export type PlayErrorCode =
   "folder-unreachable" | "file-missing" | "player-missing" | "start-failed";
 
@@ -120,6 +120,8 @@ export const native = {
   playbackReport: (id: number) => invoke<PlaybackReport>("playback_report", { id }),
   /** The app may close from now on; until then, closing it only hides its window. */
   playbackSaved: (id: number) => invoke<void>("playback_saved", { id }),
+  /** Opens the folder of a file or folder in Windows, with it selected. Fails like playVideo. */
+  showInFolder: (folder: string, file: string) => invoke<void>("show_in_folder", { folder, file }),
   /** Whether DVD Profiler is installed, and its collections. Starts nothing. */
   findDvdProfiler: () => invoke<FoundDvdProfiler>("find_dvd_profiler"),
   /** Starts DVD Profiler, which exports the collection in this folder as XML and closes. */

@@ -3,6 +3,7 @@ mod claude;
 mod covers;
 mod disc;
 mod dvd_profiler;
+mod explorer;
 mod find;
 mod frames;
 mod google;
@@ -125,6 +126,7 @@ pub fn run() {
             find::places_to_search,
             find::search_place,
             scan::video_sizes,
+            explorer::show_in_folder,
             player::play_video,
             player::playback_report,
             player::playback_saved,
