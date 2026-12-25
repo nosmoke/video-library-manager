@@ -23,10 +23,14 @@ export const coverPath = ({ of, releaseGroup }: Cover): string => `${of}:${relea
 export const albumOfCover = (path: string | null): string | null =>
   path?.startsWith("album:") ? path.slice("album:".length) : null;
 
+/** The number in MusicBrainz of the album or single whose cover this is. */
+export const releaseGroupOfCover = (path: string | null): string | null =>
+  /^(?:album|single):([0-9a-f-]{36})$/.exec(path ?? "")?.[1] ?? null;
+
 /** TMDB's paths start with a slash, those of TVmaze with a number, and covers with what they are of. */
 export function posterAddress(path: string | null, size: keyof typeof TMDB_SIZES): string | null {
   if (path?.startsWith("/")) return `https://image.tmdb.org/t/p/${TMDB_SIZES[size]}${path}`;
-  const [, releaseGroup] = /^(?:album|single):([0-9a-f-]{36})$/.exec(path ?? "") ?? [];
+  const releaseGroup = releaseGroupOfCover(path);
   if (releaseGroup)
     return `https://coverartarchive.org/release-group/${releaseGroup}/front-${COVER_SIZES[size]}`;
   return path && /^\d+\/\d+\.\w+$/.test(path)

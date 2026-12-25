@@ -12,7 +12,6 @@ import {
   isExtra,
   namedTitle,
   normalizeName,
-  posterAddress,
   showCandidate,
   titleFrom,
   titleIdFor,
@@ -30,6 +29,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
+import { posterAddress } from "../picture-address.ts";
 import { asIdentifyError } from "./problem.ts";
 import {
   correctFiles,

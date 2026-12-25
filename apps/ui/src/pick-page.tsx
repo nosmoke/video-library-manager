@@ -9,7 +9,6 @@ import {
   fitting,
   isPickable,
   limitLibrary,
-  posterAddress,
   profileLimitsSchema,
   type Item,
   type ProfileItems,
@@ -25,6 +24,7 @@ import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
 import { usePosterColors } from "./page-colors.ts";
+import { posterAddress } from "./picture-address.ts";
 import { Poster, colorWithoutPoster, itemHref } from "./poster.tsx";
 import { followItems } from "./profiles.ts";
 import { currentStep, go, href, replace, type Route } from "./route.ts";

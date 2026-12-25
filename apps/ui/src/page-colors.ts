@@ -2,11 +2,12 @@
  * The colors of a page, taken from the posters on it: a soft picture behind the top of the page,
  * and a hue for everything else. styles.css turns the hue into the colors of the interface.
  */
-import { posterAddress, type Shown } from "@vlm/core";
+import type { Shown } from "@vlm/core";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { loadStill } from "./catalog.ts";
 import { HEIGHT, WIDTH, mainHue, soften } from "./colors.ts";
 import { useLibrary } from "./library-index.ts";
+import { posterAddress } from "./picture-address.ts";
 import { colorWithoutPoster, pictureOf, type Pictured } from "./poster.tsx";
 import { colorBrowser } from "./theme.ts";
 

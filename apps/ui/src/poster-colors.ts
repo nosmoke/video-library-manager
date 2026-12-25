@@ -1,8 +1,9 @@
 /** The main color of every poster, for sorting by it. Each device works them out once. */
-import { posterAddress, type Item } from "@vlm/core";
+import type { Item } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
 import { FIRST, GRAY, mainHue } from "./colors.ts";
 import { readable } from "./page-colors.ts";
+import { posterAddress } from "./picture-address.ts";
 
 const STORAGE_KEY = "vlm.posterColors";
 /** By the path of the poster. */

@@ -1,5 +1,6 @@
 mod autostart;
 mod claude;
+mod covers;
 mod disc;
 mod dvd_profiler;
 mod find;
@@ -80,6 +81,14 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // For the interface, this is http://cover.localhost.
+        .register_asynchronous_uri_scheme_protocol("cover", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(covers::answer(app, path).await);
+            });
+        })
         .manage(google::Attempts::default())
         .manage(player::Plays::default())
         .on_window_event(|window, event| {

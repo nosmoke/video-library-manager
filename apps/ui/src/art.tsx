@@ -1,8 +1,8 @@
 /** The artwork of one title, large enough to fill the window. */
-import { artAddress, posterAddress } from "@vlm/core";
 import { useEffect, useState, type CSSProperties } from "react";
 import { COLUMNS, LINES, bestPart, interest } from "./focus.ts";
 import { readable, useColorsOf } from "./page-colors.ts";
+import { artAddress, posterAddress } from "./picture-address.ts";
 import { Poster, type Pictured } from "./poster.tsx";
 import { useIsPhone } from "./shell.tsx";
 
