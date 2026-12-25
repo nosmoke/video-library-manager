@@ -101,6 +101,8 @@ export const sharedSettingsSchema = z.looseObject({
   tmdbForClaude: z.boolean().default(true),
   /** The person's own YouTube key. Without it, nothing is looked up there. */
   youtubeKey: z.string().nullable().default(null),
+  /** The person's own TheTVDB key. Without it, nothing is looked up there. */
+  tvdbKey: z.string().nullable().default(null),
   /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
   webSeriesCheckedAt: timestamp.nullable().default(null),
   /**
@@ -382,6 +384,21 @@ export const titleSchema = z.looseObject({
       listId: z.string().min(1).nullable().default(null),
       /** How many of its videos had no number when none was found. With more, it is worth another look. */
       videos: count.default(0),
+    })
+    .nullable()
+    .default(null),
+  /**
+   * For a series: where its episodes in TheTVDB are, when the list of the other sources lacks some of
+   * its videos. Null when nobody has looked yet.
+   */
+  tvdb: z
+    .looseObject({
+      /** Null when TheTVDB has no better list. Otherwise episodes/{titleId} is from there. */
+      id: z.number().int().positive().nullable().default(null),
+      /** How many videos were not in any list then. With more, it is worth another look. */
+      videos: count.default(0),
+      /** When to fetch it again. Null when `tmdb` or `tvmaze` says so. */
+      refreshAt: timestamp.nullable().default(null),
     })
     .nullable()
     .default(null),

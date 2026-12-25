@@ -3,7 +3,7 @@ import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, clearDatabase, list, ownerId, signIn } from "./emulator.ts";
-import { fileSchema, titleSchema } from "@vlm/core";
+import { fileSchema, sharedSettingsSchema, titleSchema } from "@vlm/core";
 import { fill, openLibrary, write, openPage } from "./library.ts";
 import { putVideos, standInForNative } from "./native-stand-in.ts";
 
@@ -389,4 +389,81 @@ test("shorts that were identified before are grouped into their web series", asy
   await expect
     .poll(async () => JSON.stringify(await list(`${library}/settings`)))
     .toContain("webSeriesCheckedAt");
+});
+
+test("with a key for TheTVDB, videos in the library get a place in the list from there", async ({
+  page,
+}) => {
+  const library = await openLibrary(page);
+  const stamps = { createdAt: 1, updatedAt: 1 };
+  const series = titleSchema.parse({
+    kind: "series", isWeb: true, name: "Lantern Reviews", source: "claude", ...stamps,
+  }); // prettier-ignore
+  const names = ["The Mill", "The Ferry", "The Tower"];
+  const files = new Map(
+    names.map((name) => [
+      `file ${name}`,
+      fileSchema.parse({
+        rootId: "r", path: `Clips/${name} - Lantern Reviews.mp4`, titleId: "w", type: "episode", size: 1, modifiedAt: 1,
+        fingerprint: name, addedAt: 1, identifiedBy: "claude", hasThumbnail: true, ...stamps,
+      }),
+    ]),
+  ); // prettier-ignore
+  await write(Object.fromEntries([...files].map(([id, file]) => [`${library}/files/${id}`, file])));
+  await fill(library, { titles: new Map([["w", series]]), files, episodes: new Map() }, ["w"]);
+  await write({
+    [`${library}/settings/shared`]: sharedSettingsSchema.parse({
+      tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(),
+    }),
+  }); // prettier-ignore
+
+  const asked: string[] = [];
+  await page.route("https://api4.thetvdb.com/v4/**", (route) => {
+    const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(request.url()).pathname.slice(4);
+    asked.push(path);
+    if (path === "login" && !request.postData()?.includes("good"))
+      return route.fulfill({ status: 401, json: { status: "failure" }, headers });
+    const episodes = ["The Tower", "The Pond", "The Mill"].map((name, i) => ({
+      seasonNumber: 1, number: i + 1, name, aired: "2015-02-01", overview: null, runtime: 2,
+    })); // prettier-ignore
+    const data: Record<string, object> = {
+      login: { token: "T" },
+      search: [{ tvdb_id: "7", name: "Lantern Reviews", year: "2014" }],
+      "series/7/episodes/default": { series: { originalLanguage: "eng" }, episodes },
+    };
+    return route.fulfill({ json: { data: data[path], links: { next: null } }, headers });
+  });
+
+  await page.goto("/#/identification");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+  const key = page.getByLabel("TheTVDB key");
+  const save = page.locator("form", { has: key }).getByRole("button", { name: "Save" });
+  await key.fill("bad");
+  await save.click();
+  await expect(page.getByText("TheTVDB did not accept the key.")).toBeVisible();
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/tvdb-key.png` });
+  expect(asked).toEqual(["login"]);
+  await key.fill("good");
+  await save.click();
+  await expect
+    .poll(async () => JSON.stringify(await list(`${library}/titles`)))
+    .toContain('"id":{"integerValue":"7"}');
+  expect(questions).toEqual([]);
+
+  await page.goto("/#/title/w");
+  await expect(page.locator(".episodes .file-name")).toHaveText([
+    "The Tower",
+    "The Pond",
+    "The Mill",
+  ]);
+  await expect(page.getByRole("heading", { name: "Other videos" })).toBeVisible();
+  await expect(page.locator(".file-list ul .file-name")).toHaveText(["The Ferry"]);
+  await expect(page.getByRole("link", { name: "TheTVDB" })).toBeVisible();
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/tvdb-page.png`, fullPage: true });
 });

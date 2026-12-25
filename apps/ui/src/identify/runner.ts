@@ -35,9 +35,7 @@ import {
   type SongDetails,
   type SongName,
   type Sources,
-  type TitleDetails,
   type TmdbType,
-  type TitleRefs,
   type TitleEntry,
   type Tracks,
   type UnidentifiedFile,
@@ -48,6 +46,11 @@ import {
   WEB_ENTRIES_PER_QUESTION,
   REVIEW_BELOW,
   namedPath,
+  notInList,
+  readOutline,
+  tvdbChoices,
+  type Resolution,
+  type Tvdb,
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
@@ -60,7 +63,10 @@ import {
   type Identified,
   type Numbered,
   type Retried,
+  type RefreshDue,
+  type Refreshed,
   type StillImage,
+  type TvdbList,
   type TmdbNames,
   type YoutubeDue,
   type YoutubeResult,
@@ -81,6 +87,8 @@ export interface Backend {
     findNames: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load"> | null;
+    /** Null without a key. */
+    tvdb: Pick<Tvdb, "search" | "episodes"> | null;
   }>;
   rootNames(): Promise<ReadonlyMap<string, string>>;
   /** With the names of the web series that are in the library. */
@@ -125,9 +133,13 @@ export interface Backend {
   saveCovers(covers: ReadonlyMap<string, Cover>): Promise<void>;
   /** Remembers, for every device, that all songs were searched for covers. */
   coversChecked(): Promise<void>;
-  toRefresh(): Promise<({ id: string } & TitleRefs)[]>;
-  saveRefreshed(
-    fresh: { id: string; details: TitleDetails | null; episodes: Identified["episodes"] }[],
+  toRefresh(): Promise<RefreshDue[]>;
+  saveRefreshed(fresh: Refreshed[]): Promise<void>;
+  /** Uses the list from TheTVDB when it is better, or remembers that there is none. */
+  saveTvdb(
+    titleId: string,
+    list: TvdbList | null,
+    files: { all: readonly string[]; counted: ReadonlySet<string> },
   ): Promise<void>;
   saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
   /** The web series whose videos in YouTube have to be fetched again. */
@@ -139,7 +151,15 @@ export interface Backend {
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
 
 export interface RunnerState {
-  working: null | "retrying" | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
+  working:
+    | null
+    | "retrying"
+    | "identifying"
+    | "grouping"
+    | "completing"
+    | "stills"
+    | "refreshing"
+    | "listing";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -151,6 +171,8 @@ export interface RunnerState {
   retry: { waiting: ReadonlySet<string>; done: number; settled: number } | null;
   /** Why YouTube could not be used. Nothing else waits for it. */
   youtubeProblem: string | null;
+  /** The same for TheTVDB. */
+  tvdbProblem: string | null;
 }
 
 /** Questions that wait for Claude at the same time. */
@@ -270,6 +292,41 @@ export function wantYoutube(library: LibraryIndex): Map<string, string[]> {
   return found;
 }
 
+/** The videos of one series: all of them, and those that count because they are here. */
+interface VideosOfSeries {
+  all: string[];
+  counted: Map<string, FileEntry>;
+  /** How many of those are in no list of episodes. */
+  without: number;
+}
+
+/**
+ * The series with videos that are not in their list of episodes, to look for a better list in
+ * TheTVDB. Where that had none, it is worth another look when there are more such videos.
+ */
+export function wantTvdb(library: LibraryIndex): Map<string, VideosOfSeries> {
+  const found = new Map<string, VideosOfSeries>();
+  for (const [id, file] of library.files) {
+    const title = library.titles.get(file.titleId ?? "");
+    if (title?.kind !== "series" || typeof title.tvdb === "string") continue;
+    const series: VideosOfSeries = found.get(file.titleId!) ?? {
+      all: [],
+      counted: new Map(),
+      without: 0,
+    };
+    found.set(file.titleId!, series);
+    series.all.push(id);
+    if (file.role === "main" && !file.missing && !library.ignored.has(id))
+      series.counted.set(id, file);
+  }
+  for (const [titleId, series] of found) {
+    const { outline, tvdb } = library.titles.get(titleId)!;
+    series.without = notInList([...series.counted.values()], readOutline(outline ?? [])).length;
+    if (series.without <= ((tvdb as number | null) ?? 0)) found.delete(titleId);
+  }
+  return found;
+}
+
 export interface WebCandidate {
   titleId: string;
   /** All of a series, or one video that has a page to itself. */
@@ -353,6 +410,9 @@ export class Runner {
   readonly #sought = new Map<string, number>();
   #lastYoutube = 0;
   #hasYoutube = false;
+  /** And for series in TheTVDB, with how many videos were in no list. */
+  readonly #completed = new Map<string, number>();
+  #hasTvdb = false;
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
@@ -366,6 +426,7 @@ export class Runner {
     waitsForScan: false,
     retry: null,
     youtubeProblem: null,
+    tvdbProblem: null,
   };
 
   /** `isScanNext`: whether a scan runs or is about to. */
@@ -396,6 +457,8 @@ export class Runner {
     this.#noCovers = 0;
     this.#sought.clear();
     this.#lastYoutube = 0;
+    this.#completed.clear();
+    this.#set({ tvdbProblem: null });
     this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
@@ -427,6 +490,13 @@ export class Runner {
     this.refreshSoon();
   }
 
+  /** After the person entered another key for TheTVDB, or removed it. It starts at once. */
+  tvdbChanged(): void {
+    this.#completed.clear();
+    this.#set({ tvdbProblem: null });
+    if (this.#on) void this.start();
+  }
+
   #hasWork(): boolean {
     const { library, backend } = { library: this.#library, backend: this.#backend };
     if (!library?.ready || !backend) return false;
@@ -436,6 +506,7 @@ export class Runner {
       this.#toCompare(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
     );
@@ -543,6 +614,7 @@ export class Runner {
     if (this.#isScanNext()) throw new ScanFirst();
     const settings = await backend.settings();
     this.#hasYoutube = settings.youtube !== null;
+    this.#hasTvdb = settings.tvdb !== null;
     let skipped: unknown = null;
     /** One step that cannot be done now, such as while Wikipedia is down, holds up no other. */
     const update = async (step: () => Promise<void>) => {
@@ -563,6 +635,7 @@ export class Runner {
 
     // First what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
+    await update(() => this.#completeLists(backend, settings, active));
     if (settings.groupWebSeries)
       await update(() => this.#groupWebSeries(backend, settings, active));
     if (settings.findConcerts) await update(() => this.#findConcerts(backend, active));
@@ -577,6 +650,8 @@ export class Runner {
     await update(() => this.#findSongs(backend, active));
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
+    // For the series that were just identified.
+    await update(() => this.#completeLists(backend, settings, active));
     if (active()) await this.#listVideos(backend, settings, active);
     // It is tried again soon.
     if (active() && skipped) throw skipped;
@@ -926,11 +1001,34 @@ export class Runner {
     for (const one of looked) {
       const { item, answer, found } = await withEpisodeTitle(sources, one);
       const result = await placeItem(item, answer, found, catalog, Date.now());
+      await this.#numberInTvdb(backend, result);
       const episodes = result.details && (await episodesFor(sources, result.details));
       if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
       placed.push({ ...result, episodes });
     }
     return placed;
+  }
+
+  /** The numbers of new videos are from the other sources, but this series uses those of TheTVDB. */
+  async #numberInTvdb(backend: Backend, { titleId, links }: Resolution): Promise<void> {
+    const title = this.#library!.titles.get(titleId);
+    if (typeof title?.tvdb !== "string") return;
+    const { name, originalName, englishName, listedName, isWeb } = title;
+    const episodes = await backend.episodes(titleId);
+    for (const { fileId, link } of links) {
+      const { path } = this.#library!.files.get(fileId)!;
+      if (link.role !== "main") continue;
+      if (!parseEpisode(path)) {
+        const names = [name, originalName, englishName, listedName];
+        const number = episodeByTitle(path, names, episodes);
+        Object.assign(link, { season: null, episode: null, ...number, episodeEnd: null });
+      }
+      if (notInList([link], episodes).length === 0) {
+        if (link.reviewReason === "episodes" || link.reviewReason === "no-number")
+          Object.assign(link, { needsReview: false, reviewReason: null });
+      } else if (link.episode === null && !isWeb && !link.needsReview)
+        Object.assign(link, { needsReview: true, reviewReason: "no-number" });
+    }
   }
 
   async #identify(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
@@ -1181,6 +1279,72 @@ export class Runner {
     );
   }
 
+  #toComplete(library: LibraryIndex): [string, VideosOfSeries][] {
+    return [...wantTvdb(library)].filter(
+      ([id, { without }]) => (this.#completed.get(id) ?? 0) < without,
+    );
+  }
+
+  /** Looks for better lists of episodes in TheTVDB, for series whose list lacks some videos. */
+  async #completeLists(
+    backend: Backend,
+    { sources, country, tvdb }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    if (!tvdb || this.#state.tvdbProblem) return;
+    const library = this.#library!;
+    const wanted = this.#toComplete(library);
+    if (wanted.length === 0) return;
+    this.#set({ working: "completing", done: 0, total: wanted.length });
+    for (const [n, [titleId, { all, counted, without }]] of wanted.entries()) {
+      if (!active()) return;
+      // Each file can change, and with it up to 32 index records and the marks of the profiles.
+      this.#needRoom(all.length + 64, all.length + 64);
+      const title = library.titles.get(titleId)!;
+      const { name, originalName, englishName, listedName, year, isWeb } = title;
+      const names = [name, originalName, englishName, listedName];
+      const show = title.tvmaze ? await sources.tvmaze.details(title.tvmaze) : null;
+      const other = title.tmdb?.startsWith("t")
+        ? await sources.tmdb.details({ type: "tv", id: Number(title.tmdb.slice(1)) }, country)
+        : null;
+      const ids = [show?.external.tvdb ?? null, other?.external.tvdb ?? null];
+      const found = await this.#fromTvdb(async () => {
+        const lists: TvdbList[] = [];
+        for (const choice of await tvdbChoices(tvdb, { names, year, isWeb, tvdb: ids })) {
+          const episodes = await tvdb.episodes(choice.id);
+          if (episodes?.length) lists.push({ ...choice, episodes });
+        }
+        return lists;
+      });
+      // The others would fail too.
+      if (found === undefined || this.#backend !== backend || !active()) return;
+      const paths = [...counted.values()].map(({ path }) => path);
+      const endings = sharedEndings(paths);
+      const matches = ({ episodes }: TvdbList) =>
+        paths.filter((path) => episodeByTitle(path, names, episodes, {}, endings)).length;
+      const [best = null] = found
+        .map((list) => ({ list, count: matches(list) }))
+        .toSorted((a, b) => b.count - a.count)
+        .map(({ list }) => list);
+      await backend.saveTvdb(titleId, best, { all, counted: new Set(counted.keys()) });
+      this.#completed.set(titleId, without);
+      this.#set({ done: n + 1 });
+    }
+  }
+
+  /** Undefined when TheTVDB cannot be asked now, which must not stop anything else. */
+  async #fromTvdb<T>(ask: () => Promise<T>): Promise<T | undefined> {
+    if (this.#state.tvdbProblem) return undefined;
+    try {
+      return await ask();
+    } catch (error) {
+      // It is tried again soon. A key that is refused is not asked with again until the next start.
+      if (!(error instanceof LookupError) || error.reason === "offline") throw error;
+      this.#set({ tvdbProblem: error.message });
+      return undefined;
+    }
+  }
+
   /** Undefined when YouTube cannot be asked now, which must not stop anything else. */
   async #fromYoutube<T>(ask: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -1195,24 +1359,27 @@ export class Runner {
   }
 
   /** Titles that were saved before this app knew TVmaze, film series, what is missing, people and wide pictures. */
-  #outdated(): ({ id: string } & TitleRefs)[] {
+  #outdated(): RefreshDue[] {
     return [...this.#library!.titles]
-      .flatMap(([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline, people, artPath }]) => {
-        if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
-        const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
-        const isKnown =
-          type === "tv"
-            ? tvmaze !== null && outline !== null
-            : filmSeries === "" || filmSeriesId !== null;
-        if (isKnown && people && artPath !== null) return [];
-        return [
-          {
-            id,
-            tmdb: tmdb ? { type, id: Number(tmdb.slice(1)) } : null,
-            tvmaze: tvmaze ? { id: tvmaze } : null,
-          },
-        ];
-      })
+      .flatMap(
+        ([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline, people, artPath, tvdb }]) => {
+          if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
+          const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
+          const isKnown =
+            type === "tv"
+              ? tvmaze !== null && outline !== null
+              : filmSeries === "" || filmSeriesId !== null;
+          if (isKnown && people && artPath !== null) return [];
+          return [
+            {
+              id,
+              tmdb: tmdb ? { type, id: Number(tmdb.slice(1)) } : null,
+              tvmaze: tvmaze ? { id: tvmaze } : null,
+              tvdb: typeof tvdb === "string" ? Number(tvdb) : null,
+            },
+          ];
+        },
+      )
       .slice(0, 50);
   }
 
@@ -1241,19 +1408,22 @@ export class Runner {
 
   async #fetchAll(
     backend: Backend,
-    { sources, country }: Settings,
-    titles: ({ id: string } & TitleRefs)[],
+    { sources, country, tvdb: source }: Settings,
+    titles: RefreshDue[],
   ): Promise<void> {
     this.#set({ working: "refreshing", done: 0, total: titles.length });
-    const fresh = [];
+    const fresh: Refreshed[] = [];
     const files = new Map<string, FileEntry[]>(titles.map(({ id }) => [id, []]));
     for (const file of this.#library!.files.values())
       if (file.role === "main") files.get(file.titleId ?? "")?.push(file);
-    for (const { id, ...refs } of titles) {
+    for (const { id, tvdb, ...refs } of titles) {
       const details = await fetchAgain(sources, refs, files.get(id)!, country);
-      const episodes = details && (await episodesFor(sources, details));
+      // Without an answer from TheTVDB, the list stays. The other sources can number in another way.
+      let episodes: EpisodeInfo[] | null = null;
+      if (!tvdb) episodes = details && (await episodesFor(sources, details));
+      else if (source) episodes = (await this.#fromTvdb(() => source.episodes(tvdb))) || null;
       this.#renewed.add(id);
-      fresh.push({ id, details, episodes });
+      fresh.push({ id, details, tvdb, episodes: tvdb && !episodes?.length ? null : episodes });
       this.#set({ done: fresh.length });
     }
     await backend.saveRefreshed(fresh);

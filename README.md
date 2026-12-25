@@ -9,6 +9,7 @@ to Claude, movies are looked up in The Movie Database (TMDB), series in TVmaze a
 choose the right one of the titles found.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+Episode lists can also come from [TheTVDB](https://thetvdb.com), with a key of your own.
 Titles and dates of web series can come from [YouTube](https://www.youtube.com), with a key of your own.
 Details of series come from [TVmaze](https://www.tvmaze.com), licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Texts about songs come from
