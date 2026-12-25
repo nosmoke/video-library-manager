@@ -112,3 +112,13 @@ test("a copy with the name of its edition is no duplicate", async ({ page }) => 
   await expect(page.getByRole("link", { name: "Duplicates 2" })).toBeVisible();
   await expect(bridge).toHaveCount(0);
 });
+
+test("the tabs fit a small phone, also in a wide font", async ({ page }) => {
+  await openDuplicates(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  // A phone shows a font of its own until that of the app is there, or with larger letters.
+  await page.addStyleTag({ content: ".review-tabs { font-size: 1.25rem; }" });
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Duplicates 3" })).toBeVisible();
+  expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(360);
+});
