@@ -27,6 +27,8 @@ vi.stubGlobal("__PLATFORM__", "web");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
 const save = await import("../apps/ui/src/identify/save.ts");
 
+const { fileWriter } = await import("../apps/ui/src/library-files.ts");
+
 const uid = "owner-id";
 let env: RulesTestEnvironment;
 let store: { db: Firestore; uid: string };
@@ -393,6 +395,29 @@ test("a video that was watched stays so when it gets its number", async () => {
   const other = (await read("profiles", "q", "items", "title_t"))!;
   expect(other.watched).toEqual({ "f:new": 9, s1e3: 9 });
   expect(await read("profiles", "r", "items", "title_t")).toBeUndefined();
+});
+
+test("the dates of files are added to the index, and nothing else changes", async () => {
+  const day = 86_400_000;
+  // These are in one index record.
+  const [a, b, gone, other] = ["d7", "d27", "d56", "d85"] as const;
+  const shard = shardOf(a);
+  await addFile(a);
+  const before = await read("files", a);
+  const old = JSON.stringify(["r", "a.mkv", 1, "t"]);
+  const newer = JSON.stringify(["r", "b.mkv", 1, ...Array<null>(14).fill(null), 5]);
+  await setDoc(ref("index", shard), {
+    files: { [a]: old, [b]: newer, [other]: old },
+    titles: { t: "[1]" },
+  });
+  const dates = new Map([a, b, gone].map((id) => [id, day]));
+  await fileWriter(store.db, uid).saveDates(shard, dates);
+  const { files, titles, updatedAt } = (await read("index", shard))!;
+  expect(unpackFile(files[a])).toEqual({ ...unpackFile(old), modifiedAt: day });
+  expect({ ...files, [a]: old }).toEqual({ [a]: old, [b]: newer, [other]: old });
+  expect(titles).toEqual({ t: "[1]" });
+  expect(updatedAt).toBeDefined();
+  expect(await read("files", a)).toEqual(before);
 });
 
 test("songs are added to music videos once, and what another PC found stays", async () => {

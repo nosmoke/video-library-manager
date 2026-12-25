@@ -192,7 +192,7 @@ export function facetOptions(
 
 export const SORTS = {
   name: { label: "Name", descending: false },
-  added: { label: "Date added", descending: true },
+  added: { label: "File date", descending: true },
   year: { label: "Year", descending: true },
   length: { label: "Length", descending: true },
   performer: { label: "Performer", descending: false },

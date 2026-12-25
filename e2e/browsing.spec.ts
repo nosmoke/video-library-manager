@@ -156,7 +156,7 @@ test("each page opens with the sort last used on it", async ({ page }) => {
   await to("TV series");
   await expect(heading(page, "TV series")).toBeVisible();
   await expect(sort).toHaveValue("name");
-  await sort.selectOption("Date added");
+  await sort.selectOption("File date");
 
   // As after a restart, which opens the app at its first page.
   await page.goto("/#/home");

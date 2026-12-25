@@ -15,6 +15,7 @@ import {
   isWanted,
   markerFileSchema,
   matchSubtitles,
+  missingDates,
   needsAtmos,
   needsTracks,
   newFileId,
@@ -433,6 +434,7 @@ export class Scanner {
       const ids = roots.map(({ rootId }) => rootId).filter((id) => this.blocked(id) === null);
       await this.confirmed(last, () => writer.markScanned(ids));
     }
+    await this.addDates(writer, roots);
     const left = await this.followTracks(writer, roots, beside, memory, counts);
     if (left > 0) {
       this.pause(left);
@@ -508,6 +510,32 @@ export class Scanner {
     for (const path of unusableNames)
       problems.push({ rootId, path, reason: "This name contains characters that are not text." });
     return { rootId, files, subtitles, unreadable };
+  }
+
+  /**
+   * Adds the dates that versions before 0.9.33 left out of the index. That is one write for each
+   * index record. What does not work out now is done by the next scan.
+   */
+  private async addDates(writer: FileWriter, roots: ListedRoot[]): Promise<void> {
+    const shards = new Map<string, Map<string, number>>();
+    for (const [id, date] of missingDates(roots, this.library!)) {
+      const shard = shardOf(id);
+      shards.set(shard, (shards.get(shard) ?? new Map<string, number>()).set(id, date));
+    }
+    let done = 0;
+    for (const [shard, dates] of shards) {
+      this.checkStopped();
+      if (this.roomLeft < SMALLEST_ROOM) return;
+      const progress = { state: "saving", done, total: shards.size } as const;
+      try {
+        await this.confirmed(progress, () => writer.saveDates(shard, dates));
+      } catch (error) {
+        if (error instanceof Stopped) throw error;
+        console.warn("The dates of files were not saved", error);
+        return;
+      }
+      done++;
+    }
   }
 
   /**

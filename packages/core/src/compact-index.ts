@@ -104,7 +104,10 @@ export interface FileEntry {
   episodeEnd: number | null;
   durationSeconds: number | null;
   height: number | null;
+  /** When a scan first found it. */
   addedAt: number;
+  /** The date of the file on disk. Null until a scan by 0.9.33 or later has saved it. */
+  modifiedAt: number | null;
   missing: boolean;
   needsReview: boolean;
   hasThumbnail: boolean;
@@ -241,6 +244,7 @@ export function packFileEntry(entry: FileEntry): string {
     entry.reviewReason && REVIEW_REASONS.indexOf(entry.reviewReason),
     entry.audio,
     entry.subtitles,
+    entry.modifiedAt === null ? null : Math.floor(entry.modifiedAt / 1000),
   ]);
 }
 
@@ -269,11 +273,13 @@ export function packFile(file: VideoFile): string {
 
 export function unpackFile(packed: string): FileEntry {
   const at = unpack(packed);
+  const modified = number(at(17));
   const flags = number(at(11)) ?? 0;
   return {
     rootId: text(at(0)) ?? "",
     path: text(at(1)) ?? "",
     addedAt: (number(at(2)) ?? 0) * 1000,
+    modifiedAt: modified === null ? null : modified * 1000,
     titleId: text(at(3)),
     type: VIDEO_TYPES[number(at(4)) ?? -1] ?? null,
     role: FILE_ROLES[number(at(5)) ?? 0] ?? "other-extra",
