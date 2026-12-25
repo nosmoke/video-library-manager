@@ -62,6 +62,7 @@ test("a title survives packing", () => {
     albumYear: null,
     isWeb: false,
     isConcert: false,
+    isUnrated: false,
     youtube: null,
     tvdb: null,
     picture: null,

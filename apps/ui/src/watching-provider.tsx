@@ -130,7 +130,15 @@ export function WatchingProvider({
     [collection, library.titles],
   );
   const whole = useMemo(
-    () => buildCatalog(library.titles, library.files, library.ignored, library.films, physical),
+    () =>
+      buildCatalog(
+        library.titles,
+        library.files,
+        library.ignored,
+        library.films,
+        physical,
+        library.omdb,
+      ),
     [library, physical],
   );
   // Each copy of a movie or an episode has its own mark, which older marks do not say.
@@ -165,7 +173,14 @@ export function WatchingProvider({
     () =>
       visible === library
         ? whole
-        : buildCatalog(visible.titles, visible.files, visible.ignored, visible.films, physical),
+        : buildCatalog(
+            visible.titles,
+            visible.files,
+            visible.ignored,
+            visible.films,
+            physical,
+            visible.omdb,
+          ),
     [visible, library, whole, physical],
   );
 

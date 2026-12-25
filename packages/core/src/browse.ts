@@ -1,6 +1,7 @@
 /** Sections, filters and sorting for the poster grid. */
 import { isDiscOnly, type Item } from "./catalog.ts";
 import type { TitleKind } from "./format.ts";
+import { AWARDS, awardsIn, type OmdbFacts } from "./omdb-facts.ts";
 import { languageName, SOUNDS, trackLanguages, trackSounds } from "./tracks.ts";
 
 export const SECTIONS = {
@@ -75,6 +76,30 @@ const one = (value: string | null): string[] => (value === null ? [] : [value]);
 const languagesOr = (none: string, tracks: string[] | null): string[] =>
   tracks === null ? [] : tracks.length === 0 ? [none] : trackLanguages(tracks);
 
+/**
+ * A score has the value of every step that it reaches, so "IMDb 7+" also finds an 8. Each value names
+ * its source, because it is often shown without the name of its filter.
+ */
+function scoreFacet(
+  id: string,
+  label: string,
+  name: string,
+  steps: number[],
+  unit: string,
+  scoreOf: (omdb: OmdbFacts) => number | null,
+): Facet {
+  const all = steps.map((least) => ({ least, value: `${name} ${least}${unit}+` }));
+  return {
+    id,
+    label,
+    values: ({ omdb }) => {
+      const score = omdb && scoreOf(omdb);
+      return score === null ? [] : all.flatMap(({ least, value }) => (score >= least ? value : []));
+    },
+    order: all.map(({ value }) => value),
+  };
+}
+
 export const FACETS: Facet[] = [
   {
     id: "type",
@@ -92,6 +117,29 @@ export const FACETS: Facet[] = [
     label: "Decade",
     values: (item) => (item.year === null ? [] : [`${Math.floor(item.year / 10)}0s`]),
     order: "descending",
+  },
+  scoreFacet("imdb", "IMDb score", "IMDb", [9, 8.5, 8, 7.5, 7, 6, 5], "", ({ imdb }) => imdb),
+  scoreFacet(
+    "rotten-tomatoes",
+    "Rotten Tomatoes score",
+    "Rotten Tomatoes",
+    [95, 90, 80, 70, 60, 40],
+    "%",
+    ({ rottenTomatoes }) => rottenTomatoes,
+  ),
+  scoreFacet(
+    "metacritic",
+    "Metacritic score",
+    "Metacritic",
+    [90, 80, 70, 60, 40],
+    "",
+    ({ metacritic }) => metacritic,
+  ),
+  {
+    id: "awards",
+    label: "Awards",
+    values: ({ omdb }) => awardsIn(omdb?.awards ?? null),
+    order: [...AWARDS],
   },
   { id: "performer", label: "Performer", values: (item) => one(item.performer), typed: true },
   { id: "album", label: "Album", values: (item) => one(item.album), typed: true },
@@ -197,6 +245,9 @@ export const SORTS = {
   length: { label: "Length", descending: true },
   performer: { label: "Performer", descending: false },
   color: { label: "Color", descending: false },
+  imdb: { label: "IMDb score", descending: true },
+  "rotten-tomatoes": { label: "Rotten Tomatoes score", descending: true },
+  metacritic: { label: "Metacritic score", descending: true },
 } as const;
 export type SortId = keyof typeof SORTS;
 
@@ -208,7 +259,19 @@ const SORT_VALUES: Record<SortId, (item: Item) => number | string | null> = {
   length: (item) => item.durationSeconds,
   performer: (item) => item.performer,
   color: () => null, // only the interface sees the posters
+  imdb: ({ omdb }) => omdb?.imdb ?? null,
+  "rotten-tomatoes": ({ omdb }) => omdb?.rottenTomatoes ?? null,
+  metacritic: ({ omdb }) => omdb?.metacritic ?? null,
 };
+
+/** The sorts that only some libraries have something for. */
+const OPTIONAL_SORTS: SortId[] = ["performer", "imdb", "rotten-tomatoes", "metacritic"];
+
+/** What these items can be sorted by. */
+export const sortsFor = (items: readonly Item[]): SortId[] =>
+  (Object.keys(SORTS) as SortId[]).filter(
+    (id) => !OPTIONAL_SORTS.includes(id) || items.some((item) => SORT_VALUES[id](item) !== null),
+  );
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 

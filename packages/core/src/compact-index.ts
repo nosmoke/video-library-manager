@@ -26,6 +26,7 @@ import {
 import { tmdbKeyOf } from "./identify/tmdb.ts";
 import { hashOf, number, pack, text, texts as list, unpack, type Value } from "./packed.ts";
 import { coverPath } from "./posters.ts";
+import { isRatedByHand } from "./rating.ts";
 import { shortAudio, shortSubtitles } from "./tracks.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
@@ -36,6 +37,8 @@ export const indexShardSchema = z.looseObject({
   files: z.record(z.string(), z.string()).default({}),
   /** The movies of each film series, by its number in TMDB; see packFilms. Only the index has them. */
   films: z.record(z.string(), z.string()).default({}),
+  /** What OMDb says about each title, by its ID; see packOmdb. Only the index has it. */
+  omdb: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
 });
 export type IndexShard = z.infer<typeof indexShardSchema>;
@@ -54,6 +57,8 @@ export interface TitleEntry {
   performer: string | null;
   genres: string[];
   minimumAge: number | null;
+  /** A person said that it has no rating. Unknown for what was last saved before 0.9.39. */
+  isUnrated?: boolean;
   posterPath: string | null;
   /** The wide picture, "" when there is none, or null when nobody looked. */
   artPath: string | null;
@@ -179,6 +184,7 @@ export function packTitle(title: Title): string {
     title.picture && Math.floor(title.picture.changedAt / 1000),
     title.picture && (PICTURE_STATES.indexOf(title.picture.state) || null),
     title.episodeNames,
+    title.minimumAge === null && isRatedByHand(title) ? 1 : null,
   ]);
 }
 
@@ -196,6 +202,7 @@ export function unpackTitle(packed: string): TitleEntry {
     performer: text(at(6)),
     genres: names(at(7)),
     minimumAge: number(at(8)),
+    isUnrated: at(31) === 1,
     posterPath: text(at(9)),
     artPath: text(at(25)),
     addedAt: (number(at(10)) ?? 0) * 1000,

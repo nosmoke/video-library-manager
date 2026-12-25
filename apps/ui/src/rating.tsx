@@ -79,7 +79,11 @@ export function RateTitle({ store, titleId }: { store: Store; titleId: string })
   const title = useRecord("titles", titleId, titleSchema);
   const age = useWholeLibrary().titles.get(titleId)?.minimumAge ?? null;
   const byHand = title !== null && isRatedByHand(title);
-  const value: Choice = title?.tmdb && !byHand ? "tmdb" : age === null ? "none" : `${age}`;
+  // What only OMDb knows is in the library, but not in the record.
+  const isFromOmdb = title !== null && !byHand && title.minimumAge === null && age !== null;
+  const hasSource = Boolean(title?.tmdb) || isFromOmdb;
+  const source = isFromOmdb ? "OMDb" : "TMDB";
+  const value: Choice = hasSource && !byHand ? "tmdb" : age === null ? "none" : `${age}`;
   return (
     <label className="field">
       Age rating
@@ -88,9 +92,9 @@ export function RateTitle({ store, titleId }: { store: Store; titleId: string })
         value={value}
         onChange={(event) => void rate(store, [titleId], event.target.value as Choice)}
       >
-        {title?.tmdb && (
+        {title && hasSource && (
           <option value="tmdb">
-            {byHand ? "From TMDB" : `From TMDB: ${title.ratingLabel ?? describeAge(age)}`}
+            {byHand ? "From TMDB" : `From ${source}: ${title.ratingLabel ?? describeAge(age)}`}
           </option>
         )}
         <AgeOptions />

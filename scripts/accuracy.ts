@@ -124,6 +124,7 @@ const standIn: Sources["tmdb"] = {
           : [],
       ),
     ),
+  imdbId: () => Promise.resolve(null),
   films: () => Promise.resolve([]),
   details: (ref) => {
     const { titles, year } = movies[ref.id - 1]!;

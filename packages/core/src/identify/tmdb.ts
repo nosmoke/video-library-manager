@@ -313,6 +313,12 @@ export function createTmdb(
     };
   }
 
+  /** Its number in IMDb, such as "tt0017136". */
+  async function imdbId({ type, id }: TmdbRef): Promise<string | null> {
+    const found = await request(`${type}/${id}/external_ids`);
+    return z.object({ imdb_id: maybeText }).safeParse(found).data?.imdb_id ?? null;
+  }
+
   /** The series that another database knows by these IDs. */
   async function findSeries({ imdb, tvdb }: ExternalIds): Promise<TmdbRef | null> {
     for (const [source, id] of [
@@ -374,6 +380,7 @@ export function createTmdb(
     details: (ref: TmdbRef, country: string) =>
       once(`details ${tmdbKeyOf(ref)} ${country}`, () => details(ref, country)),
     findSeries: (ids: ExternalIds) => once(`find ${ids.tvdb} ${ids.imdb}`, () => findSeries(ids)),
+    imdbId,
     films: (id: number) => once(`films ${id}`, () => films(id)),
     episodes,
   };

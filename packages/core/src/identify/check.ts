@@ -20,7 +20,7 @@ import {
 import { showCandidate, type Tvmaze, type TvmazeDetails } from "./tvmaze.ts";
 
 export interface Sources {
-  tmdb: Pick<Tmdb, "search" | "details" | "episodes" | "findSeries" | "films">;
+  tmdb: Pick<Tmdb, "search" | "details" | "episodes" | "findSeries" | "films" | "imdbId">;
   tvmaze: Pick<Tvmaze, "search" | "details" | "lookup">;
   /** Whether Claude may see the titles and years that TMDB found. */
   tmdbForClaude: boolean;

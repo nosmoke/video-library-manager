@@ -14,6 +14,10 @@ import {
   notInList,
   packFile,
   packFilms,
+  packOmdb,
+  omdbFacts,
+  type OmdbFacts,
+  type OmdbFound,
   packTitle,
   parseEpisode,
   reviewByName,
@@ -81,11 +85,11 @@ const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath
 class IndexChanges {
   readonly #shards = new Map<
     string,
-    Record<"titles" | "files" | "films", Record<string, string | FieldValue>>
+    Record<"titles" | "files" | "films" | "omdb", Record<string, string | FieldValue>>
   >();
 
   #in(id: string) {
-    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {}, films: {} };
+    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {}, films: {}, omdb: {} };
     this.#shards.set(shardOf(id), shard);
     return shard;
   }
@@ -98,14 +102,18 @@ class IndexChanges {
   films(id: number, list: FilmList | null): void {
     this.#in(String(id)).films[id] = list ? packFilms(list) : deleteField();
   }
+  omdb(titleId: string, facts: OmdbFacts | null): void {
+    this.#in(titleId).omdb[titleId] = facts ? packOmdb(facts) : deleteField();
+  }
   write(transaction: Transaction, store: Store): void {
-    for (const [shard, { titles, files, films }] of this.#shards)
+    for (const [shard, { titles, files, films, omdb }] of this.#shards)
       transaction.set(
         at(store, "index", shard),
         {
           ...(Object.keys(titles).length > 0 ? { titles } : {}),
           ...(Object.keys(files).length > 0 ? { files } : {}),
           ...(Object.keys(films).length > 0 ? { films } : {}),
+          ...(Object.keys(omdb).length > 0 ? { omdb } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -1162,6 +1170,30 @@ export async function saveFilms(
     for (const [id, list] of lists) index.films(id, list);
     index.write(transaction, store);
     return Promise.resolve();
+  });
+}
+
+/**
+ * Saves what OMDb says about titles, and removes what is null. That is up to 32 writes for any number
+ * of titles. Each title is read, to keep only what it lacks.
+ */
+export async function saveOmdb(
+  store: Store,
+  found: ReadonlyMap<string, OmdbFound | null>,
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const index = new IndexChanges();
+    await Promise.all(
+      [...found].map(async ([id, one]) => {
+        if (!one) return index.omdb(id, null);
+        const title = titleSchema.safeParse(
+          (await transaction.get(at(store, "titles", id))).data(),
+        );
+        // It may have been removed meanwhile.
+        if (title.success) index.omdb(id, omdbFacts(one, title.data));
+      }),
+    );
+    index.write(transaction, store);
   });
 }
 

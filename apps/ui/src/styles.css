@@ -720,6 +720,34 @@ select {
   color: #1b1822;
   background: var(--on-hero);
 }
+/* Each score beside its source, on the picture of a title. */
+.scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scores li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+.scores a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: inherit;
+}
+.scores small {
+  margin-inline-start: 0.5rem;
+}
+.scores strong {
+  margin-inline-start: 0.4rem;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
 .tracks {
   gap: 0.4rem 1rem;
 }

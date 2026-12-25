@@ -2,8 +2,16 @@
  * Reads the compact index, and keeps it up to date while the app is open.
  * docs/DATA_FORMAT.md explains why it is read this way.
  */
-import { indexShardSchema, libraryPath, unpackFile, unpackFilms, unpackTitle } from "@vlm/core";
-import type { FileEntry, FilmList, IgnoredMarks, TitleEntry } from "@vlm/core";
+import {
+  indexShardSchema,
+  libraryPath,
+  unpackFile,
+  unpackFilms,
+  unpackOmdb,
+  unpackTitle,
+  withOmdb,
+} from "@vlm/core";
+import type { FileEntry, FilmList, IgnoredMarks, OmdbFacts, TitleEntry } from "@vlm/core";
 import {
   Timestamp,
   collection,
@@ -28,6 +36,8 @@ export interface LibraryIndex {
   files: ReadonlyMap<string, FileEntry>;
   /** All movies of the film series in TMDB, by the number of the series. */
   films: ReadonlyMap<number, FilmList>;
+  /** What OMDb says, by title. The titles have what they lacked from it already. */
+  omdb: ReadonlyMap<string, OmdbFacts>;
   /** The IDs of the files that are ignored, themselves or with their folder. See ignored.ts. */
   ignored: ReadonlySet<string>;
   ignoredMarks: IgnoredMarks;
@@ -40,6 +50,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   titles: new Map(),
   files: new Map(),
   films: new Map(),
+  omdb: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
 };
@@ -48,6 +59,7 @@ export interface Shard {
   titles: [string, TitleEntry][];
   files: [string, FileEntry][];
   films: [number, FilmList][];
+  omdb: [string, OmdbFacts][];
 }
 
 function unpackAll<T>(packed: Record<string, string>, unpack: (text: string) => T): [string, T][] {
@@ -69,8 +81,9 @@ export function unpackShard(data: DocumentData): Shard {
         titles: unpackAll(shard.titles, unpackTitle),
         files: unpackAll(shard.files, unpackFile),
         films: unpackAll(shard.films, unpackFilms).map(([id, list]) => [Number(id), list]),
+        omdb: unpackAll(shard.omdb, unpackOmdb),
       }
-    : { titles: [], files: [], films: [] };
+    : { titles: [], files: [], films: [], omdb: [] };
 }
 
 /** The newest change the server has sent this device, and how many records there were. */
@@ -111,9 +124,16 @@ export function openLibraryIndex(
     onChange(current);
   };
   const merged = () => ({
-    titles: new Map([...shards.values()].flatMap((shard) => shard.titles)),
+    titles: new Map(
+      [...shards.values()].flatMap((shard) => {
+        // Both are in the same record.
+        const omdb = new Map(shard.omdb);
+        return shard.titles.map(([id, title]) => [id, withOmdb(title, omdb.get(id))] as const);
+      }),
+    ),
     files: new Map([...shards.values()].flatMap((shard) => shard.files)),
     films: new Map([...shards.values()].flatMap((shard) => shard.films)),
+    omdb: new Map([...shards.values()].flatMap((shard) => shard.omdb)),
   });
 
   async function start() {

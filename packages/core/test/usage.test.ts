@@ -81,6 +81,8 @@ test("the storage estimate knows which fields are not indexed", () => {
     indexes.fieldOverrides.filter((o) => o.collectionGroup === group).map((o) => o.fieldPath);
   expect(fields("files")).toEqual(FILE_FIELDS_NOT_INDEXED);
   expect(fields("titles")).toEqual(TITLE_FIELDS_NOT_INDEXED);
+  // The emulator does not notice a missing one, and Google has a limit on how much of it is indexed.
+  expect(fields("index")).toEqual(["titles", "files", "films", "omdb"]);
 });
 
 test("20,000 scanned files fit well inside the free storage", () => {
