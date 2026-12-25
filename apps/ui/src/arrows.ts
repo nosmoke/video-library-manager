@@ -103,10 +103,12 @@ const isVisible = (element: HTMLElement) => {
   return bottom > 0 && top < window.innerHeight;
 };
 
-/** Focuses the first poster in view, or the first button of a page without. Returns false if there is none. */
+/** Focuses the first episode that a search found, or the first poster in view, or the first button of a page without. Returns false if there is none. */
 export function focusFirst(): boolean {
   const all = choicesIn(openDialog() ?? document.querySelector("main"));
-  const posters = all.filter((element) => element.matches(".grid [data-target]"));
+  const posters = all.filter((element) =>
+    element.matches(".episode-results.best a, .grid [data-target]"),
+  );
   const first = posters.find(isVisible) ?? posters[0] ?? all.find(isVisible);
   if (first) focus(first);
   return Boolean(first);

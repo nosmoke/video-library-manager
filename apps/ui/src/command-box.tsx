@@ -1,15 +1,17 @@
 /** Ctrl+K: type a title or something to do, and press Enter. */
-import { searchCatalog, searchable, type ItemTarget } from "@vlm/core";
+import { searchCatalog, searchEpisodes, searchable, type ItemTarget } from "@vlm/core";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { GROUPS, keysOf, runAction, useRegisteredActions } from "./actions.ts";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
+import { episodeHref, episodePlace } from "./episode-results.tsx";
 import { Keys } from "./keys-view.tsx";
 import { clickFor } from "./move-sound.ts";
 import { itemHref, subtitle } from "./poster.tsx";
 import { go, href } from "./route.ts";
 
 const TITLES = 7;
+const EPISODES = 5;
 
 interface Choice {
   id: string;
@@ -63,13 +65,21 @@ export function CommandBox({
       more: <bdi>{subtitle(item)}</bdi>,
       run: () => go(itemHref(item)),
     }));
+    const episodes = searchEpisodes(catalog, text)
+      .slice(0, EPISODES)
+      .map((one) => ({
+        id: one.key,
+        label: <bdi>{one.name}</bdi>,
+        more: <bdi>{episodePlace(one)}</bdi>,
+        run: () => go(episodeHref(one)),
+      }));
     const all: Choice = {
       id: "search-all",
       label: `Search for “${text.trim()}”`,
       more: null,
       run: () => go(href("search", null, new URLSearchParams({ q: text.trim() }))),
     };
-    return [...titles, ...commands, all];
+    return [...titles, ...episodes, ...commands, all];
   }, [actions, customKeys, catalog, target, text]);
 
   const current = Math.min(position, choices.length - 1);

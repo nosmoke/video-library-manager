@@ -1696,28 +1696,30 @@ export class Runner {
     }
   }
 
-  /** Titles that were saved before this app knew TVmaze, film series, what is missing, people and wide pictures. */
+  /**
+   * Titles that were saved before this app knew TVmaze, film series, what is missing, the names of
+   * episodes, people and wide pictures.
+   */
   #outdated(): RefreshDue[] {
     return [...this.#library!.titles]
-      .flatMap(
-        ([id, { tmdb, tvmaze, filmSeries, filmSeriesId, outline, people, artPath, tvdb }]) => {
-          if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
-          const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
-          const isKnown =
-            type === "tv"
-              ? tvmaze !== null && outline !== null
-              : filmSeries === "" || filmSeriesId !== null;
-          if (isKnown && people && artPath !== null) return [];
-          return [
-            {
-              id,
-              tmdb: tmdb ? { type, id: Number(tmdb.slice(1)) } : null,
-              tvmaze: tvmaze ? { id: tvmaze } : null,
-              tvdb: typeof tvdb === "string" ? Number(tvdb) : null,
-            },
-          ];
-        },
-      )
+      .flatMap(([id, title]) => {
+        const { tmdb, tvmaze, filmSeries, filmSeriesId, people, artPath, tvdb } = title;
+        if ((!tmdb && !tvmaze) || this.#renewed.has(id)) return [];
+        const type: TmdbType = tmdb?.startsWith("m") ? "movie" : "tv";
+        const isKnown =
+          type === "tv"
+            ? tvmaze !== null && title.outline !== null && title.episodeNames !== null
+            : filmSeries === "" || filmSeriesId !== null;
+        if (isKnown && people && artPath !== null) return [];
+        return [
+          {
+            id,
+            tmdb: tmdb ? { type, id: Number(tmdb.slice(1)) } : null,
+            tvmaze: tvmaze ? { id: tvmaze } : null,
+            tvdb: typeof tvdb === "string" ? Number(tvdb) : null,
+          },
+        ];
+      })
       .slice(0, 50);
   }
 

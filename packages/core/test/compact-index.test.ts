@@ -83,6 +83,7 @@ test("a title survives packing", () => {
     filmSeriesPoster: null,
     filmSeriesId: null,
     outline: null,
+    episodeNames: null,
     people: { directors: [], writers: ["Ori Elon"], actors: ["Michael Aloni"] },
     addedAt: now,
   });

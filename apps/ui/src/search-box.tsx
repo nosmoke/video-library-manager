@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { focusFirst } from "./arrows.ts";
+import { ALL_EPISODES } from "./episode-results.tsx";
 import { clickFor } from "./move-sound.ts";
 import { go, href, replace, useRoute } from "./route.ts";
 import { Icon } from "./shell.tsx";
@@ -45,6 +46,7 @@ export function SearchBox() {
     sent.current = q;
     const query = new URLSearchParams(isOpen ? route.query : undefined);
     query.set("q", q);
+    query.delete(ALL_EPISODES);
     // One step for Back, however much is typed.
     if (isOpen) replace(href("search", null, query));
     else if (q !== "") go(href("search", null, query));

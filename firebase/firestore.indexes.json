@@ -23,6 +23,7 @@
     { "collectionGroup": "youtube", "fieldPath": "videos", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "overview", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "outline", "indexes": [] },
+    { "collectionGroup": "titles", "fieldPath": "episodeNames", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "people", "indexes": [] },
     { "collectionGroup": "titles", "fieldPath": "song", "indexes": [] },
     { "collectionGroup": "items", "fieldPath": "watched", "indexes": [] },

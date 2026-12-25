@@ -266,7 +266,7 @@ test("the episodes in short and the movies of a film series are saved with a tit
       {
         ...one!,
         newTitle: titleSchema.parse({ ...title, kind: "series" }),
-        episodes: [episode(1, "2020-01-01"), episode(2, "2027-01-01")],
+        episodes: [{ ...episode(1, "2020-01-01"), name: "The Mill" }, episode(2, "2027-01-01")],
         films: { id: 2344, list: { fetchedAt: 5000, parts } },
       },
     ],
@@ -274,6 +274,7 @@ test("the episodes in short and the movies of a film series are saved with a tit
   );
   expect((await read("titles", "t"))!.outline).toEqual(["1x1", "1x2 2027-01-01"]);
   expect(unpackTitle(await titleEntry("t")).outline).toEqual(["1x1", "1x2 2027-01-01"]);
+  expect(unpackTitle(await titleEntry("t")).episodeNames).toEqual(["1x1 The Mill"]);
   const films = async () => (await read("index", shardOf("2344")))!.films;
   expect(unpackFilms((await films())["2344"])).toEqual({ fetchedAt: 5000, parts });
 

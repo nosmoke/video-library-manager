@@ -897,6 +897,58 @@ select {
   background: none;
   border-color: var(--line);
 }
+/* The one that a search led to. */
+.file-list > * > .wanted {
+  background: var(--tint);
+  border-color: var(--link);
+}
+.wanted > :is(.facts > li:not(.strong), .tracks > span > span) {
+  background: var(--panel);
+}
+
+.episode-results ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.episode-results h2 {
+  margin-top: 1rem;
+}
+.episode-results h2 small {
+  color: var(--link);
+}
+.episode-results a:not(.hint a) {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  height: 100%;
+  padding: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+  background: var(--panel);
+  border-radius: 10px;
+  scroll-margin: 16px;
+}
+.episode-results .poster {
+  flex: none;
+  width: 2.25rem;
+  border-radius: 5px;
+  box-shadow: none;
+}
+/* Too small for the name, which is beside it. */
+.episode-results .no-poster bdi {
+  display: none;
+}
+.episode-words {
+  display: grid;
+  min-width: 0;
+}
+.episode-words .card-name {
+  margin-top: 0;
+}
 
 .correct-buttons {
   display: flex;
