@@ -213,3 +213,13 @@ test("the browser's own print, save and right-click menu stay on the website", a
   );
   expect(taken).toEqual([false, false, false]);
 });
+
+test("the website is silent until the click is turned on", async ({ page }) => {
+  await openLibrary(page);
+  await page.goto("/#/settings");
+  const setting = page.getByRole("checkbox", { name: /^Click softly/ });
+  await expect(setting).not.toBeChecked();
+  await setting.check();
+  await page.reload();
+  await expect(setting).toBeChecked();
+});

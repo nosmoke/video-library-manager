@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PinSetting } from "./editing-parts.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
+import { setMoveSound, useMoveSound } from "./move-sound.ts";
 import type { Account } from "./navigation.tsx";
 import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
@@ -22,8 +23,27 @@ export function SettingsPage({ account }: { account: Account }) {
       {can("play") && <PlayerSettings />}
       <WatchedSetting />
       <RatingCountry />
+      <SoundSetting />
       <ShortcutSettings />
     </>
+  );
+}
+
+function SoundSetting() {
+  const isOn = useMoveSound();
+  return (
+    <section>
+      <h2>Sound</h2>
+      <p>This applies to this device only.</p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={isOn}
+          onChange={(event) => setMoveSound(event.target.checked)}
+        />
+        Click softly when I move with the arrow keys
+      </label>
+    </section>
   );
 }
 

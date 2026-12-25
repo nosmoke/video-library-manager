@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { focusFirst } from "./arrows.ts";
+import { clickFor } from "./move-sound.ts";
 import { go, href, replace, useRoute } from "./route.ts";
 import { Icon } from "./shell.tsx";
 
@@ -89,7 +90,8 @@ export function SearchBox() {
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") event.currentTarget.blur();
-          else if (event.key !== "ArrowDown" || !focusFirst()) return;
+          else if (event.key === "ArrowDown" && focusFirst()) clickFor(event);
+          else return;
           event.preventDefault();
         }}
       />

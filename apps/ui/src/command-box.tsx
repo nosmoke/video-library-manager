@@ -5,6 +5,7 @@ import { GROUPS, keysOf, runAction, useRegisteredActions } from "./actions.ts";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
 import { Keys } from "./keys-view.tsx";
+import { clickFor } from "./move-sound.ts";
 import { itemHref, subtitle } from "./poster.tsx";
 import { go, href } from "./route.ts";
 
@@ -84,6 +85,7 @@ export function CommandBox({
     if (step && choices.length > 0) {
       const next = (current + step + choices.length) % choices.length;
       setPosition(next);
+      if (next !== current) clickFor(event);
       document.getElementById(`choice-${next}`)?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") choose(choices[current]);
     else return;

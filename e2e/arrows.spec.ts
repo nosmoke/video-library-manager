@@ -311,3 +311,71 @@ test("the arrow keys reach everything on every page", async ({ page }) => {
   }
   expect(missed).toEqual({});
 });
+
+/** Counts the clicks that were really started. */
+async function countClicks(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const counter = window as unknown as { clicks: number };
+    counter.clicks = 0;
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.context.state === "running") counter.clicks++;
+      start.apply(this, args);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { clicks: number }).clicks);
+}
+
+test("a key that moves makes a soft click, unless it is turned off", async ({ page }) => {
+  await go(page, "movies?show=wall");
+  await expect(page.locator(".grid [data-target]").first()).toBeVisible();
+  const clicks = await countClicks(page);
+  const press = async (key: string, expected: number) => {
+    await page.keyboard.press(key);
+    await expect.poll(clicks, { message: key }).toBe(expected);
+  };
+  await press("ArrowDown", 1);
+  await expect(page.locator(".grid [data-target]:focus")).toHaveCount(1);
+  await press("ArrowRight", 2);
+  await press("End", 3);
+  // Nothing to move to, a key that does something else, and the mouse.
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift");
+  await page.locator("main").hover();
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(300);
+  expect(await clicks()).toBe(3);
+  await press("Home", 4);
+
+  // Held down, it goes on moving but clicks once.
+  const before = await nameInFocus(page);
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  expect(await nameInFocus(page)).not.toBe(before);
+  await page.waitForTimeout(300);
+  expect(await clicks()).toBe(5);
+
+  // The full screen pages and the command box have keys of their own.
+  await go(page, "movies");
+  await press("ArrowRight", 6);
+  await press("Home", 7);
+  await page.keyboard.press("Home");
+  await press("ArrowUp", 8);
+  await page.keyboard.press("Control+k");
+  await expect(page.locator("dialog:modal")).toBeVisible();
+  await press("ArrowDown", 9);
+  await page.keyboard.press("Escape");
+
+  await go(page, "settings");
+  const setting = page.getByRole("checkbox", { name: /^Click softly/ });
+  await expect(setting).toBeChecked();
+  await setting.uncheck();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(300);
+  expect(await clicks()).toBe(9);
+  // Turning it on lets it be heard.
+  await setting.check();
+  await expect.poll(clicks).toBe(10);
+});
