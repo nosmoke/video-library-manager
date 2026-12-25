@@ -58,6 +58,7 @@ const library: LibraryIndex = {
     ["loose", file({ type: null, path: "a/home.mp4" })],
   ]),
   films: new Map(),
+  omdb: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
 };

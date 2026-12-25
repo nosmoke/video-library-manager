@@ -103,6 +103,8 @@ export const sharedSettingsSchema = z.looseObject({
   youtubeKey: z.string().nullable().default(null),
   /** The person's own TheTVDB key. Without it, nothing is looked up there. */
   tvdbKey: z.string().nullable().default(null),
+  /** The person's own OMDb key. Without it, nothing is looked up there. */
+  omdbKey: z.string().nullable().default(null),
   /** When the videos identified before 0.8.9 were searched for web series. Null when never. */
   webSeriesCheckedAt: timestamp.nullable().default(null),
   /**
@@ -681,8 +683,17 @@ export const localSettingsSchema = z.looseObject({
       /** When its discs were last added from this PC, and how old the collection was then. */
       updatedAt: timestamp.nullable().default(null),
       collectionChangedAt: timestamp.nullable().default(null),
+      /** Whether the app updates by itself, and when it last tried. */
+      automatic: z.boolean().default(true),
+      triedAt: timestamp.nullable().default(null),
     })
-    .default({ folder: null, updatedAt: null, collectionChangedAt: null }),
+    .default({
+      folder: null,
+      updatedAt: null,
+      collectionChangedAt: null,
+      automatic: true,
+      triedAt: null,
+    }),
 });
 export type LocalSettings = z.infer<typeof localSettingsSchema>;
 

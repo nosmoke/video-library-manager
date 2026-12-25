@@ -1,33 +1,23 @@
 /** Gets the discs from DVD Profiler on this PC. Only the Windows app has this page. */
-import { useEffect, useMemo, useState } from "react";
-import { useDiscs } from "./discs.ts";
+import { useEffect, useState } from "react";
+import { chosenCollection, useUpdateParts } from "./automatic-discs.ts";
 import {
   cancelUpdate,
   saveUpdate,
   updateFrom,
   useUpdateState,
   type Preview,
-  type UpdateParts,
 } from "./dvd-profiler.ts";
-import { services } from "./firebase.ts";
-import { useWholeLibrary } from "./library-index.ts";
 import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { native, type DvdProfilerCollection } from "./platform.ts";
 import { href } from "./route.ts";
-import { useSharedSettings } from "./shared-settings.ts";
 import { formatMoment, formatNumber, plural } from "./text.ts";
-import { useWatching } from "./watching.ts";
 
 type Found = Awaited<ReturnType<typeof native.findDvdProfiler>>;
 
 export function DvdProfilerPage() {
-  const library = useWholeLibrary();
-  const { whole } = useWatching();
-  // Not those in useWatching, which are the defaults until the real ones have loaded.
-  const shared = useSharedSettings(
-    services && library.uid ? { db: services.db, uid: library.uid } : null,
-  );
-  const { collection } = useDiscs();
+  const parts = useUpdateParts();
+  const { tmdbKey } = parts?.settings ?? {};
   const { dvdProfiler } = useLocalSettings();
   const state = useUpdateState();
   const [found, setFound] = useState<Found | null>(null);
@@ -37,25 +27,11 @@ export function DvdProfilerPage() {
     native
       .findDvdProfiler()
       .then(setFound)
-      .catch(() => setFound({ isInstalled: false, collections: [] }));
+      .catch(() => setFound({ isInstalled: false, isOpen: false, collections: [] }));
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [step]);
-  const parts = useMemo((): UpdateParts | null => {
-    if (!services || !library.uid || !library.ready || !collection || !shared) return null;
-    return {
-      db: services.db,
-      uid: library.uid,
-      library,
-      catalog: whole,
-      saved: collection,
-      settings: shared,
-    };
-  }, [library, whole, collection, shared]);
-
   const collections = found?.collections ?? [];
-  const chosen =
-    collections.find(({ folder }) => folder === dvdProfiler.folder) ??
-    (collections.length === 1 ? collections[0] : undefined);
+  const chosen = chosenCollection(collections, dvdProfiler.folder);
   const isBusy = step === "exporting" || step === "matching" || step === "saving";
 
   return (
@@ -148,7 +124,29 @@ export function DvdProfilerPage() {
           </>
         )}
       </section>
-      {shared && !shared.tmdbKey && (
+      {found?.isInstalled && collections.length > 0 && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={dvdProfiler.automatic}
+              onChange={({ target }) =>
+                updateLocalSettings((now) => ({
+                  dvdProfiler: { ...now.dvdProfiler, automatic: target.checked },
+                }))
+              }
+            />
+            Update by itself when discs change
+          </label>
+          <p className="hint">
+            {dvdProfiler.updatedAt === null
+              ? "This begins after your first update. "
+              : "At most once a day, when nobody has used this PC for five minutes and no video plays. "}
+            DVD Profiler then opens for about a minute. Nothing is saved when no disc changed.
+          </p>
+        </>
+      )}
+      {parts && !tmdbKey && (
         <p className="remark">
           Without a TMDB key, only the discs of movies and series in your library are recognized.{" "}
           <a href={href("identification")}>Add a key</a>

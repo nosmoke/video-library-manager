@@ -388,6 +388,7 @@ const tmdbWith = (...all: TmdbDetails[]): Sources["tmdb"] => ({
     Promise.resolve(all.find((d) => tvdb && d.external.tvdb === tvdb)?.ref ?? null),
   episodes: () => Promise.resolve([]),
   films: () => Promise.resolve([]),
+  imdbId: () => Promise.resolve(null),
 });
 const answer = (fields: Partial<Answer>): Answer => ({
   kind: "movie",

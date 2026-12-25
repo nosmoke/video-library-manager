@@ -373,3 +373,33 @@ test("limits are changed in parts, by several devices", async () => {
   await profiles.changeProfile(a!, id, { name: "Child" });
   expect((await limits())!.maximumAge).toBe(7);
 });
+
+test("the statistics read only what is new, and notice what was removed", async () => {
+  const [here, elsewhere] = [device(), device()];
+  const DAY = 24 * 60 * 60_000;
+  const add = (db: Firestore, id: string, startedAt: number) =>
+    setDoc(doc(db, libraryPath(UID, "profiles", "p", "history", id)), {
+      fileId: "f", titleId: "t", watchKey: "main", startedAt, watchedSeconds: 60, completed: false,
+    }); // prettier-ignore
+  const span = { from: 100 * DAY, to: 200 * DAY };
+  for (let day = 98; day < 120; day++) await add(elsewhere, `d${day}`, day * DAY);
+  await add(elsewhere, "later", 200 * DAY);
+  expect(await profiles.firstViewing(profile(here))).toBe(98 * DAY);
+  const read = async () => {
+    const before = readsSoFar();
+    const { entries, isCurrent } = await profiles.readViewings(profile(here), span);
+    expect(isCurrent).toBe(true);
+    return { found: entries.length, reads: readsSoFar() - before };
+  };
+  expect(await read()).toEqual({ found: 20, reads: 20 });
+  // One for the count, and the last day again.
+  expect(await read()).toEqual({ found: 20, reads: 3 });
+
+  await add(elsewhere, "new", 125 * DAY);
+  expect((await read()).found).toBe(21);
+  expect((await read()).reads).toBeLessThanOrEqual(3);
+
+  await profiles.deleteHistoryEntry(profile(elsewhere), "d105");
+  expect((await read()).found).toBe(20);
+  expect((await read()).reads).toBeLessThanOrEqual(3);
+});

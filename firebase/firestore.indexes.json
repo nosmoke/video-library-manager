@@ -13,6 +13,7 @@
     { "collectionGroup": "index", "fieldPath": "titles", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "files", "indexes": [] },
     { "collectionGroup": "index", "fieldPath": "films", "indexes": [] },
+    { "collectionGroup": "index", "fieldPath": "omdb", "indexes": [] },
     { "collectionGroup": "discs", "fieldPath": "discs", "indexes": [] },
     { "collectionGroup": "discs", "fieldPath": "answers", "indexes": [] },
     { "collectionGroup": "settings", "fieldPath": "files", "indexes": [] },

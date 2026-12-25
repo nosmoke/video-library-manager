@@ -41,6 +41,10 @@ A TheTVDB key is optional, and gives series a better list of episodes where TMDB
 [Create it](https://thetvdb.com/api-information/signup) with the model "Negotiated Contract". TheTVDB
 decides whether it is free. A key for "End-User Subscriptions" needs a paid PIN and does not work.
 
+An OMDb key is optional and free, and adds scores, awards and box office. Read
+[OMDb's terms](https://www.omdbapi.com/legal.htm) first, then
+[create the key](https://www.omdbapi.com/apikey.aspx) with the type "FREE" and open the link in the e-mail.
+
 A YouTube key is optional, and shows the titles and dates of all videos of a web series.
 [Turn on YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) in a
 Google Cloud project, such as the one behind Firebase. Then

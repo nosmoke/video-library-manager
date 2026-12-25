@@ -7,6 +7,7 @@ import {
   isGroupView,
   isMusicGroup,
   searchable,
+  sortsFor,
   type Facet,
   type FacetOption,
   type Item,
@@ -56,6 +57,9 @@ const byGroup = (item: Shown) => (isMusicGroup(item) ? "Performers" : "Unknown")
 const FULL_ICON = "M7 5h10v14H7zM3.5 8v8M20.5 8v8";
 /** A wall that fits on a screen or two needs no letters beside it. */
 const LEAST_TO_JUMP = 60;
+/** "File date" is "file date" inside a sentence, but a name keeps its capitals. */
+const inSentence = (label: string) =>
+  /^(IMDb|Rotten|Metacritic)/.test(label) ? label : label.toLowerCase();
 const MOST_GENRES = 12;
 const VIEWS = Object.entries(MUSIC_VIEWS) as [MusicView, string][];
 
@@ -126,10 +130,8 @@ export function BrowsePage({ route: opened }: { route: Route }) {
     remember(page, next, "view");
     change(next);
   };
-  const performers = useMemo(() => pool.some((item) => item.performer !== null), [pool]);
-  const sorts = isGroupView(view)
-    ? MUSIC_SORTS[view]
-    : (Object.keys(SORTS) as SortId[]).filter((id) => id !== "performer" || performers);
+  const possible = useMemo(() => sortsFor(pool), [pool]);
+  const sorts = isGroupView(view) ? MUSIC_SORTS[view] : possible;
   const groupOf =
     // Few performers have more than one concert, and the name is below each.
     !isGroupView(view)
@@ -160,7 +162,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   useActions(
     sorts.map((id) => ({
       id: `sort-${id}`,
-      label: `Sort by ${SORTS[id].label.toLowerCase()}`,
+      label: `Sort by ${inSentence(SORTS[id].label)}`,
       group: "Find",
       run: () => sortBy(id),
     })),

@@ -1,8 +1,12 @@
 import {
   CLAUDE_MODELS,
+  createOmdb,
   createTmdb,
   createTvdb,
   createYoutube,
+  hasScore,
+  OMDB_ADDRESS,
+  omdbSource,
   TVDB_ADDRESS,
   type LocalSettings,
 } from "@vlm/core";
@@ -39,6 +43,7 @@ const WORKING = {
   picturing: "Looking for posters",
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
+  scoring: "Looking up scores and awards",
 };
 
 type Model = LocalSettings["identification"]["model"];
@@ -57,8 +62,18 @@ const time = new Intl.DateTimeFormat(undefined, {
 export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
-  const { working, done, total, problem, retryAt, waitsForScan, youtubeProblem, tvdbProblem } =
-    useRunnerState();
+  const {
+    working,
+    done,
+    total,
+    problem,
+    retryAt,
+    waitsForScan,
+    youtubeProblem,
+    tvdbProblem,
+    omdbProblem,
+    omdbLimit,
+  } = useRunnerState();
   const { step } = useBackupState();
   const uid = services?.auth.currentUser?.uid ?? null;
   const store = useMemo(() => (services && uid ? { db: services.db, uid } : null), [uid]);
@@ -67,6 +82,11 @@ export function IdentificationPage() {
   // It works for every profile, so everything counts. Only Review leaves out what is hidden here.
   const whole = useWholeLibrary();
   const waiting = useMemo(() => unidentified(whole).length, [whole]);
+  const scored = useMemo(() => {
+    const ids = [...whole.titles].flatMap(([id, title]) => (omdbSource(title) ? id : []));
+    const known = ids.flatMap((id) => whole.omdb.get(id) ?? []);
+    return { all: ids.length, checked: known.length, found: known.filter(hasScore).length };
+  }, [whole]);
   const toReview = useMemo(
     () =>
       [...library.files].filter(
@@ -205,6 +225,47 @@ export function IdentificationPage() {
       <p className="hint">
         When the title, the year and the length do not settle it, Claude sees the titles and years
         that TMDB found, and nothing else from TMDB.
+      </p>
+
+      <h2>OMDb</h2>
+      <p>
+        Optional, and free. With a key of your own, the app looks up what IMDb, Rotten Tomatoes and
+        Metacritic say about your movies and series, their awards and what they earned. You can sort
+        and filter by scores and awards. An age rating, plot, genres, names or poster that TMDB and
+        TVmaze lack comes from there too. All of it is from{" "}
+        <a href={OMDB_ADDRESS} target="_blank" rel="noreferrer">
+          OMDb
+        </a>
+        , for personal use only. Create a key of the type “FREE”, and open the link in the e-mail
+        that you get, because the key works only after that. It is saved in your library, so your
+        other PCs can use it too.
+      </p>
+      <div className="buttons">
+        <button onClick={() => void openLink(`${OMDB_ADDRESS}/legal.htm`)}>Read the terms</button>
+        <button onClick={() => void openLink(`${OMDB_ADDRESS}/apikey.aspx`)}>Create a key</button>
+      </div>
+      <SecretField
+        label="OMDb key"
+        saved={Boolean(settings?.omdbKey)}
+        save={async (key) => {
+          if (!store) return;
+          if (key) await createOmdb(key).check();
+          await changeSharedSettings(store, { omdbKey: key });
+          identifier.omdbChanged();
+        }}
+      />
+      {settings?.omdbKey && scored.all > 0 && (
+        <p>
+          {scored.checked.toLocaleString()} of {scored.all.toLocaleString()} titles were looked up,
+          and {scored.found.toLocaleString()} of them have a score.
+          {omdbLimit && " Today’s free lookups are used. It goes on by itself."}
+        </p>
+      )}
+      {omdbProblem && settings?.omdbKey && <p role="alert">{omdbProblem} What was found stays.</p>}
+      <p className="hint">
+        A free key allows 1,000 lookups a day, so a large library takes a few days. Only the numbers
+        of titles in IMDb are sent to OMDb, and nothing from OMDb goes to Claude. Scores are looked
+        up again after half a year, and those of new titles every month.
       </p>
 
       <h2>TheTVDB</h2>

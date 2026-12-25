@@ -720,6 +720,34 @@ select {
   color: #1b1822;
   background: var(--on-hero);
 }
+/* Each score beside its source, on the picture of a title. */
+.scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scores li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+.scores a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: inherit;
+}
+.scores small {
+  margin-inline-start: 0.5rem;
+}
+.scores strong {
+  margin-inline-start: 0.4rem;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
 .tracks {
   gap: 0.4rem 1rem;
 }
@@ -2334,4 +2362,126 @@ body:has(.choosing) .toasts {
 }
 .on-it .buttons {
   flex-wrap: wrap;
+}
+
+/* The statistics under History. */
+.statistics {
+  max-width: 64rem;
+}
+.years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.years a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+.years a[aria-current] {
+  font-weight: 600;
+  color: var(--link);
+  background: var(--tint);
+  border-color: var(--link);
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.figures > div {
+  padding: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.figures dt {
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
+.figures dd {
+  margin: 0.25rem 0 0;
+  font: 600 1.6rem/1.2 var(--display);
+}
+.columns {
+  display: flex;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+.columns li {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  height: 11rem;
+  /* Room for the number above the highest one. */
+  padding-top: 1.6rem;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+.column > :last-child {
+  flex: none;
+  width: min(24px, 70%);
+  background: var(--meter);
+  border-radius: 4px 4px 0 0;
+}
+.columns li:hover .column > :last-child {
+  filter: brightness(1.12);
+}
+.column-name {
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+.column-name > :last-child {
+  display: none;
+}
+.rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
+  gap: 0 2.5rem;
+}
+.ranking {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ranking li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.2rem 1rem;
+  align-items: center;
+  min-height: 44px;
+}
+.ranking a {
+  color: var(--text);
+}
+.ranking .amount {
+  color: var(--quiet);
+}
+.ranking .bar {
+  grid-column: 1 / -1;
+  background: none;
+}
+@media (max-width: 720px) {
+  .column-name > :first-child {
+    display: none;
+  }
+  .column-name > :last-child {
+    display: inline;
+  }
 }

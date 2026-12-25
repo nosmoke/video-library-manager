@@ -17,6 +17,8 @@ import {
   type Disc,
   type FileEntry,
   type FileLink,
+  unpackOmdb,
+  type OmdbAnswer,
   type TitleDetails,
 } from "../packages/core/src/index.ts";
 import { renderRules } from "../scripts/render-rules.ts";
@@ -296,6 +298,36 @@ test("the episodes in short and the movies of a film series are saved with a tit
   expect(unpackTitle(await titleEntry("t")).outline).toEqual(["1x1"]);
   await save.saveFilms(store, new Map([[2344, null]]));
   expect(await films()).toEqual({});
+});
+
+test("what OMDb says is only in the index, with what the title lacks by then", async () => {
+  const save603 = (id: string, fields: object) =>
+    setDoc(ref("titles", id), titleSchema.parse({ ...title, ...fields }));
+  await save603("t", { overview: "Own." });
+  await save603("hand", ratedByHand(title, null));
+  const answer: OmdbAnswer = {
+    imdb: 8.7, votes: 5, rottenTomatoes: 83, metacritic: 73, awards: "1 win", boxOffice: 9, rated: "R", genres: ["Drama"],
+    plot: "Other.", directors: [], actors: [], posterPath: "imdb:a.jpg",
+  }; // prettier-ignore
+  const one = { of: "m603", checkedAt: 5000, imdbId: "tt0133093", answer };
+  const before = await read("titles", "t");
+  await save.saveOmdb(
+    store,
+    new Map([
+      ["t", one],
+      ["hand", one],
+      ["removed", one],
+    ]),
+  );
+  const entry = async (id: string) => (await read("index", shardOf(id)))?.omdb?.[id] as string;
+  expect(unpackOmdb(await entry("t"))).toMatchObject({
+    imdb: 8.7, plot: null, posterPath: null, ratingLabel: "R", genres: ["Drama"], checkedAt: 5000,
+  }); // prettier-ignore
+  expect(unpackOmdb(await entry("hand"))).toMatchObject({ ratingLabel: null, plot: "Other." });
+  expect(await entry("removed")).toBeUndefined();
+  expect(await read("titles", "t")).toEqual(before);
+  await save.saveOmdb(store, new Map([["t", null]]));
+  expect(await entry("t")).toBeUndefined();
 });
 
 test("numbers found by an episode's title are saved, but never over a person's", async () => {

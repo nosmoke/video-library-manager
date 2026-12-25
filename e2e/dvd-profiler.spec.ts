@@ -14,9 +14,12 @@ let profiles: string[];
 let problem: string | null;
 let exported: string[];
 let searches: number;
+let isOpen: boolean;
+let isUnused: boolean;
 
-const collections = [
-  { name: "Mine", folder: "C:\\Discs\\Mine\\", changedAt: 5 },
+let changedAt: number;
+const collections = () => [
+  { name: "Mine", folder: "C:\\Discs\\Mine\\", changedAt },
   { name: "Other", folder: "C:\\Discs\\Other\\", changedAt: 6 },
 ];
 const xml = () => [
@@ -32,15 +35,19 @@ test.beforeEach(async ({ page }) => {
   problem = null;
   exported = [];
   searches = 0;
+  isOpen = false;
+  isUnused = true;
+  changedAt = 5;
   await clearDatabase();
   await standInForNative(page, () => null, {
-    find_dvd_profiler: () => ({ isInstalled: true, collections }),
+    find_dvd_profiler: () => ({ isInstalled: true, isOpen, collections: collections() }),
     export_dvd_profiler: ({ folder }: { folder: string }) => {
       if (problem) throw new Error(problem);
       exported.push(folder);
       return xml();
     },
     pick_dvd_export: xml,
+    is_unused: () => isUnused,
   });
   await page.route("https://api.themoviedb.org/3/**", (route) => {
     const { pathname } = new URL(route.request().url());
@@ -150,4 +157,94 @@ test("saves when only background work must wait, and keeps the result when nothi
     await expect(result).toContainText("are in your library now.", { timeout: 1000 });
   }).toPass();
   expect(await list(`${library}/discs`)).not.toEqual([]);
+});
+
+/** Editing goes off when nobody uses the app, and these tests let days pass. */
+async function editAgain(page: Page) {
+  await page.getByRole("button", { name: "Turn on editing…" }).click();
+  const dialog = page.getByRole("dialog", { name: "PIN" });
+  // The first time, it is chosen and typed twice.
+  await expect(dialog.getByLabel(/PIN/).first()).toBeVisible();
+  for (const field of await dialog.locator("input").all()) await field.fill("2468");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "DVD Profiler", level: 1 })).toBeVisible();
+}
+
+test("updates by itself once a day, and only when a disc changed", async ({ page }) => {
+  const pass = async (time: string) => {
+    await page.clock.fastForward(time);
+    // Enough for the check to finish, which is quick when there is nothing to do.
+    await page.waitForTimeout(700);
+  };
+  await page.clock.install();
+  await page.reload();
+  await page.getByLabel("Collection").selectOption("Mine");
+  await expect(update(page)).toBeEnabled();
+  // Never before the person has done it once.
+  await pass("25:00:00");
+  expect(exported).toHaveLength(0);
+  await editAgain(page);
+  await update(page).click();
+  const result = page.getByRole("region", { name: "Update" });
+  await result.getByRole("button", { name: "Save" }).click();
+  await expect(result).toContainText("are in your library now");
+  expect(exported).toHaveLength(1);
+
+  // DVD Profiler was only opened, which leaves the discs as they are.
+  await pass("25:00:00");
+  expect(exported).toHaveLength(1);
+
+  profiles.push(profile("3", "Nobody knows", 2001));
+  changedAt = 7;
+  isUnused = false;
+  await pass("02:00:00");
+  isUnused = true;
+  isOpen = true;
+  await pass("01:00");
+  expect(exported).toHaveLength(1);
+  isOpen = false;
+  await pass("01:00");
+  const notice = page.getByText("Updated from DVD Profiler: 1 disc added.");
+  await expect(notice).toBeVisible();
+  expect(exported).toHaveLength(2);
+  expect(JSON.stringify(await list(`${library}/discs`))).toContain("Nobody knows");
+
+  // Something changed that the app does not show, such as a price.
+  const stored = JSON.stringify(await list(`${library}/discs`));
+  changedAt = 8;
+  await pass("02:00:00");
+  expect(exported).toHaveLength(2);
+  await pass("23:00:00");
+  await expect.poll(() => exported.length).toBe(3);
+  await editAgain(page);
+  await expect(page.getByText("The collection has not changed since.")).toBeVisible();
+  expect(JSON.stringify(await list(`${library}/discs`))).toBe(stored);
+
+  await page.getByLabel("Update by itself").uncheck();
+  profiles.pop();
+  changedAt = 9;
+  await pass("49:00:00");
+  expect(exported).toHaveLength(3);
+});
+
+test("asks before it removes many discs by itself", async ({ page }) => {
+  profiles = Array.from({ length: 25 }, (_, n) => profile(`d${n}`, `Nobody knows ${n}`, 2001));
+  await page.clock.install();
+  await page.reload();
+  await page.getByLabel("Collection").selectOption("Mine");
+  await update(page).click();
+  const result = page.getByRole("region", { name: "Update" });
+  await result.getByRole("button", { name: "Save" }).click();
+  await expect(result).toContainText("are in your library now");
+  const stored = JSON.stringify(await list(`${library}/discs`));
+
+  profiles = profiles.slice(0, 2);
+  changedAt = 6;
+  await page.clock.fastForward("25:00:00");
+  await expect(page.getByText("23 discs would be removed")).toBeVisible();
+  await editAgain(page);
+  await expect(result).toContainText("0 added, 0 changed, 23 removed");
+  expect(JSON.stringify(await list(`${library}/discs`))).toBe(stored);
+  await result.getByRole("button", { name: "Save" }).click();
+  await expect(result).toContainText("2 discs from DVD Profiler are in your library now");
 });
