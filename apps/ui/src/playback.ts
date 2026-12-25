@@ -69,6 +69,10 @@ export function canResume(player: LocalSettings["player"]): boolean {
   return known === "mpc" || known === "vlc";
 }
 
+/** Videos that this app started and that are still open. */
+let open = 0;
+export const isPlaying = (): boolean => open > 0;
+
 /** Saving waits for the server, which may be out of reach. The change is safe by then. */
 const SAVING_MS = 5_000;
 
@@ -96,12 +100,13 @@ export async function play(input: {
     .catch((error: unknown) => {
       throw asFailure(error);
     });
+  open++;
   const viewing = profile && startViewing(profile, file, local.deviceId);
   viewing?.saved.catch((error: unknown) => console.error("The history was not saved", error));
 
   const follow = async (): Promise<ViewingResult> => {
     try {
-      const report = await native.playbackReport(playing);
+      const report = await native.playbackReport(playing).finally(() => open--);
       if (!profile || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
       const place =

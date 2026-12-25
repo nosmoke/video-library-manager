@@ -197,9 +197,9 @@ export const AWARDS = [
   "Won any award",
 ] as const;
 
-export function awardsIn(text: string | null): (typeof AWARDS)[number][] {
-  if (text === null) return [];
-  const has = (pattern: RegExp) => pattern.test(text);
+export function awardsIn(awards: string | null): (typeof AWARDS)[number][] {
+  if (awards === null) return [];
+  const has = (pattern: RegExp) => pattern.test(awards);
   return AWARDS.filter(
     (_, i) =>
       [

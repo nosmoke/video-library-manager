@@ -2,6 +2,7 @@ import type { ItemTarget } from "@vlm/core";
 import { useEffect, useState, type ReactNode } from "react";
 import { currentItem, useActions, useNoBrowserMenus, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
+import { AutomaticDiscs } from "./automatic-discs.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
 import { useBackupLibrary } from "./backup.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
@@ -17,7 +18,7 @@ import { toggleIgnored, useIgnored } from "./ignored.ts";
 import { WholeLibraryContext, useLibraryIndex } from "./library-index.ts";
 import { PAGES, findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
-import { platform } from "./platform.ts";
+import { can, platform } from "./platform.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { go, goBack, goForward, href, useCanGoForward, useRoute } from "./route.ts";
@@ -293,6 +294,7 @@ export function App() {
           ownerName={isReady ? session.user.displayName : null}
         >
           {content}
+          {can("dvd-profiler") && isReady && <AutomaticDiscs />}
         </WatchingProvider>
       </RootsContext>
     </WholeLibraryContext>

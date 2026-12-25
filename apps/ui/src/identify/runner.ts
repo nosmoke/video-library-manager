@@ -1534,8 +1534,7 @@ export class Runner {
       if (known || !tvmaze) return known || null;
       return (await sources.tvmaze.details(tvmaze))?.external.imdb ?? null;
     };
-    let failed = 0;
-    let isOver = false;
+    const state = { failed: 0, isOver: false };
     /** Undefined when there was no answer. */
     const lookUp = async (id: string): Promise<OmdbFound | undefined> => {
       const title = library.titles.get(id)!;
@@ -1544,31 +1543,35 @@ export class Runner {
       const imdbId = (before?.of === of && before.imdbId) || (await imdbIdOf(title));
       try {
         const answer = imdbId === null ? null : await omdb.title(imdbId);
-        if (imdbId !== null) failed = 0;
+        if (imdbId !== null) state.failed = 0;
         return { of, checkedAt: Date.now(), imdbId, answer };
       } catch (error) {
         if (!(error instanceof LookupError)) throw error;
         if (error instanceof OmdbLimit)
           this.#pauseOmdb(OMDB_AFTER_LIMIT, { omdbLimit: true, omdbProblem: null });
-        else if (error.reason === "failed" && ++failed < MOST_FAILED_OMDB) {
+        else if (error.reason === "failed" && ++state.failed < MOST_FAILED_OMDB) {
           this.#askedOmdb.set(askedKey(id, title), Date.now());
           return undefined;
         } else if (error.reason === "key")
           this.#pauseOmdb(24 * 60 * MINUTE, { omdbLimit: false, omdbProblem: error.message });
         else this.#pauseOmdb(OMDB_AFTER_FAILURE, { omdbLimit: false, omdbProblem: error.message });
-        isOver = true;
+        state.isOver = true;
         return undefined;
       }
     };
 
-    for (let i = 0; i < wanted.length && active() && !isOver; i += OMDB_AT_ONCE) {
+    for (let i = 0; i < wanted.length && active() && !state.isOver; i += OMDB_AT_ONCE) {
       this.#needRoom(32, OMDB_AT_ONCE + 32);
       const part = wanted.slice(i, i + OMDB_AT_ONCE);
       const found = new Map<string, OmdbFound | null>(
         i === 0 ? remove.map((id) => [id, null]) : [],
       );
       let problem: unknown = null;
-      for (let n = 0; n < part.length && active() && !isOver && !problem; n += OMDB_TOGETHER) {
+      for (
+        let n = 0;
+        n < part.length && active() && !state.isOver && !problem;
+        n += OMDB_TOGETHER
+      ) {
         const ids = part.slice(n, n + OMDB_TOGETHER);
         for (const [at, result] of (await Promise.allSettled(ids.map(lookUp))).entries()) {
           if (result.status === "rejected") problem ??= result.reason;
@@ -1582,7 +1585,7 @@ export class Runner {
       for (const [id, one] of found)
         if (one) this.#askedOmdb.set(askedKey(id, library.titles.get(id)!), Date.now());
       if (problem) throw problem;
-      if (!isOver && active()) this.#set({ omdbProblem: null, omdbLimit: false });
+      if (!state.isOver && active()) this.#set({ omdbProblem: null, omdbLimit: false });
     }
   }
 

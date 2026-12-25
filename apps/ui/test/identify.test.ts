@@ -1747,7 +1747,7 @@ test("without a free search of the web, the video itself still gives a picture",
 
 describe("OMDb", () => {
   const settingsWith = (
-    title: (imdbId: string) => Promise<OmdbAnswer | null>,
+    lookUp: (imdbId: string) => Promise<OmdbAnswer | null>,
     imdbId = vi.fn(),
   ) => ({
     settings: () =>
@@ -1759,7 +1759,7 @@ describe("OMDb", () => {
         findNames: false,
         youtube: null,
         tvdb: null,
-        omdb: { title },
+        omdb: { title: lookUp },
         sources: {
           tmdb: {
             imdbId: imdbId.mockImplementation(({ id }: { id: number }) =>
@@ -1788,7 +1788,7 @@ describe("OMDb", () => {
     checkedAt,
     imdbId: "tt77",
   });
-  const day = 24 * 3_600_000;
+  const oneDay = 24 * 3_600_000;
 
   test("they are looked up once by the number in IMDb, and those of removed titles go", async () => {
     const omdb = vi.fn((imdbId: string) => Promise.resolve(imdbId === "tt2" ? null : answer));
@@ -1811,8 +1811,8 @@ describe("OMDb", () => {
         },
       ),
       omdb: new Map([
-        ["fresh", known("m3", Date.now() - 100 * day)],
-        ["old", known("m4", Date.now() - 200 * day)],
+        ["fresh", known("m3", Date.now() - 100 * oneDay)],
+        ["old", known("m4", Date.now() - 200 * oneDay)],
         ["corrected", known("m50")],
         ["gone", known("m8")],
       ]),
@@ -1850,7 +1850,7 @@ describe("OMDb", () => {
     expect(omdb).toHaveBeenCalledTimes(5);
   });
 
-  test("at the limit of the day, what was answer is saved, and new videos are still identified", async () => {
+  test("at the limit of the day, what was found is saved, and new videos are still identified", async () => {
     let left = 5;
     const omdb = vi.fn(() =>
       left-- > 0 ? Promise.resolve(answer) : Promise.reject(new OmdbLimit()),

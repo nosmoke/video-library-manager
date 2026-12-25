@@ -7,6 +7,7 @@ mod explorer;
 mod find;
 mod frames;
 mod google;
+mod in_use;
 mod matroska;
 mod media;
 mod ocr;
@@ -121,6 +122,7 @@ pub fn run() {
             dvd_profiler::find_dvd_profiler,
             dvd_profiler::export_dvd_profiler,
             dvd_profiler::pick_dvd_export,
+            in_use::is_unused,
             find::places_to_search,
             find::search_place,
             scan::video_sizes,
