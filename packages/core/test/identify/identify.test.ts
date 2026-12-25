@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   TitleFinder,
   episodeByTitle,
+  sharedEndings,
   episodeInfoSchema,
   placeItem,
   withEpisodeTitle,
@@ -160,6 +161,51 @@ describe("episodes by their title", () => {
     expect(findRemade("91 - Famous Reviews in _Let Me Out - 4K Remaster!_ (2026).mp4")).toBeNull();
     // No season has this year, so it says nothing.
     expect(findRemade("Famous Reviews in _Let Me Out_ (2011).mp4")).toEqual([2008, 4]);
+  });
+
+  describe("words that many files have after the title", () => {
+    const tails = [
+      " in 9 Minutes and Told by Cats.mp4",
+      " in 9 Minutes, Told by Cats.mp4",
+    ] as const;
+    const names = [
+      "9 Days of Rain", "A Winter Song (1951)", "The Harbor", "Red Kite", "Red Kite 2",
+      "Lighthouse 2", "Old Mill 2", "Orchard 2", "Garden 2", "Station 2", "Two Rivers (1933)",
+      "Two Rivers (2005)", "Snowfall", "Lantern", "Marble", "Copper", "Thistle", "Juniper",
+    ]; // prettier-ignore
+    const paths = names.flatMap((name) => tails.map((tail) => `Cats/${name}${tail}`));
+    const listed = ["9 Days of Rain", "A Winter Story", "Red Kite", "Two Rivers", "Snowfall"];
+    const findAmong = (path: string, titles = listed, all = paths) =>
+      episodeByTitle(
+        path,
+        ["9 Minute Cats Theatre"],
+        titles.map((name, i) => episodeInfoSchema.parse({ season: 1, episode: i + 1, name })),
+        {},
+        sharedEndings(all),
+      )?.episode ?? null;
+
+    test.each(tails)("are left out: %s", (tail) => {
+      expect(findAmong(`Cats/9 Days of Rain${tail}`)).toBe(1);
+      expect(findAmong(`Cats/Red Kite${tail}`)).toBe(3);
+      expect(findAmong(`Cats/Snowfall${tail}`)).toBe(5);
+      expect(findAmong(`Cats/A Winter Song (1951)${tail}`, ["A Winter Song"])).toBe(1);
+    });
+
+    test.each(tails)("never lead to the wrong episode: %s", (tail) => {
+      expect(findAmong(`Cats/A Winter Song (1951)${tail}`)).toBeNull();
+      // Many files have "2" before the ending too, but it belongs to the title.
+      expect(findAmong(`Cats/Red Kite 2${tail}`)).toBeNull();
+      // Two films of one name: the list does not say which it has.
+      expect(findAmong(`Cats/Two Rivers (1933)${tail}`)).toBeNull();
+    });
+
+    test("count only when they are long, common and not in the list", () => {
+      const parts = ["Kite", "Mill", "Rain", "Song", "Pond", "Hill"].map((n) => `${n} Part 2.mp4`);
+      expect(findAmong("Kite Part 2.mp4", ["Kite"], parts)).toBeNull();
+      const path = `Cats/Snowfall${tails[0]}`;
+      expect(findAmong(path, ["Snowfall"], paths.slice(0, 8))).toBeNull();
+      expect(findAmong(path, ["Snowfall", "Marble in 9 Minutes and Told by Cats"])).toBeNull();
+    });
   });
 
   test("Claude's numbers choose only between equal titles", () => {

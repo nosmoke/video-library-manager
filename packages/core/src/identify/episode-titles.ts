@@ -70,6 +70,79 @@ export function fileKeys(path: string, shows: string[]): string[] {
   return [...new Set(wanted.map(keyOf))].filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
 }
 
+/** The file name to compare: with what is in brackets, and without it. */
+function plainNames(path: string) {
+  const short = splitPath(path).stem.replace(RELEASE, "");
+  return { whole: normalizeName(short), bare: normalizeName(short.replace(BRACKETS, " ")) };
+}
+
+/** Fewer words or files could be parts of titles, such as "Part 2" after several of them. */
+const ENDING_WORDS = 3;
+const ENDING_FILES = 5;
+
+/** What many files of one show have after their titles, by the names without brackets. */
+export interface SharedEndings {
+  endings: ReadonlySet<string>;
+  /** Names that differ only in brackets, such as two films of one name with their years. */
+  repeated: ReadonlySet<string>;
+}
+
+/**
+ * Finds words that end many file names of a show, such as "in 30 Seconds" in "The Big Day in 30
+ * Seconds". Such an ending starts where the words before it differ from file to file.
+ */
+export function sharedEndings(paths: readonly string[]): SharedEndings {
+  const wholes = new Map<string, Set<string>>();
+  for (const path of paths) {
+    const { whole, bare } = plainNames(path);
+    wholes.set(bare, (wholes.get(bare) ?? new Set()).add(whole));
+  }
+  const before = new Map<string, { files: number; words: Set<string> }>();
+  for (const name of wholes.keys()) {
+    const words = name.split(" ");
+    for (let i = 1; i <= words.length - ENDING_WORDS; i++) {
+      const ending = words.slice(i).join(" ");
+      const known = before.get(ending) ?? { files: 0, words: new Set() };
+      known.files++;
+      known.words.add(words[i - 1]!);
+      before.set(ending, known);
+    }
+  }
+  return {
+    endings: new Set(
+      [...before].flatMap(([ending, { files, words }]) =>
+        files >= ENDING_FILES && words.size * 2 > files ? [ending] : [],
+      ),
+    ),
+    repeated: new Set([...wholes].flatMap(([bare, { size }]) => (size > 1 ? [bare] : []))),
+  };
+}
+
+/** Like `fileKeys`, for a name whose ending many files share. */
+function keysWithoutEnding(
+  path: string,
+  shows: string[],
+  { endings, repeated }: SharedEndings,
+  episodes: readonly EpisodeInfo[],
+): string[] {
+  const { whole, bare } = plainNames(path);
+  const words = bare.split(" ");
+  // The shortest: a longer one has the end of a title too, such as "2 in 30 Seconds".
+  let ending: string | undefined;
+  for (let i = words.length - ENDING_WORDS; i > 0 && ending === undefined; i--) {
+    const end = words.slice(i).join(" ");
+    if (endings.has(end)) ending = end;
+  }
+  if (ending === undefined) return [];
+  const tail = ` ${ending}`;
+  // Then it belongs to the titles.
+  if (episodes.some(({ name }) => name && normalizeName(name).endsWith(tail))) return [];
+  return (repeated.has(bare) ? [whole] : [whole, bare])
+    .filter((name) => name.endsWith(tail))
+    .map((name) => keyOf(withoutShow(name.slice(0, -tail.length), shows)))
+    .filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
+}
+
 /**
  * The episode with the title that the file name has. Null when there is none,
  * or when several have it and neither the folder nor `guess` tells which.
@@ -79,6 +152,7 @@ export function episodeByTitle(
   showNames: (string | null | undefined)[],
   episodes: EpisodeInfo[],
   guess: { season?: number | null | undefined; episode?: number | null | undefined } = {},
+  shared?: SharedEndings,
 ): EpisodeNumber | null {
   const shows = showsFrom(showNames);
   const { folders, stem } = splitPath(path);
@@ -92,7 +166,9 @@ export function episodeByTitle(
   const inFolder = SEASON_FOLDER.exec(folders.at(-1)?.trim() ?? "")?.[1];
   const season = inFolder === undefined ? guess.season : Number(inFolder);
 
-  for (const key of fileKeys(path, shows)) {
+  const keys = fileKeys(path, shows);
+  if (shared) keys.push(...keysWithoutEnding(path, shows, shared, episodes));
+  for (const key of keys) {
     for (const form of ["exact", "loose"] as const) {
       let same = named.filter((one) => one[form] === key);
       if (same.length > 1) same = same.filter((one) => one.season === season);
