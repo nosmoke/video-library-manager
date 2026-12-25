@@ -56,11 +56,19 @@ test("the title bar follows the theme", async () => {
 test("full screen covers the title bar and the taskbar, and gives them back", async () => {
   const page = appPage();
   const height = () => page.evaluate(() => window.innerHeight);
+  /** Windows gives the title bar back first, and the size after it. */
+  const settled = async () => {
+    let last = 0;
+    await expect
+      .poll(async () => last === (last = await height()), { intervals: [300] })
+      .toBe(true);
+    return last;
+  };
   // It starts this way.
   await expect.poll(coversScreen).toBe(true);
   await page.getByRole("button", { name: "Leave full screen" }).first().click();
   await expect.poll(coversScreen).toBe(false);
-  const before = await height();
+  const before = await settled();
   await page.keyboard.press("F11");
   await expect.poll(coversScreen).toBe(true);
   await page.keyboard.press("F11");
@@ -68,7 +76,7 @@ test("full screen covers the title bar and the taskbar, and gives them back", as
 
   maximize();
   await expect.poll(height).not.toBe(before);
-  const maximized = await height();
+  const maximized = await settled();
   expect(await coversScreen()).toBe(false);
   await page.keyboard.press("F11");
   await expect.poll(coversScreen).toBe(true);

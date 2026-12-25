@@ -24,6 +24,9 @@
   /* A part of a panel that lies deeper, and what covers the page under a dialog. */
   --well: light-dark(rgb(23 40 80 / 0.045), rgb(10 12 18 / 0.35));
   --veil: light-dark(rgb(20 26 40 / 0.4), rgb(0 0 0 / 0.55));
+  /* The thumb of a scroll bar, over the page and over pictures. */
+  --thumb: oklch(0.62 0.08 var(--hue));
+  --thumb-held: oklch(0.72 0.12 var(--hue));
   --thin-veil: light-dark(rgb(20 26 40 / 0.15), rgb(0 0 0 / 0.25));
   font:
     16px/1.55 "Segoe UI Variable Text",
@@ -266,6 +269,66 @@ select {
 ::placeholder {
   color: var(--quiet);
   opacity: 1;
+}
+
+/* Scroll bars for a mouse. Fingers keep those of the system, which come and go by themselves. */
+@media (hover: hover) and (pointer: fine) {
+  .shell > main {
+    scrollbar-width: none;
+  }
+  .scroll-bar:not([hidden]) {
+    display: block;
+  }
+  ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+  /* The border keeps it slim, and leaves more to take hold of. */
+  ::-webkit-scrollbar-thumb {
+    min-height: 56px;
+    background: var(--thumb) padding-box;
+    border: 4px solid transparent;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--thumb-held);
+  }
+  /* Off the round corners of a dialog. */
+  ::-webkit-scrollbar-track {
+    margin-block: 10px;
+  }
+  ::-webkit-scrollbar-corner {
+    background: none;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-color: var(--thumb) transparent;
+    }
+  }
+}
+/* The one of the page; see scroll-bar.tsx. */
+.scroll-bar {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  display: none;
+  width: 18px;
+  touch-action: none;
+}
+.scroll-bar > span {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  width: 8px;
+  height: var(--long);
+  translate: 0 var(--at);
+  background: var(--thumb);
+  border-radius: 6px;
+}
+.scroll-bar:is(:hover, .held) > span {
+  right: 3px;
+  width: 12px;
+  background: var(--thumb-held);
 }
 
 /* The top of a page with posters. The picture runs on behind the top bar. */
