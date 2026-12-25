@@ -6,6 +6,7 @@ import {
   createYoutube,
   LookupError,
   libraryPath,
+  mustFindConcerts,
   noSong,
   withCover,
   rootSchema,
@@ -90,7 +91,7 @@ function backendFor(store: Store): Backend {
         country: ratingCountry,
         groupWebSeries: webSeriesCheckedAt === null,
         findCovers: coversCheckedAt === null,
-        findConcerts: concertsCheckedAt === null,
+        findConcerts: mustFindConcerts(concertsCheckedAt),
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
       };
     },

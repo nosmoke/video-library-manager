@@ -128,7 +128,10 @@ export const RETRY_JSON_SCHEMA = jsonSchema({ choice: { type: "string" } });
 export const WEB_SERIES = `A web series is a series of videos made for the internet and shown on a channel such as one on YouTube or on the makers' own site, for example Epic Rap Battles of History or How It Should Have Ended. Each of its videos is an episode with role "main", even when it is about a movie, retells it or parodies its trailer. Videos of one web series often share a folder or a part of their names, such as "Name - Subject" or "Subject by Name". A series made for television or for a streaming service such as Netflix is not a web series.`;
 
 /** What a concert is, for every question about them. */
-export const CONCERT = `A concert is a recording of music played live for an audience, as a whole show or most of one: a concert, a tour, a festival, a session such as MTV Unplugged, or an orchestra. A documentary about musicians, a feature film with music, and an opera, ballet or musical on a stage are not concerts.`;
+export const CONCERT = `A concert is a recording of music that is performed, as a whole show or most of one: a concert, a tour, a festival, an orchestra, a session such as MTV Unplugged or one in a studio without an audience, or an opera, ballet or musical on a stage. A film made mostly of a band or singer performing or rehearsing is a concert too, even with some interviews or a story around it. Not concerts are a documentary that tells about musicians, and a feature film with actors that tells a story, even one full of music, such as Bohemian Rhapsody or the movie version of a musical or an opera.`;
+
+/** When `CONCERT` last changed, to look through the movies again that were looked through before. */
+export const CONCERT_CHANGED_AT = Date.UTC(2026, 11, 25, 11);
 
 export const INSTRUCTIONS = `You identify the videos of a personal library from their file and folder names.
 

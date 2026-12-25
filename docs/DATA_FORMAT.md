@@ -71,8 +71,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   `performer` says whose concert it is. The limits of a profile count it as a music video. When a person
   chose, `isConcert` is in `userFields`.
 - `concertsCheckedAt` in `settings/shared` is null until the runner has looked for concerts among the
-  movies that were identified before 0.8.16. Only the concerts are written, and a doubtful one stays in
-  Movies.
+  movies that were identified before 0.8.16. It looks again when the time is before `CONCERT_CHANGED_AT`,
+  because what counts as a concert has changed since. Only the concerts are written, and a doubtful one
+  stays in Movies.
 - The videos of a web series rarely have numbers, and need no review for that. They are listed by the
   date in the file name, or else by name, and are watched under `f:{fileId}`. The ID of a web series
   that no source has follows from its name alone, without the year.

@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import {
   buildCatalog,
+  CONCERT_CHANGED_AT,
   discography,
   isInMusicView,
   kindLabel,
   limitLibrary,
+  mustFindConcerts,
   musicOf,
   packTitle,
   placeItem,
@@ -101,4 +103,10 @@ test("answers about concerts are checked", () => {
     { n: 1, performer: "The Lanterns", confidence: 0.9 },
     { n: 2, performer: null, confidence: 0.8 },
   ]);
+});
+
+test("the movies are looked through again when what counts as a concert has changed", () => {
+  expect(mustFindConcerts(null)).toBe(true);
+  expect(mustFindConcerts(CONCERT_CHANGED_AT - 1)).toBe(true);
+  expect(mustFindConcerts(CONCERT_CHANGED_AT)).toBe(false);
 });
