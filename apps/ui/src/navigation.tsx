@@ -170,7 +170,7 @@ const ALL_PAGES: Page[] = [
     manages: true,
     icon: "M5 4h14v16H5zM9 9l1.5 1.5L14 7M9 15h6",
     goKey: "r",
-    render: () => <ReviewPage />,
+    render: ({ route }) => <ReviewPage route={route} />,
   },
   {
     id: "identification",

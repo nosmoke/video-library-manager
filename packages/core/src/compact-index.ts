@@ -89,6 +89,8 @@ export interface TitleEntry {
    * were in no list when TheTVDB had no better one, and null that nobody looked.
    */
   tvdb: string | number | null;
+  /** The picture in place of a poster; see `picture` in format.ts. Null when nobody looked. */
+  picture: { state: "review" | "settled" | "none"; changedAt: number } | null;
 }
 
 export interface FileEntry {
@@ -126,6 +128,13 @@ function youtubeOf({ youtube, userFields }: Title): TitleEntry["youtube"] {
   return youtube.listId ?? (userFields.includes("youtube") ? "" : youtube.videos);
 }
 
+/** The index stores the position, so only append. */
+const PICTURE_STATES = ["settled", "review", "none"] as const;
+const pictureOf = (seconds: number | null, state: number | null): TitleEntry["picture"] =>
+  seconds === null
+    ? null
+    : { state: PICTURE_STATES[state ?? 0] ?? "settled", changedAt: seconds * 1000 };
+
 export function packTitle(title: Title): string {
   return pack([
     TITLE_KINDS.indexOf(title.kind),
@@ -158,6 +167,8 @@ export function packTitle(title: Title): string {
     title.art && (title.art.path ?? ""),
     unlessSame(title.listedName, title.name),
     title.tvdb && (title.tvdb.id === null ? title.tvdb.videos : String(title.tvdb.id)),
+    title.picture && Math.floor(title.picture.changedAt / 1000),
+    title.picture && (PICTURE_STATES.indexOf(title.picture.state) || null),
   ]);
 }
 
@@ -195,6 +206,7 @@ export function unpackTitle(packed: string): TitleEntry {
     isConcert: at(24) === 1,
     youtube: text(at(22)) ?? number(at(22)),
     tvdb: text(at(27)) ?? number(at(27)),
+    picture: pictureOf(number(at(28)), number(at(29))),
   };
 }
 

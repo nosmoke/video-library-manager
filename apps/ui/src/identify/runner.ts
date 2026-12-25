@@ -5,7 +5,15 @@
  * stopping at any point loses at most one round.
  */
 import {
+  alphabetical,
+  bestPicture,
+  isExtra,
   isInsideDvd,
+  maySearch,
+  withoutRepeated,
+  PAGES_PER_QUESTION,
+  type NamedTitle,
+  type NewPicture,
   TitleFinder,
   ITEMS_PER_QUESTION,
   SeriesFolders,
@@ -58,6 +66,8 @@ import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
   writesForGroups,
+  writesForPictures,
+  type FoundPictures,
   writesForRetries,
   type Grouped,
   type Identified,
@@ -125,6 +135,14 @@ export interface Backend {
   saveStills(stills: StillImage[]): Promise<void>;
   /** Files that gave no still on this PC, so that they are not tried at every start. */
   noStill: { has(fileId: string): boolean; add(fileId: string): void };
+  /** Whether this PC can open the video now. */
+  isReachable(file: FileEntry): Promise<boolean>;
+  /** Pages with the poster of each title, or null when the web cannot be searched for free. */
+  findPages(titles: NamedTitle[]): Promise<string[][] | null>;
+  webPictures(pages: string[], title: TitleEntry): Promise<NewPicture[]>;
+  /** Fails when the file is out of reach. */
+  videoPictures(file: FileEntry, title: TitleEntry): Promise<NewPicture[]>;
+  savePictures(found: FoundPictures[]): Promise<void>;
   /** What is known about the song of a music video. Fails only when it is out of reach. */
   song(title: SongName): Promise<SongDetails>;
   saveSongs(songs: ReadonlyMap<string, SongDetails>): Promise<void>;
@@ -158,6 +176,7 @@ export interface RunnerState {
     | "grouping"
     | "completing"
     | "stills"
+    | "picturing"
     | "refreshing"
     | "listing";
   done: number;
@@ -169,6 +188,8 @@ export interface RunnerState {
   waitsForScan: boolean;
   /** Videos from the review list that a person sent to Claude again. */
   retry: { waiting: ReadonlySet<string>; done: number; settled: number } | null;
+  /** Whether a person asked to look for posters now, before new videos are identified. */
+  picturesFirst: boolean;
   /** Why YouTube could not be used. Nothing else waits for it. */
   youtubeProblem: string | null;
   /** The same for TheTVDB. */
@@ -218,12 +239,49 @@ export function wantStill(library: LibraryIndex, skip: Backend["noStill"]): [str
     if (library.ignored.has(id)) continue;
     const title = file.titleId === null ? undefined : library.titles.get(file.titleId);
     if (!title || title.posterPath || isSongWanted(title)) continue;
+    if (title.picture?.state === "none") continue;
     if (file.hasThumbnail) done.add(file.titleId!);
     if (file.missing || skip.has(id)) continue;
     const best = chosen.get(file.titleId!)?.[1];
     if (!best || rank(file) < rank(best)) chosen.set(file.titleId!, [id, file]);
   }
   return [...chosen].flatMap(([titleId, entry]) => (done.has(titleId) ? [] : [entry]));
+}
+
+export interface PictureWanted {
+  titleId: string;
+  title: TitleEntry;
+  /** The file that has the still image of this title, or gets one. */
+  fileId: string;
+  /** The file to look into. */
+  file: FileEntry;
+}
+
+/**
+ * The titles without a poster for which nobody has looked for a good picture. A title that needs a
+ * review may have the wrong name, so it waits for that. A home video keeps its still image.
+ */
+export function wantPictures(library: LibraryIndex): PictureWanted[] {
+  const files = new Map<string, [string, FileEntry][]>();
+  for (const [id, file] of library.files) {
+    const title = library.titles.get(file.titleId ?? "");
+    if (!title || title.posterPath || title.kind === "home-video" || isSongWanted(title)) continue;
+    if (title.picture?.state === "none" || file.missing || library.ignored.has(id)) continue;
+    files.set(file.titleId!, [...(files.get(file.titleId!) ?? []), [id, file]]);
+  }
+  return [...files].flatMap(([titleId, all]) => {
+    const title = library.titles.get(titleId)!;
+    // As in the catalog, which decides whose still image is shown.
+    const inOrder = all.toSorted(
+      ([, a], [, b]) =>
+        Number(isExtra(a.role)) - Number(isExtra(b.role)) || alphabetical.compare(a.path, b.path),
+    );
+    const pictured = inOrder.find(([, file]) => file.hasThumbnail);
+    // One that lost its picture, for example after a backup was restored, gets another.
+    if (title.picture && pictured) return [];
+    const source = inOrder.find(([, file]) => !file.needsReview);
+    return source ? [{ titleId, title, fileId: (pictured ?? source)[0], file: source[1] }] : [];
+  });
 }
 
 /** The film series whose list of movies is missing or old, and the lists that nothing needs. */
@@ -398,6 +456,8 @@ export class Runner {
   readonly #handled = new Set<string>();
   /** The same for still images, which come after identification. */
   readonly #tried = new Set<string>();
+  /** And for the search for better pictures. */
+  readonly #pictured = new Set<string>();
   /** Episodes whose title was compared with those of the series. */
   readonly #compared = new Set<string>();
   /** And for titles that an older version saved. */
@@ -425,6 +485,7 @@ export class Runner {
     retryAt: null,
     waitsForScan: false,
     retry: null,
+    picturesFirst: false,
     youtubeProblem: null,
     tvdbProblem: null,
   };
@@ -448,7 +509,8 @@ export class Runner {
   connect(backend: Backend | null): void {
     this.stop();
     this.#toRetry.clear();
-    this.#set({ retry: null });
+    this.#set({ retry: null, picturesFirst: false });
+    this.#pictured.clear();
     this.#handled.clear();
     this.#tried.clear();
     this.#compared.clear();
@@ -470,7 +532,7 @@ export class Runner {
       this.#on = on;
       if (!on) {
         this.stop();
-        if (this.#toRetry.size > 0) void this.start(false);
+        if (this.#toRetry.size > 0 || this.#state.picturesFirst) void this.start(false);
       }
     }
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
@@ -503,6 +565,7 @@ export class Runner {
     return (
       unidentified(library).some(([id]) => !this.#handled.has(id)) ||
       wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
+      wantPictures(library).some(({ titleId }) => !this.#pictured.has(titleId)) ||
       this.#toCompare(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
@@ -545,6 +608,15 @@ export class Runner {
     const { retry } = this.#state;
     this.#set({ retry: retry && { ...retry, waiting: new Set() } });
     if (this.#on) await this.start();
+    else this.stop();
+  }
+
+  /** Looks for posters now, also while identification is off. False goes back to the usual order. */
+  async findPictures(first: boolean): Promise<void> {
+    this.#set({ picturesFirst: first });
+    // Those that were out of reach may be there now.
+    if (first) this.#pictured.clear();
+    if (first || this.#on) await this.start(this.#on);
     else this.stop();
   }
 
@@ -631,6 +703,10 @@ export class Runner {
 
     // A person waits for this.
     while (active() && this.#toRetry.size > 0) await this.#retryChosen(backend, settings, active);
+    if (active() && this.#state.picturesFirst) {
+      await this.#findPictures(backend, settings, active);
+      if (active()) this.#set({ picturesFirst: false });
+    }
     if (!this.#on) return;
 
     // First what new features need from the videos that are identified already.
@@ -653,6 +729,8 @@ export class Runner {
     // For the series that were just identified.
     await update(() => this.#completeLists(backend, settings, active));
     if (active()) await this.#listVideos(backend, settings, active);
+    // Last, because it needs the most of the person's Claude plan.
+    await update(() => this.#findPictures(backend, settings, active));
     // It is tried again soon.
     if (active() && skipped) throw skipped;
   }
@@ -1149,6 +1227,50 @@ export class Runner {
       }
       await backend.saveFilms(lists);
       for (const id of lists.keys()) this.#listed.set(id, Date.now());
+    }
+  }
+
+  /** Looks for posters on the web, and for the moment in the video that shows the title. */
+  async #findPictures(
+    backend: Backend,
+    { sources }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const wanted = wantPictures(this.#library!).filter(
+      ({ titleId }) => !this.#pictured.has(titleId),
+    );
+    if (wanted.length === 0) return;
+    this.#set({ working: "picturing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length; i += PAGES_PER_QUESTION) {
+      const all = wanted.slice(i, i + PAGES_PER_QUESTION);
+      this.#needRoom(writesForPictures(all.length), 2 * all.length);
+      // Nothing is saved without a look into the video, or it would never get one.
+      const reached = await Promise.all(all.map(({ file }) => backend.isReachable(file)));
+      const part = all.filter((_, n) => reached[n]);
+      const named = part.filter(({ title }) => maySearch(title, sources.tmdbForClaude));
+      if (!active()) return;
+      const answers = named.length > 0 ? await backend.findPages(named.map((one) => one.title)) : null; // prettier-ignore
+      const pagesOf = new Map(named.map(({ titleId }, n) => [titleId, answers?.[n] ?? []]));
+      const online: NewPicture[][] = [];
+      const own: (NewPicture[] | null)[] = [];
+      for (const { titleId, title, file } of part) {
+        if (!active()) return;
+        const pages = pagesOf.get(titleId) ?? [];
+        online.push(pages.length > 0 ? await backend.webPictures(pages, title) : []);
+        // The drive can be taken away at any time.
+        own.push(await backend.videoPictures(file, title).catch(() => null));
+        this.#set({ done: this.#state.done + 1 });
+      }
+      if (this.#backend !== backend || !active()) return;
+      const found = withoutRepeated(online).flatMap((web, n): FoundPictures[] => {
+        const { titleId, fileId, title } = part[n]!;
+        if (!own[n]) return [];
+        const pictures = [...web, ...own[n]];
+        return [{ titleId, fileId, pictures, chosen: bestPicture(pictures, title.kind) }];
+      });
+      if (found.length > 0) await backend.savePictures(found);
+      for (const { titleId } of all) this.#pictured.add(titleId);
+      this.#set({ done: i + all.length });
     }
   }
 

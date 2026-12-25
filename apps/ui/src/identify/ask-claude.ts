@@ -3,6 +3,8 @@ import {
   CONCERTS_JSON_SCHEMA,
   CONCERT_INSTRUCTIONS,
   INSTRUCTIONS,
+  PAGES_INSTRUCTIONS,
+  PAGES_JSON_SCHEMA,
   RETRY_INSTRUCTIONS,
   RETRY_JSON_SCHEMA,
   WEB_SERIES_JSON_SCHEMA,
@@ -10,13 +12,16 @@ import {
   questionFor,
   retryQuestionFor,
   readAnswers,
+  pagesQuestion,
   readConcerts,
+  readPages,
   readWebSeries,
   webSeriesInstructions,
   webSeriesQuestion,
   withKnownWebSeries,
   type Answer,
   type FoundConcert,
+  type NamedTitle,
   type QuestionItem,
   type Retry,
   type WebEntry,
@@ -95,7 +100,21 @@ export async function askConcerts(paths: string[]): Promise<FoundConcert[]> {
   return concerts;
 }
 
-async function ask(instructions: string, schema: object, question: string): Promise<unknown> {
+/** Searches the web for pages with the posters of these titles. */
+export async function askPages(titles: NamedTitle[]): Promise<string[][]> {
+  const question = pagesQuestion(titles);
+  const output = await ask(PAGES_INSTRUCTIONS, PAGES_JSON_SCHEMA, question, true);
+  const pages = readPages(output, titles.length);
+  if (!pages) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
+  return pages;
+}
+
+async function ask(
+  instructions: string,
+  schema: object,
+  question: string,
+  search = false,
+): Promise<unknown> {
   let output: string;
   try {
     output = await native.askClaude({
@@ -103,6 +122,7 @@ async function ask(instructions: string, schema: object, question: string): Prom
       instructions,
       schema: JSON.stringify(schema),
       question,
+      search,
     });
   } catch (error) {
     const message = String(error);

@@ -32,9 +32,9 @@ export async function readable(address: string | null): Promise<HTMLImageElement
 async function mix(items: readonly Pictured[], uid: string | null): Promise<PageColors | null> {
   const images = await Promise.all(
     items.map(
-      async ({ posterPath, stillFrom }) =>
+      async ({ posterPath, stillFrom, stillChangedAt }) =>
         (await readable(posterAddress(posterPath, "colors"))) ??
-        (stillFrom && uid ? readable(await loadStill(uid, stillFrom)) : null),
+        (stillFrom && uid ? readable(await loadStill(uid, stillFrom, stillChangedAt)) : null),
     ),
   );
   const canvas = document.createElement("canvas");
@@ -77,7 +77,9 @@ const known = new Map<string, PageColors>();
 const MAX_KNOWN = 200;
 
 const keyOf = (items: readonly Pictured[]) =>
-  items.map((item) => `${item.key} ${item.posterPath} ${item.stillFrom}`).join("|");
+  items
+    .map((item) => `${item.key} ${item.posterPath} ${item.stillFrom} ${item.stillChangedAt}`)
+    .join("|");
 
 /** The colors of posters side by side. Null when they cannot be read. */
 async function colorsOf(
