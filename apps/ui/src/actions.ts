@@ -205,3 +205,24 @@ export function useShortcutKeys(): void {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 }
+
+/**
+ * In its own window, the app has nothing to print or save, and no menu of the browser that shows
+ * it. Used once, by App, after useShortcutKeys: someone may have given these keys to an action.
+ */
+export function useNoBrowserMenus(): void {
+  useEffect(() => {
+    if (!can("window")) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (keyNames(event).some((name) => /^ctrl\+(shift\+)?[ps]$/.test(name)))
+        event.preventDefault();
+    };
+    const onContextMenu = (event: Event) => event.preventDefault();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, []);
+}

@@ -1,6 +1,6 @@
 import type { ItemTarget } from "@vlm/core";
 import { useEffect, useState, type ReactNode } from "react";
-import { currentItem, useActions, useShortcutKeys } from "./actions.ts";
+import { currentItem, useActions, useNoBrowserMenus, useShortcutKeys } from "./actions.ts";
 import { useArrowKeys } from "./arrows.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
 import { useBackupLibrary } from "./backup.ts";
@@ -53,6 +53,7 @@ export function App() {
   useEditingEnds();
 
   useShortcutKeys();
+  useNoBrowserMenus();
   useArrowKeys();
   useActions([
     {
