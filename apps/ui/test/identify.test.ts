@@ -55,7 +55,7 @@ const library = (
     titles: new Map(Object.entries(titles)),
     films: new Map(),
     ignored: new Set(ignored),
-    ignoredMarks: { files: {}, folders: [] },
+    ignoredMarks: { files: {}, folders: [], kept: {} },
   }) as LibraryIndex;
 
 const movie = (name: string): Answer => ({

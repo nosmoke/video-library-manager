@@ -7,6 +7,7 @@ export * from "./compat.ts";
 export * from "./copies.ts";
 export * from "./disc-collection.ts";
 export * from "./discs.ts";
+export * from "./duplicates.ts";
 export * from "./dvd-profiler.ts";
 export * from "./episode-names.ts";
 export * from "./film-series.ts";

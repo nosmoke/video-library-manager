@@ -112,16 +112,21 @@ interface Change {
   files: FileMarks;
   add?: IgnoredFolder | undefined;
   remove?: IgnoredFolder | undefined;
+  /** Copies to keep, with the ID of their title. Null takes the mark away. */
+  kept?: Record<string, string | null>;
 }
 
-function save(uid: string | null, { files, add, remove }: Change): void {
+function save(uid: string | null, { files, add, remove, kept = {} }: Change): void {
   if (!services || !uid) return;
-  const fields = Object.entries(files).map(([id, mark]) => [id, mark ?? deleteField()]);
+  const fieldsOf = (marks: Record<string, unknown>) =>
+    Object.entries(marks).map(([id, mark]) => [id, mark ?? deleteField()]);
+  const [fields, keptFields] = [fieldsOf(files), fieldsOf(kept)];
   setDoc(
     recordOf(services.db, uid),
     {
       // An empty map would replace all marks.
       ...(fields.length > 0 && { files: Object.fromEntries(fields) }),
+      ...(keptFields.length > 0 && { kept: Object.fromEntries(keptFields) }),
       ...(add && { folders: arrayUnion(add) }),
       ...(remove && { folders: arrayRemove(remove) }),
     },
@@ -135,7 +140,10 @@ function apply(library: LibraryIndex, change: Change, text: string): void {
   const before = Object.fromEntries(
     Object.keys(change.files).map((id) => [id, ignoredMarks.files[id] ?? null]),
   );
-  const undo = { files: before, add: change.remove, remove: change.add };
+  const kept = Object.fromEntries(
+    Object.keys(change.kept ?? {}).map((id) => [id, ignoredMarks.kept[id] ?? null]),
+  );
+  const undo = { files: before, add: change.remove, remove: change.add, kept };
   keepPlace();
   save(uid, change);
   notify({ text, actions: [{ label: "Undo", run: () => save(uid, undo) }] });
@@ -161,6 +169,17 @@ export function setIgnored(
   const what = !name ? count : ids.length === 1 ? name : `${name} (${count})`;
   const are = !name && ids.length > 1 ? "are" : "is";
   apply(library, { files }, ignore ? `Ignored ${what}` : `${what} ${are} no longer ignored`);
+}
+
+/** Takes copies of a title off the list of duplicates. They stay in the library as they are. */
+export function keepCopies(
+  library: LibraryIndex,
+  titleId: string,
+  fileIds: string[],
+  name: string,
+): void {
+  const kept = Object.fromEntries(fileIds.map((id) => [id, titleId]));
+  apply(library, { files: {}, kept }, `All copies of ${name} stay`);
 }
 
 export const filesInFolder = ({ files }: LibraryIndex, folder: IgnoredFolder): string[] =>

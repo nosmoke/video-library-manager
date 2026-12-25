@@ -12,6 +12,7 @@ import {
   type Change,
   type Content,
   type FileEntry,
+  type Listed,
   type Tracks,
   type Outcome,
   type VideoFile,
@@ -49,10 +50,10 @@ export interface FileWriter {
   /** Saves audio tracks and subtitles. Fails without a connection. */
   saveTracks(tracks: ReadonlyMap<string, Tracks>): Promise<void>;
   /**
-   * Adds the dates of files to one index record, where they are not in it yet. The records of the
+   * Adds the dates and sizes of files to one index record, where they are not in it yet. The records of the
    * files have them already.
    */
-  saveDates(shard: string, dates: ReadonlyMap<string, number>): Promise<void>;
+  saveListed(shard: string, listed: ReadonlyMap<string, Listed>): Promise<void>;
   remove(ids: string[], library: Files): Promise<void>;
   markScanned(rootIds: string[]): Promise<void>;
 }
@@ -101,6 +102,7 @@ export function applyChange(
       rootId,
       path,
       modifiedAt: facts.modifiedAt,
+      size: facts.size,
       missing: false,
       durationSeconds: facts.durationSeconds ?? (keep ? before.durationSeconds : null),
       height: facts.height ?? (keep ? before.height : null),
@@ -204,14 +206,17 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
       });
     },
 
-    saveDates(shard, dates) {
+    saveListed(shard, listed) {
       return runTransaction(db, async (transaction) => {
         const record = await transaction.get(at("index", shard));
         const packed = indexShardSchema.safeParse(record.data()).data?.files ?? {};
         const entries = new Map<string, string>();
-        for (const [id, modifiedAt] of dates) {
+        for (const [id, { modifiedAt, size }] of listed) {
           const entry = unpacked(packed[id], undefined);
-          if (entry?.modifiedAt === null) entries.set(id, packFileEntry({ ...entry, modifiedAt }));
+          if (!entry || (entry.modifiedAt !== null && entry.size !== null)) continue;
+          // What another PC has saved since is left alone.
+          const added = { modifiedAt: entry.modifiedAt ?? modifiedAt, size: entry.size ?? size };
+          entries.set(id, packFileEntry({ ...entry, ...added }));
         }
         addIndex(transaction, entries);
       });

@@ -398,7 +398,7 @@ test("a video that was watched stays so when it gets its number", async () => {
   expect(await read("profiles", "r", "items", "title_t")).toBeUndefined();
 });
 
-test("the dates of files are added to the index, and nothing else changes", async () => {
+test("the dates and sizes of files are added to the index, and nothing else changes", async () => {
   const day = 86_400_000;
   // These are in one index record.
   const [a, b, gone, other] = ["d7", "d27", "d56", "d85"] as const;
@@ -406,15 +406,15 @@ test("the dates of files are added to the index, and nothing else changes", asyn
   await addFile(a);
   const before = await read("files", a);
   const old = JSON.stringify(["r", "a.mkv", 1, "t"]);
-  const newer = JSON.stringify(["r", "b.mkv", 1, ...Array<null>(14).fill(null), 5]);
+  const newer = JSON.stringify(["r", "b.mkv", 1, ...Array<null>(14).fill(null), 5, 7]);
   await setDoc(ref("index", shard), {
     files: { [a]: old, [b]: newer, [other]: old },
     titles: { t: "[1]" },
   });
-  const dates = new Map([a, b, gone].map((id) => [id, day]));
-  await fileWriter(store.db, uid).saveDates(shard, dates);
+  const listed = new Map([a, b, gone].map((id) => [id, { modifiedAt: day, size: 9 }]));
+  await fileWriter(store.db, uid).saveListed(shard, listed);
   const { files, titles, updatedAt } = (await read("index", shard))!;
-  expect(unpackFile(files[a])).toEqual({ ...unpackFile(old), modifiedAt: day });
+  expect(unpackFile(files[a])).toEqual({ ...unpackFile(old), modifiedAt: day, size: 9 });
   expect({ ...files, [a]: old }).toEqual({ [a]: old, [b]: newer, [other]: old });
   expect(titles).toEqual({ t: "[1]" });
   expect(updatedAt).toBeDefined();

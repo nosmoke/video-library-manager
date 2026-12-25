@@ -110,6 +110,8 @@ export interface FileEntry {
   addedAt: number;
   /** The date of the file on disk. Null until a scan by 0.9.33 or later has saved it. */
   modifiedAt: number | null;
+  /** In bytes. Null until a scan by 0.9.35 or later has saved it. */
+  size: number | null;
   missing: boolean;
   needsReview: boolean;
   hasThumbnail: boolean;
@@ -249,6 +251,7 @@ export function packFileEntry(entry: FileEntry): string {
     entry.audio,
     entry.subtitles,
     entry.modifiedAt === null ? null : Math.floor(entry.modifiedAt / 1000),
+    entry.size,
   ]);
 }
 
@@ -284,6 +287,7 @@ export function unpackFile(packed: string): FileEntry {
     path: text(at(1)) ?? "",
     addedAt: (number(at(2)) ?? 0) * 1000,
     modifiedAt: modified === null ? null : modified * 1000,
+    size: number(at(18)),
     titleId: text(at(3)),
     type: VIDEO_TYPES[number(at(4)) ?? -1] ?? null,
     role: FILE_ROLES[number(at(5)) ?? 0] ?? "other-extra",

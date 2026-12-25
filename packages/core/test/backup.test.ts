@@ -290,19 +290,19 @@ test("ignored videos, discs and settings", () => {
   const folder = { rootId: "r", path: "Raw" };
   const other = { rootId: "r", path: "Other" };
   const before = {
-    ignored: { files: { a: true, b: true }, folders: [folder] },
+    ignored: { files: { a: true, b: true }, folders: [folder], kept: { x: "t", y: "t" } },
     answers: { d: "[5]", e: "[6]" },
     settings: { ratingCountry: "IL", watchedThreshold: 0.85, webSeriesCheckedAt: 5 },
     titles: { t: title() },
   };
   const after = {
-    ignored: { files: { b: true, c: true }, folders: [other] },
+    ignored: { files: { b: true, c: true }, folders: [other], kept: { y: "t" } },
     answers: { d: "[7]", e: "[6]" },
     settings: { ratingCountry: "US", webSeriesCheckedAt: null, tmdbKey: "k" },
     titles: { t: title() },
   };
   const found = plan(before, after);
-  expect(found.ignored).toEqual({ files: { a: true }, folders: [other, folder] });
+  expect(found.ignored).toEqual({ files: { a: true }, folders: [other, folder], kept: { x: "t" } });
   expect([...found.answers]).toEqual([["d", "[5]"]]);
   // What the app itself found on a disc since is at least as good.
   expect([...found.discs]).toEqual([]);

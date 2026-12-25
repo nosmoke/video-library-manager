@@ -41,7 +41,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   files: new Map(),
   films: new Map(),
   ignored: new Set(),
-  ignoredMarks: { files: {}, folders: [] },
+  ignoredMarks: { files: {}, folders: [], kept: {} },
 };
 
 export interface Shard {
