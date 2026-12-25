@@ -148,6 +148,38 @@ test("a phone swipes through titles and rows", async ({ page, isMobile }) => {
   );
 });
 
+test("the scroll bar lies beside the posters, and moves them", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a finger moves the page itself");
+  await page.setViewportSize({ width: 800, height: 330 });
+  await page.goto("/#/movies?show=wall");
+  await expect(cards(page).first()).toBeVisible();
+  const bar = page.locator(".scroll-bar");
+  await expect(bar).toBeVisible();
+  const boxOf = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  const filters = await boxOf(".wall-bar");
+  const track = await boxOf(".scroll-bar");
+  // Not beside the filters, which stay where they are.
+  expect(Math.abs(track.y - (filters.y + filters.height))).toBeLessThan(1);
+  expect(track.y + track.height).toBeCloseTo(330, 0);
+
+  const left = () =>
+    page.locator("main").evaluate((it) => it.scrollHeight - it.clientHeight - it.scrollTop);
+  expect(await left()).toBeGreaterThan(1);
+  const thumb = await boxOf(".scroll-bar > span");
+  await page.mouse.move(track.x + 9, thumb.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(track.x - 50, 400, { steps: 4 });
+  await page.mouse.up();
+  expect(await left()).toBeLessThan(1);
+  await page.mouse.move(track.x + 9, track.y + 10);
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => page.locator("main").evaluate((it) => it.scrollTop)).toBe(0);
+
+  // Everything fits, so there is nothing to scroll.
+  await page.setViewportSize({ width: 800, height: 1200 });
+  await expect(bar).toBeHidden();
+});
+
 test("all posters are one press away, and back at the same title", async ({ page }) => {
   await page.goto("/#/movies");
   await page.getByRole("tab", { name: "A to Z" }).click();
