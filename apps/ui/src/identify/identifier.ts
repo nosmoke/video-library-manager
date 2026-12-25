@@ -37,6 +37,7 @@ import {
   saveNames,
   saveNumbers,
   saveRefreshed,
+  saveRetried,
   saveSongs,
   saveStills,
   saveYoutube,
@@ -122,6 +123,7 @@ function backendFor(store: Store): Backend {
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),
     saveNumbers: (found) => saveNumbers(store, found),
+    saveRetried: (found) => saveRetried(store, found),
     async still(file) {
       const location = getLocalSettings().rootLocations[file.rootId];
       if (!location) throw new Error("This folder is not on this PC");

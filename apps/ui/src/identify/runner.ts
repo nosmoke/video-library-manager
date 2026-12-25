@@ -54,9 +54,11 @@ import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
   writesForGroups,
+  writesForRetries,
   type Grouped,
   type Identified,
   type Numbered,
+  type Retried,
   type StillImage,
   type TmdbNames,
   type YoutubeDue,
@@ -107,6 +109,8 @@ export interface Backend {
   /** The saved episodes of a series. */
   episodes(titleId: string): Promise<EpisodeInfo[]>;
   saveNumbers(found: Numbered[]): Promise<void>;
+  /** Returns the files that were changed. */
+  saveRetried(found: Retried[]): Promise<ReadonlySet<string>>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
   still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
   saveStills(stills: StillImage[]): Promise<void>;
@@ -134,7 +138,7 @@ export interface Backend {
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
 
 export interface RunnerState {
-  working: null | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
+  working: null | "retrying" | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -142,6 +146,8 @@ export interface RunnerState {
   retryAt: number | null;
   /** Whether it lets a scan go first. It goes on by itself after that. */
   waitsForScan: boolean;
+  /** Videos from the review list that a person sent to Claude again. */
+  retry: { waiting: ReadonlySet<string>; done: number; settled: number } | null;
   /** Why YouTube could not be used. Nothing else waits for it. */
   youtubeProblem: string | null;
 }
@@ -150,6 +156,8 @@ export interface RunnerState {
 const PARALLEL = 3;
 /** Together, because each save also writes up to 32 index records. */
 const STILLS_AT_ONCE = 60;
+/** Videos from the review list that are saved together. */
+const RETRIES_AT_ONCE = 50;
 /** Film series that are saved together. */
 const FILMS_AT_ONCE = 50;
 /** Each takes a few seconds, so that a stop does not lose much. */
@@ -326,6 +334,8 @@ export class Runner {
   #lastRefresh = 0;
   /** Changes with every stop, so that a run can tell that it is over. */
   #round = 0;
+  /** Videos to ask about again, although they have a title. */
+  readonly #toRetry = new Set<string>();
   /** Finished in this session; the library shows it only a moment later. */
   readonly #handled = new Set<string>();
   /** The same for still images, which come after identification. */
@@ -353,6 +363,7 @@ export class Runner {
     problem: null,
     retryAt: null,
     waitsForScan: false,
+    retry: null,
     youtubeProblem: null,
   };
 
@@ -374,6 +385,8 @@ export class Runner {
   /** Null when signed out. */
   connect(backend: Backend | null): void {
     this.stop();
+    this.#toRetry.clear();
+    this.#set({ retry: null });
     this.#handled.clear();
     this.#tried.clear();
     this.#compared.clear();
@@ -391,7 +404,10 @@ export class Runner {
     this.#library = library;
     if (on !== this.#on) {
       this.#on = on;
-      if (!on) this.stop();
+      if (!on) {
+        this.stop();
+        if (this.#toRetry.size > 0) void this.start(false);
+      }
     }
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
   }
@@ -439,14 +455,38 @@ export class Runner {
     this.#set({ working: null, problem: null, retryAt: null, waitsForScan: false });
   }
 
-  /** Starts at once, for example after the person fixed a problem. */
-  async start(): Promise<void> {
+  /** Asks again about videos on the review list, also while identification is off. */
+  async retry(fileIds: string[]): Promise<void> {
+    const isNew = this.#toRetry.size === 0;
+    for (const id of fileIds) this.#toRetry.add(id);
+    const { retry, working } = this.#state;
+    const { done, settled } = (!isNew && retry) || { done: 0, settled: 0 };
+    this.#set({ retry: { waiting: new Set(this.#toRetry), done, settled } });
+    // It takes them along by itself.
+    if (this.#run && working === "retrying") return;
+    await this.start(this.#on);
+  }
+
+  /** Leaves the rest of them as they are. */
+  async stopRetry(): Promise<void> {
+    this.#toRetry.clear();
+    const { retry } = this.#state;
+    this.#set({ retry: retry && { ...retry, waiting: new Set() } });
+    if (this.#on) await this.start();
+    else this.stop();
+  }
+
+  /**
+   * Starts at once, for example after the person fixed a problem. When it is not turned on, it only
+   * asks again about what the person chose.
+   */
+  async start(on = true): Promise<void> {
     this.stop();
     const round = this.#round;
     // A stopped run ends by itself soon. Two at once would ask everything twice.
     await this.#run;
     if (round !== this.#round || !this.#library?.ready || !this.#backend) return;
-    this.#on = true;
+    this.#on = on;
     this.#run = this.#work(this.#backend, () => round === this.#round)
       .catch((error: unknown) => {
         if (round !== this.#round) return;
@@ -458,14 +498,16 @@ export class Runner {
         const problem = asIdentifyError(error);
         const wait = this.#waitAfter(problem);
         this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
-        if (wait !== null) this.#timer = setTimeout(() => void this.start(), wait);
+        if (wait !== null) this.#timer = setTimeout(() => void this.start(this.#on), wait);
       })
       .finally(() => {
         this.#run = null;
         if (round !== this.#round) return;
         this.#set({ working: null });
         // More may have been found while this ran.
-        if (!this.#state.problem) this.#plan(START_AFTER);
+        if (this.#state.problem || this.#state.waitsForScan) return;
+        if (this.#toRetry.size > 0) void this.start(this.#on);
+        else if (this.#on) this.#plan(START_AFTER);
       });
     await this.#run;
   }
@@ -473,7 +515,7 @@ export class Runner {
   #startAfterScan(): void {
     this.#timer = setTimeout(() => {
       if (this.#isScanNext()) this.#startAfterScan();
-      else void this.start();
+      else void this.start(this.#on);
     }, LOOK_AGAIN_AFTER);
   }
 
@@ -513,6 +555,10 @@ export class Runner {
         skipped ??= error;
       }
     };
+
+    // A person waits for this.
+    while (active() && this.#toRetry.size > 0) await this.#retryChosen(backend, settings, active);
+    if (!this.#on) return;
 
     // First what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
@@ -750,24 +796,149 @@ export class Runner {
     }
   }
 
-  async #identify(
-    backend: Backend,
-    { sources, country }: Settings,
-    active: () => boolean,
-  ): Promise<void> {
+  /** Asks again about videos on the review list. Only what is certain now is changed. */
+  async #retryChosen(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
     const library = this.#library!;
-    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
-    if (waiting.length === 0) return;
-    this.#set({ working: "identifying", done: 0, total: waiting.length });
+    const chosen = [...this.#toRetry].flatMap((id): [string, FileEntry][] => {
+      const file = library.files.get(id);
+      const isOpen = file?.needsReview && file.titleId !== null && !file.missing;
+      return isOpen && !library.ignored.has(id) ? [[id, file]] : [];
+    });
+    const finish = (ids: string[], settled: number) => {
+      const retry = this.#state.retry!;
+      const done = retry.done + ids.filter((id) => this.#toRetry.delete(id)).length;
+      const waiting = new Set(this.#toRetry);
+      this.#set({
+        done,
+        total: done + waiting.size,
+        retry: { waiting, done, settled: retry.settled + settled },
+      });
+    };
+    this.#set({ working: "retrying" });
+    const isChosen = new Set(chosen.map(([id]) => id));
+    // Decided or removed meanwhile.
+    finish(
+      [...this.#toRetry].filter((id) => !isChosen.has(id)),
+      0,
+    );
+    if (chosen.length === 0) return;
 
+    const catalog = new TitleFinder();
+    for (const [id, title] of library.titles) catalog.add(id, title);
+    // A person may have corrected other episodes of the same series.
+    const folders = new SeriesFolders();
+    const filesOfTitle = new Map<string, string[]>();
+    for (const [id, file] of library.files) {
+      if (!isChosen.has(id)) folders.add(file);
+      if (file.titleId)
+        filesOfTitle.set(file.titleId, [...(filesOfTitle.get(file.titleId) ?? []), id]);
+    }
+    /** New titles, also from doubtful answers, because a later one can lead to the same. */
+    const made = new Map<string, Pick<Retried, "newTitle" | "episodes">>();
+    const save = async (found: Omit<Identified, "films">[]) => {
+      const certain = found.flatMap((one): Retried[] => {
+        if (one.newTitle) made.set(one.titleId, one);
+        const links = one.links.flatMap(({ fileId, link }) => {
+          const from = library.files.get(fileId)!.titleId!;
+          return link.needsReview
+            ? []
+            : [{ fileId, link, from, siblings: filesOfTitle.get(from)! }];
+        });
+        const { newTitle, episodes } = made.get(one.titleId) ?? one;
+        return links.length > 0 ? [{ titleId: one.titleId, newTitle, episodes, links }] : [];
+      });
+      const changed = certain.length > 0 ? await backend.saveRetried(certain) : new Set<string>();
+      for (const id of changed) this.#compared.add(id);
+      finish(
+        found.flatMap(({ links }) => links.map(({ fileId }) => fileId)),
+        changed.size,
+      );
+    };
+
+    const ask: UnidentifiedFile[] = [];
+    const known: Omit<Identified, "films">[] = [];
+    for (const file of await this.#withRoots(backend, chosen)) {
+      const link = folders.linkFor(file);
+      if (!link || link.needsReview) ask.push(file);
+      else
+        known.push({
+          titleId: link.titleId!,
+          newTitle: null,
+          episodes: null,
+          links: [{ fileId: file.id, link }],
+        });
+    }
+    const webSeries = new Set(webSeriesNames(library.titles.values()));
+    for (let i = 0; i < known.length && active(); i += RETRIES_AT_ONCE) {
+      const part = known.slice(i, i + RETRIES_AT_ONCE);
+      this.#needRoom(writesForRetries(part.length, 0), 6 * part.length);
+      await save(part);
+    }
+    const items = groupItems(ask);
+    for (let i = 0; i < items.length && active(); i += ITEMS_PER_QUESTION) {
+      const part = items.slice(i, i + ITEMS_PER_QUESTION);
+      const count = part.reduce((sum, item) => sum + item.files.length, 0);
+      this.#needRoom(writesForRetries(count, part.length), 6 * count);
+      const answers = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      // Stopped, or signed out.
+      if (this.#backend !== backend || !active()) return;
+      await save(answers);
+    }
+  }
+
+  async #withRoots(backend: Backend, files: [string, FileEntry][]): Promise<UnidentifiedFile[]> {
     const roots = await backend.rootNames();
-    const files = waiting.map(([id, { rootId, path, durationSeconds }]): UnidentifiedFile => ({
+    return files.map(([id, { rootId, path, durationSeconds }]) => ({
       id,
       rootId,
       rootName: roots.get(rootId) ?? "Library",
       path,
       durationSeconds,
     }));
+  }
+
+  /** Asks Claude what these are, looks the answers up, and finds a title for each. */
+  async #answer(
+    backend: Backend,
+    { sources, country }: Settings,
+    items: QuestionItem[],
+    catalog: TitleFinder,
+    webSeries: Set<string>,
+    active: () => boolean,
+  ) {
+    const questions = Array.from({ length: Math.ceil(items.length / ITEMS_PER_QUESTION) }, (_, n) =>
+      items.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
+    );
+    const answers = (
+      await Promise.all(questions.map((q) => askTwice(backend, q, [...webSeries])))
+    ).flat();
+    const looked: Looked[] = [];
+    for (const [n, item] of items.entries())
+      looked.push({
+        item,
+        answer: answers[n]!,
+        found: await findTitle(sources, item, answers[n]!, country),
+      });
+    if (active()) await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
+    const placed = [];
+    for (const one of looked) {
+      const { item, answer, found } = await withEpisodeTitle(sources, one);
+      const result = await placeItem(item, answer, found, catalog, Date.now());
+      const episodes = result.details && (await episodesFor(sources, result.details));
+      if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
+      placed.push({ ...result, episodes });
+    }
+    return placed;
+  }
+
+  async #identify(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
+    const { sources } = settings;
+    const library = this.#library!;
+    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
+    if (waiting.length === 0) return;
+    this.#set({ working: "identifying", done: 0, total: waiting.length });
+
+    const files = await this.#withRoots(backend, waiting);
     const catalog = new TitleFinder();
     for (const [id, title] of library.titles) catalog.add(id, title);
     const folders = new SeriesFolders();
@@ -832,34 +1003,15 @@ export class Runner {
       const count = part.reduce((sum, item) => sum + item.files.length, 0);
       // Before asking, so that no answer is wasted.
       this.#needRoom(writesFor(count, part.length), count + part.length);
-      const questions = Array.from(
-        { length: Math.ceil(part.length / ITEMS_PER_QUESTION) },
-        (_, n) => part.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
-      );
-      const answers = (
-        await Promise.all(questions.map((q) => askTwice(backend, q, [...webSeries])))
-      ).flat();
       const found: Identified[] = [];
-      const looked: Looked[] = [];
-      for (const [n, item] of part.entries())
-        looked.push({
-          item,
-          answer: answers[n]!,
-          found: await findTitle(sources, item, answers[n]!, country),
-        });
-      if (active())
-        await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
-      for (const one of looked) {
-        const { item, answer, found: match } = await withEpisodeTitle(sources, one);
-        const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
-        const episodes = details && (await episodesFor(sources, details));
+      const placed = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      for (const { details, ...result } of placed) {
         const series = details?.filmSeries?.tmdbId;
         const films =
           series && !this.#library?.films.has(series) && !this.#listed.has(series)
             ? { id: series, list: await listOf(sources, series) }
             : null;
         const { titleId, newTitle } = result;
-        if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
         if (newTitle?.kind === "music-video" && newTitle.performer && active() && canReachSongs)
           try {
             result.newTitle = withSong(newTitle, await backend.song(newTitle), Date.now());
@@ -869,7 +1021,7 @@ export class Runner {
             console.warn("Songs cannot be looked up now", error);
             canReachSongs = false;
           }
-        found.push({ ...result, episodes, films });
+        found.push({ ...result, films });
       }
       if (this.#backend === backend) await save(found);
     }
