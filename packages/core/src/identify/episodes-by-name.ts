@@ -1,0 +1,481 @@
+/**
+ * Decides which episode each video of a series is. The name of the episode comes first, because
+ * sources number many series in different ways. The numbers in the file name only count when the
+ * name says nothing, or when no episode has that name. A person should see every difference.
+ */
+import type { EpisodeInfo, ReviewReason, VideoFile } from "../format.ts";
+import { episodeKey } from "../releases.ts";
+import type { EpisodeNumber } from "../viewing.ts";
+import {
+  LEADING_NUMBER,
+  RELEASE,
+  episodeByTitle,
+  isTelling,
+  sharedEndings,
+  showsFrom,
+  withoutShow,
+} from "./episode-titles.ts";
+import { EPISODE_NUMBERS, normalizeName, parseEpisode, splitPath } from "./names.ts";
+
+/** Reasons that say how a name and a number differ, and nothing about the series itself. */
+export const NAME_REASONS: ReadonlySet<ReviewReason | null> = new Set<ReviewReason>([
+  "other-number",
+  "other-name",
+]);
+
+/** What the name of the episode settles. Other doubts are about the series itself. */
+export const SETTLED_BY_NAME: ReadonlySet<ReviewReason | null> = new Set<ReviewReason>([
+  "no-number",
+  "episodes",
+  "unsure",
+  ...(NAME_REASONS as ReadonlySet<ReviewReason>),
+]);
+
+export interface NamedVideo {
+  id: string;
+  path: string;
+  /** The numbers that it has now. They are a hint where several episodes have one name. */
+  season: number | null;
+  episode: number | null;
+}
+
+export interface NamedPlace extends EpisodeNumber {
+  episodeEnd: number | null;
+  /** Null when the name and the numbers agree, or when there are no numbers in the file name. */
+  reason: Extract<ReviewReason, "other-number" | "other-name"> | null;
+}
+
+/** They say nothing about the video, and scene names have them where a title would be. */
+const NOISE = new Set(
+  (
+    "proper repack rerip real internal readnfo extended uncut unrated remastered multi dual audio dl " +
+    "dubbed dub dubl subbed subs web ws fs hdr sdr uhd hd sd tv tvrip dsr dsrip dvd dvdscr bluray " +
+    "nf amzn dsnp hulu hmax max atvp pcok itv iplayer complete german french english italian spanish hebrew"
+  ).split(" "),
+);
+const ARTICLES = new Set(["a", "an", "the", "and"]);
+/** In a name they mean little by themselves. */
+const SMALL = new Set("in on of to for at by with from is it its no not my your our".split(" "));
+const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+const COUNTED = "one two three four five six seven eight nine ten".split(" ");
+const PARTS = new Set(["part", "pt", "chapter", "episode"]);
+const YEAR = /^(?:19|20)\d{2}$/;
+
+const BRACKETS = /\([^()]*\)|\[[^[\]]*\]/g;
+/** "(2)" and "(Part 2)" tell episodes apart. Everything else in brackets is a remark. */
+const PART_IN_BRACKETS =
+  /^[([]\s*(?:(?:part|pt)\.?\s*)?(?:\d{1,2}(?:\s*of\s*\d{1,2})?|[ivx]+)\s*[)\]]$/i;
+const withoutRemarks = (name: string) =>
+  name.replace(BRACKETS, (found) => (PART_IN_BRACKETS.test(found) ? ` ${found.slice(1, -1)} ` : " ")); // prettier-ignore
+/** "Place: The Name", "Place - The Name" and "The Name aka Another". */
+const SEPARATOR = /\s*[:;|–—]\s*|\s+-\s+|\baka\b/i;
+
+/** A later look at an earlier episode, which has the same name with one of these words. */
+const LATER = /(?<!\p{L})(?:revisit(?:ed|ing|s)?|updated?)(?!\p{L})/iu;
+
+const isTellingName = (plain: string) => isTelling(plain.replaceAll(" ", ""));
+
+interface Name {
+  words: string[];
+  numbers: string[];
+}
+
+function wordsOf(plain: string): Name {
+  const words: string[] = [];
+  const numbers: string[] = [];
+  const all = plain.split(" ").filter(Boolean);
+  for (const [i, word] of all.entries()) {
+    const isPart = PARTS.has(all[i - 1] ?? "");
+    const roman = isPart || word.length > 1 ? ROMAN.indexOf(word) + 1 : 0;
+    const value = /^\d+$/.test(word) ? Number(word) : roman || (isPart ? COUNTED.indexOf(word) + 1 : 0); // prettier-ignore
+    if (value > 0) numbers.push(String(value));
+    else if (!ARTICLES.has(word) && !PARTS.has(word)) words.push(word);
+  }
+  return { words: [...new Set(words)], numbers: numbers.toSorted() };
+}
+
+/** The words of a whole name, and those of each of its parts, such as a place and a title. */
+interface Forms {
+  whole: Name;
+  parts: Name[];
+  isLater: boolean;
+}
+
+function formsOf(name: string, shows: string[]): Forms {
+  const all = withoutRemarks(name);
+  // Whether it is a later look is compared by itself.
+  const rest = all.replace(new RegExp(LATER, "giu"), " ");
+  const clear = isTellingName(normalizeName(rest)) ? rest : all;
+  const parts = clear
+    .split(SEPARATOR)
+    .map((part) => withoutShow(part, shows))
+    .filter(isTellingName);
+  return {
+    whole: wordsOf(withoutShow(clear, shows)),
+    parts: parts.length > 1 ? parts.map(wordsOf) : [],
+    isLater: LATER.test(name),
+  };
+}
+
+/** Different numbers mean another part. A year is often left out. */
+function numbersFit(a: Name, b: Name): boolean {
+  if (a.numbers.join() === b.numbers.join()) return true;
+  const [x, y] = [a, b].map(({ numbers }) => numbers.filter((one) => !YEAR.test(one)).join());
+  const hasYears = [a, b].every(({ numbers }) => numbers.some((one) => YEAR.test(one)));
+  return x === y && !hasYears;
+}
+
+/** How many letters differ, where two that changed places count once, or `most + 1` when it is more than that. */
+function distance(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let before = row;
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        row[j]! + 1,
+        next[j - 1]! + 1,
+        row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    for (let j = 2; j <= b.length; j++)
+      if (i > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        next[j] = Math.min(next[j]!, before[j - 2]! + 1);
+    if (Math.min(...next) > most) return most + 1;
+    [before, row] = [row, next];
+  }
+  return row[b.length]!;
+}
+
+/** The word among these that a misspelled one is closest to. The first letter is hardly ever wrong. */
+function closestWord(word: string, among: Iterable<string>, shortest: number): string | null {
+  let best: string | null = null;
+  let most = word.length < 9 ? 1 : 2;
+  for (const other of among) {
+    if (other[0] !== word[0] || Math.min(word.length, other.length) < shortest) continue;
+    const letters = distance(word, other, most);
+    if (letters > most) continue;
+    best = other;
+    most = letters - 1;
+    if (most < 1) break;
+  }
+  return best;
+}
+
+/** The words of `a` that `b` does not have. */
+const missing = (a: Name, b: Name): string[] => a.words.filter((word) => !b.words.includes(word));
+
+/** The same words in any order, or the same letters, such as "Time Table" and "Timetable". */
+function isSameName(a: Name, b: Name): boolean {
+  if (a.numbers.join() !== b.numbers.join()) return false;
+  if (a.words.length === 0 || b.words.length === 0) return false;
+  if (a.words.length === b.words.length && missing(a, b).length === 0) return true;
+  return a.words.join("") === b.words.join("");
+}
+
+interface Compared {
+  /** 0 to 1: how much of both names is the same. Words that many episodes have count less. */
+  score: number;
+  isSame: boolean;
+  /** The file has the listed name or a whole part of it: "The Red Mill" of "Harbor: The Red Mill". */
+  isTitle: boolean;
+  /** Such a part is in the name of the file, among other words. */
+  isInside: boolean;
+  /** Any part of the listed name is, also a single word such as a place. */
+  isTouching: boolean;
+  isLater: boolean;
+  /** What each name has more than the other. */
+  more: string[];
+  less: string[];
+}
+
+function compare(file: Forms, listed: Forms, weigh: (word: string) => number): Compared | null {
+  const [a, b] = [file.whole, listed.whole];
+  if (a.words.length === 0 || !numbersFit(a, b)) return null;
+  const [more, less] = [missing(a, b), missing(b, a)];
+  // Most pairs have nothing in common.
+  if (more.length === a.words.length && a.words.join("") !== b.words.join("")) return null;
+  const sum = (words: string[]) => words.reduce((total, word) => total + weigh(word), 0);
+  const [mine, theirs] = [sum(a.words), sum(b.words)];
+  const isSame = isSameName(a, b);
+  const isInside = (part: Name) =>
+    part.words.length > 1 && missing(part, a).length === 0 && sum(part.words) >= mine * PART_FROM;
+  return {
+    score: 1 - (sum(more) + sum(less)) / (mine + theirs),
+    isSame,
+    isTitle: isSame || listed.parts.some((part) => isSameName(a, part)),
+    isInside: listed.parts.some(isInside) || file.parts.some((part) => isSameName(part, b)),
+    isTouching: listed.parts.some((part) => part.words.length > 0 && missing(part, a).length === 0),
+    isLater: listed.isLater,
+    more,
+    less,
+  };
+}
+
+/** From here on two names are the same one with small differences. */
+const SAME_FROM = 0.75;
+/** Enough when the number is the same too. */
+const LIKELY_FROM = 0.4;
+
+/** The least share of a file's words that a part of a listed name must explain. */
+const PART_FROM = 0.35;
+
+type Match = { at: EpisodeNumber; year: string | undefined } & Compared;
+
+const isWithin = (a: string[], b: string[]) => a.every((word) => b.includes(word));
+/**
+ * Whether one name explains more words of the file than another, or explains the same and has less
+ * beside them: "The Mill", and not "Return to the Mill".
+ */
+const isCloser = (a: Match, b: Match): boolean =>
+  isWithin(a.more, b.more) &&
+  (a.more.length < b.more.length || (isWithin(a.less, b.less) && a.less.length < b.less.length));
+
+/** The one that fits better than all others. */
+const closest = (matches: Match[]): Match | undefined =>
+  matches.find((one) => matches.every((other) => one === other || isCloser(one, other)));
+
+const letters = (text: string) => text.replace(/[^\p{L}]/gu, "");
+const isLatin = (text: string) => /\p{Script=Latin}/u.test(letters(text));
+
+/** What the name of a file says beside the numbers, the most certain first. */
+function titlesOf(path: string, shows: string[]): { after: string | null; before: string | null } {
+  const { stem } = splitPath(path);
+  const found = EPISODE_NUMBERS.map((pattern) => pattern.exec(stem)).find(Boolean);
+  if (!found) return { after: null, before: null };
+  const clean = (text: string) => {
+    const words = ` ${text}`.replace(RELEASE, "").trim().split(/[\s_]+|\.(?=\S)/); // prettier-ignore
+    while (words.length > 0 && NOISE.has(normalizeName(words.at(-1)!))) words.pop();
+    const title = words.join(" ").replace(/^[\s._–—-]+/, "");
+    const key = withoutShow(withoutRemarks(title), shows);
+    const isNoise = key.split(" ").every((word) => NOISE.has(word));
+    return isTellingName(key) && !isNoise && !shows.includes(key.replace(/s$/, "")) ? title : null;
+  };
+  const rest = stem.slice(found.index + found[0].length);
+  // "S01E02-GRP" has the group that made the copy, and not a title.
+  const isGroup = /^-[A-Za-z0-9]+$/.test(rest);
+  return { after: isGroup ? null : clean(rest), before: clean(stem.slice(0, found.index)) };
+}
+
+const YEAR_OF_SEASON =
+  /^(?:season|series|staffel|saison|temporada|עונה)[ ._-]*\d+[ ._-]*[([]((?:19|20)\d{2})[)\]]$/i;
+/** The year in the name of a season's folder, such as "Series 12 (2014)". */
+const yearOf = (path: string): string | undefined =>
+  YEAR_OF_SEASON.exec(splitPath(path).folders.at(-1)?.trim() ?? "")?.[1];
+
+type Placed = Pick<
+  VideoFile,
+  "path" | "season" | "episode" | "episodeEnd" | "needsReview" | "reviewReason"
+>;
+
+/** What `place` changes about a video, or null when it is saved like that already. */
+export function changeByName(file: Placed, place: NamedPlace): NamedPlace | null {
+  const { season, episode, reason } = place;
+  const isThere =
+    file.season === season &&
+    file.episode === episode &&
+    // Claude can know that a video without numbers has several episodes.
+    (file.episodeEnd === place.episodeEnd || !parseEpisode(file.path));
+  if (!isThere) return place;
+  // It was moved there before, and may have been confirmed since.
+  if (reason === "other-number") return null;
+  const isOpen = file.needsReview && SETTLED_BY_NAME.has(file.reviewReason);
+  if (reason === null) return isOpen ? { ...place, episodeEnd: file.episodeEnd } : null;
+  return file.needsReview ? null : place;
+}
+
+/** Whether a person has to look at a video, after its name was compared. */
+export function reviewByName(
+  { needsReview, reviewReason }: Pick<VideoFile, "needsReview" | "reviewReason">,
+  reason: NamedPlace["reason"],
+): Pick<VideoFile, "needsReview" | "reviewReason"> {
+  // A doubt about the series itself is more important.
+  if (needsReview && !SETTLED_BY_NAME.has(reviewReason)) return { needsReview, reviewReason };
+  return { needsReview: reason !== null, reviewReason: reason };
+}
+
+type Verdict =
+  | { is: "place"; place: NamedPlace }
+  /** Several episodes fit equally well. */
+  | { is: "open"; matches: Match[]; otherwise: NamedPlace | null }
+  | { is: "nothing" };
+
+/**
+ * The places of all videos of one series whose names say something, by ID. A video without a word
+ * about its episode is left out, and so is one without numbers whose name fits no episode.
+ */
+export function placesByName(
+  names: readonly (string | null | undefined)[],
+  episodes: EpisodeInfo[],
+  videos: readonly NamedVideo[],
+): Map<string, NamedPlace> {
+  const shows = showsFrom(names);
+  const listed = episodes.flatMap((one) =>
+    one.name && isTellingName(normalizeName(one.name))
+      ? [{ at: { season: one.season, episode: one.episode },
+          year: one.airDate?.slice(0, 4), name: one.name, forms: formsOf(one.name, shows) }] // prettier-ignore
+      : [],
+  );
+  if (listed.length === 0) return new Map();
+  const byNumber = new Map(listed.map((one) => [episodeKey(one.at), one]));
+  const counts = new Map<string, number>();
+  for (const { forms } of listed)
+    for (const word of forms.whole.words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const weigh = (word: string) =>
+    Math.log(1 + listed.length / (counts.get(word) ?? 1)) * (SMALL.has(word) ? 0.1 : 1);
+
+  /** The words as the list has them, where there is only a small difference. */
+  const spellings = new Map<string, string>();
+  const spell = (word: string): string => {
+    const known = spellings.get(word) ?? (counts.has(word) ? word : (closestWord(word, counts.keys(), 5) ?? word)); // prettier-ignore
+    spellings.set(word, known);
+    return known;
+  };
+  /** A single word can be another one: "The Money" is not "The Monkey". */
+  const spellAll = (name: Name) => (name.words.length > 1 ? respell(name, spell) : name);
+  const respell = (name: Name, how: (word: string) => string): Name => ({
+    words: [...new Set(name.words.map(how))],
+    numbers: name.numbers,
+  });
+  /** `own` is the episode that has the number. There, more words count as misspelled. */
+  const matchesOf = (title: string, own?: EpisodeNumber): Match[] => {
+    const { whole, parts } = formsOf(title, shows);
+    const formsBy = (how: (word: string) => string): Forms => ({
+      whole: respell(whole, how),
+      parts: parts.map((part) => respell(part, how)),
+      isLater: false,
+    });
+    const usual = { whole: spellAll(whole), parts: parts.map(spellAll), isLater: false };
+    return listed.flatMap(({ at, year, forms }) => {
+      const { words } = forms.whole;
+      const isOwn = own && episodeKey(at) === episodeKey(own);
+      const mine = isOwn
+        ? formsBy((word) => (words.includes(word) ? word : (closestWord(word, words, 4) ?? word)))
+        : usual;
+      const compared = compare(mine, forms, weigh);
+      return compared ? [{ at, year, ...compared }] : [];
+    });
+  };
+  const isStrong = ({ isTitle, isInside, score }: Match) =>
+    isTitle || isInside || score >= SAME_FROM;
+  const hasLater = listed.some(({ forms }) => forms.isLater);
+  /** Also a folder can say it. */
+  const saysLater = (path: string) => hasLater && LATER.test(path);
+  const place = (at: EpisodeNumber, reason: NamedPlace["reason"], end: number | null = null) =>
+    ({ is: "place", place: { ...at, episodeEnd: end, reason } }) as const;
+
+  /** One file with several episodes: "The Mill + The Barn". */
+  const placeRun = (path: string, title: string, first: EpisodeNumber, end: number): Verdict => {
+    const isInside = ({ at }: Match) =>
+      at.season === first.season && at.episode >= first.episode && at.episode <= end;
+    if (matchesOf(title).some((one) => isInside(one) && one.score >= LIKELY_FROM))
+      return place(first, null, end);
+    const titles = title.split(/\s*[+&/,]\s*|\s+-\s+|\s+and\s+/i).filter(Boolean);
+    const found = titles.map((one) =>
+      closest(
+        matchesOf(one).filter((match) => isStrong(match) && match.isLater === saysLater(path)),
+      ),
+    );
+    if (found.some((one) => one && isInside(one))) return place(first, null, end);
+    const start = found[0]?.at;
+    const isRun =
+      start !== undefined &&
+      found.length === end - first.episode + 1 &&
+      found.every(
+        (one, i) => one?.at.season === start.season && one.at.episode === start.episode + i,
+      );
+    return isRun
+      ? place(start, "other-number", start.episode + found.length - 1)
+      : { is: "nothing" };
+  };
+
+  const judge = (video: NamedVideo): Verdict => {
+    const numbers = parseEpisode(video.path);
+    if (!numbers) return { is: "nothing" };
+    const own = { season: numbers.season, episode: numbers.episode };
+    const { after, before } = titlesOf(video.path, shows);
+    const title = after ?? before;
+    if (title === null) return { is: "nothing" };
+    if (numbers.episodeEnd !== null) return placeRun(video.path, title, own, numbers.episodeEnd);
+    const isOwn = ({ at }: Match) => episodeKey(at) === episodeKey(own);
+    const matches = matchesOf(title, own);
+    const mine = matches.find(isOwn);
+    if (mine && isStrong(mine)) return place(own, null);
+    const wantsLater = saysLater(video.path);
+    const year = yearOf(video.path);
+    const fitting = matches.filter((one) => one.isLater === wantsLater);
+    const ofYear = fitting.filter((one) => year !== undefined && one.year === year);
+    // With the right year, a part such as the place is enough.
+    const near = ofYear.some(isStrong) ? ofYear.filter(isStrong) : ofYear.filter((one) => one.isTouching); // prettier-ignore
+    const strong = near.length > 0 ? near : fitting.filter(isStrong);
+    const [same, titled] = [
+      strong.filter((one) => one.isSame),
+      strong.filter((one) => one.isTitle),
+    ];
+    const best = same.length > 0 ? same : titled.length > 0 ? titled : strong;
+    // Without the very title elsewhere, something in common is enough for the same number.
+    if (
+      titled.length === 0 &&
+      near.length === 0 &&
+      mine &&
+      (mine.score >= LIKELY_FROM || mine.isTouching)
+    )
+      return place(own, null);
+    // What is in brackets can tell two of one name apart, such as the place.
+    const among = matchesOf(title.replace(/[()[\]]/g, " ")).filter(({ at }) =>
+      best.some((one) => one.at === at),
+    );
+    const one = closest(best) ?? closest(among);
+    if (one) return place(one.at, "other-number");
+    // What stands before the numbers is mostly another name of the show.
+    const listedName = after === null ? undefined : byNumber.get(episodeKey(own))?.name;
+    // Every source numbers the specials in its own way.
+    const isDifferent =
+      listedName !== undefined && own.season > 0 && isLatin(title) === isLatin(listedName);
+    const otherwise = isDifferent
+      ? { ...own, episodeEnd: null, reason: "other-name" as const }
+      : null;
+    if (best.length > 0) return { is: "open", matches: best, otherwise };
+    return otherwise ? { is: "place", place: otherwise } : { is: "nothing" };
+  };
+
+  const places = new Map<string, NamedPlace>();
+  const open = new Map<string, Extract<Verdict, { is: "open" }>>();
+  const unnumbered: NamedVideo[] = [];
+  for (const video of videos) {
+    if (!parseEpisode(video.path)) unnumbered.push(video);
+    const verdict = judge(video);
+    if (verdict.is === "place") places.set(video.id, verdict.place);
+    else if (verdict.is === "open") open.set(video.id, verdict);
+  }
+
+  // Where several episodes have one name, another video can have the first of them already.
+  const taken = new Set(
+    [...places.values()].flatMap((one) => (one.reason === "other-name" ? [] : [episodeKey(one)])),
+  );
+  for (const [id, { matches, otherwise }] of open) {
+    const left = matches.filter(({ at }) => !taken.has(episodeKey(at)));
+    const { season } = parseEpisode(videos.find((video) => video.id === id)!.path)!;
+    const inSeason = left.filter(({ at }) => at.season === season);
+    const one = closest(left) ?? closest(inSeason);
+    if (one) places.set(id, { ...one.at, episodeEnd: null, reason: "other-number" });
+    else if (otherwise) places.set(id, otherwise);
+  }
+
+  const endings = sharedEndings(unnumbered.map(({ path }) => path));
+  for (const video of unnumbered) {
+    const exact = episodeByTitle(video.path, [...names], episodes, video, endings);
+    if (exact) {
+      places.set(video.id, { ...exact, episodeEnd: null, reason: null });
+      continue;
+    }
+    const { stem } = splitPath(video.path);
+    const title = ` ${stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
+    const same = matchesOf(title).filter(
+      (one) => one.isTitle && one.isLater === saysLater(video.path),
+    );
+    const one = closest(same);
+    if (one) places.set(video.id, { ...one.at, episodeEnd: null, reason: null });
+  }
+  return places;
+}

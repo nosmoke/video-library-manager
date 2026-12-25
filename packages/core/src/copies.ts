@@ -4,6 +4,7 @@
  * video itself, which counts while at least one of its files is watched.
  */
 import type { FileEntry } from "./compact-index.ts";
+import type { ProfileItem, Stop } from "./format.ts";
 import { targetKey, watchKey } from "./ids.ts";
 import { alphabetical } from "./catalog.ts";
 import {
@@ -172,6 +173,59 @@ export function changeWatched(
       latest = Math.max(latest ?? 0, at);
     }
     set(marksOf(shared[0]!).target, key, latest);
+  }
+  return change;
+}
+
+/** What to change in the marks of one title. Null removes a mark. */
+export interface MarksChange {
+  watched: Record<string, number | null>;
+  stopped: Record<string, Stop | null>;
+}
+
+/**
+ * Takes the marks of videos along when they become other episodes. A mark of the episode that a
+ * video leaves goes away, unless another video there was watched too: two that change places must
+ * not mark each other.
+ */
+export function marksAfterMove(
+  item: ProfileItem,
+  /** All files of the title, as they were before. */
+  files: readonly CopyFile[],
+  places: ReadonlyMap<string, Pick<ViewableFile, "season" | "episode" | "episodeEnd">>,
+): MarksChange {
+  const change: MarksChange = { watched: {}, stopped: {} };
+  const [titleId] = files.map((file) => file.titleId).filter((id) => id !== null);
+  if (titleId === undefined) return change;
+  const target = targetKey({ type: "title", id: titleId });
+  const { items } = markCopies(new Map([[target, item]]), () => files);
+  const all = files.map((before) => {
+    const after = { ...before, ...places.get(before.id) };
+    const [from, to] = [before, after].map((file) =>
+      hasOwnVideo(file) ? [] : marksOf(file).keys,
+    ) as [string[], string[]];
+    return { before, from, to, isMoved: from.join() !== to.join(), at: watchedAt(items, before) };
+  });
+  const touched = new Set(all.flatMap((one) => (one.isMoved ? [...one.from, ...one.to] : [])));
+  for (const key of touched) {
+    const known = item.watched[key];
+    const seen = all.filter(({ at }) => at !== null);
+    const isLeft =
+      seen.some(({ isMoved, from }) => isMoved && from.includes(key)) &&
+      !seen.some(({ isMoved, from }) => !isMoved && from.includes(key));
+    const times = seen.flatMap(({ to, at }) => (to.includes(key) ? [at!] : []));
+    const next = (isLeft ? undefined : known) ?? (times.length > 0 ? Math.max(...times) : null);
+    if (next !== (known ?? null)) change.watched[key] = next;
+  }
+  for (const { before, from, isMoved, at } of all) {
+    if (!isMoved) continue;
+    const own = copyKey(before);
+    if (at !== null && item.watched[own] === undefined) change.watched[own] = at;
+    // Before 0.9.12, the place where somebody stopped was kept with the episode.
+    const old = from[0] === undefined ? undefined : item.stopped[from[0]];
+    if (old?.fileId !== before.id) continue;
+    change.stopped[from[0]!] = null;
+    if (item.stopped[own] === undefined) change.stopped[own] = old;
   }
   return change;
 }

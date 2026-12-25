@@ -1,5 +1,15 @@
-import { CONCERT_LABEL, WEB_SERIES_LABEL, type FileEntry, type ReviewReason } from "@vlm/core";
+import {
+  CONCERT_LABEL,
+  NAME_REASONS,
+  WEB_SERIES_LABEL,
+  episodeListSchema,
+  parseEpisode,
+  type EpisodeList,
+  type FileEntry,
+  type ReviewReason,
+} from "@vlm/core";
 import { useMemo, useState } from "react";
+import { useRecord } from "../catalog.ts";
 import { services } from "../firebase.ts";
 import { ICONS } from "../icons.ts";
 import { setIgnored } from "../ignored.ts";
@@ -30,6 +40,9 @@ const REASONS: Record<ReviewReason, string> = {
   "no-number": "The episode number is not known.",
   disagreed: "Claude doubts that this is the right title.",
   grouped: "Claude is not sure that these videos are one web series.",
+  "other-number":
+    "The name of the episode belongs to another number than the one in the file name. The app followed the name.",
+  "other-name": "The file name has another episode name than the list has for this number.",
 };
 
 /** Two lists: what the videos are, and the pictures of titles that have no poster. */
@@ -101,7 +114,7 @@ function IdentificationReview() {
       <ul className="review">
         {items.slice(0, shown).map((item) => (
           <li key={item.key}>
-            <Guess item={item} library={library} />
+            <Guess item={item} library={library} onChange={(id) => setChanging([id])} />
             <div className="buttons">
               {item.files.length === 1 && <PlayButton entry={item.files[0]!} />}
               <button className="primary" onClick={() => accept(item)}>
@@ -185,9 +198,19 @@ function TryAgain({ items }: { items: ReviewItem[] }) {
   );
 }
 
-function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
+function Guess({
+  item,
+  library,
+  onChange,
+}: {
+  item: ReviewItem;
+  library: LibraryIndex;
+  onChange: (fileId: string) => void;
+}) {
   const [, file] = item.files[0]!;
   const title = library.titles.get(item.titleId);
+  const isNamed = item.files.length === 1 && NAME_REASONS.has(file.reviewReason);
+  const list = useListOf(isNamed ? item.titleId : null);
   const about = title && [
     title.isWeb ? WEB_SERIES_LABEL : title.isConcert ? CONCERT_LABEL : KIND_NAMES[title.kind],
     title.performer,
@@ -217,11 +240,14 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
         <p>{about?.filter(Boolean).join(" · ")}</p>
         {file.reviewReason && <p className="reason">{REASONS[file.reviewReason]}</p>}
         {item.files.length > 1 ? (
-          <Files files={item.files} />
+          <Files item={item} onChange={onChange} />
         ) : (
-          <p className="path">
-            <bdi>{file.path}</bdi>
-          </p>
+          <>
+            {NAME_REASONS.has(file.reviewReason) && <InList list={list} file={file} />}
+            <p className="path">
+              <bdi>{file.path}</bdi>
+            </p>
+          </>
         )}
       </div>
     </>
@@ -229,9 +255,16 @@ function Guess({ item, library }: { item: ReviewItem; library: LibraryIndex }) {
 }
 
 /** The episodes of a series, because a wrong one can be among them. */
-function Files({ files }: { files: ReviewItem["files"] }) {
+function Files({
+  item: { titleId, files },
+  onChange,
+}: {
+  item: ReviewItem;
+  onChange: (fileId: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
+  const list = useListOf(open && NAME_REASONS.has(files[0]![1].reviewReason) ? titleId : null);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Show the {files.length} files</summary>
@@ -243,11 +276,20 @@ function Files({ files }: { files: ReviewItem["files"] }) {
               <li key={id}>
                 <div>
                   <p>{[episodeText(file), lengthText(file)].filter(Boolean).join(" · ")}</p>
+                  {NAME_REASONS.has(file.reviewReason) && <InList list={list} file={file} />}
                   <p className="path">
                     <bdi>{file.path}</bdi>
                   </p>
                 </div>
-                <PlayButton entry={entry} />
+                <div className="buttons">
+                  <PlayButton entry={entry} />
+                  <button
+                    aria-label={`Change ${file.path.split("/").at(-1)}`}
+                    onClick={() => onChange(id)}
+                  >
+                    Change…
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -259,6 +301,29 @@ function Files({ files }: { files: ReviewItem["files"] }) {
         </button>
       )}
     </details>
+  );
+}
+
+const useListOf = (titleId: string | null): EpisodeList | null =>
+  useRecord("episodes", titleId, episodeListSchema);
+
+/** What the list calls the episode that a video is now, beside the number in its file name. */
+function InList({ list, file }: { list: EpisodeList | null; file: FileEntry }) {
+  const name = list?.episodes.find(
+    ({ season, episode }) => season === file.season && episode === file.episode,
+  )?.name;
+  const inName = parseEpisode(file.path);
+  return (
+    <p className="in-list">
+      {name && (
+        <>
+          In the list: <bdi>{name}</bdi>
+        </>
+      )}
+      {file.reviewReason === "other-number" &&
+        inName &&
+        `${name ? " · " : ""}File name: ${episodeText({ ...file, ...inName })?.toLowerCase()}`}
+    </p>
   );
 }
 

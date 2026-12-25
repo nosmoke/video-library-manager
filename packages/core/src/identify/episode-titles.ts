@@ -6,11 +6,11 @@ import type { Looked } from "./look-again.ts";
 import { normalizeName, parseEpisode, splitPath } from "./names.ts";
 
 /** From here on a name describes the copy and not the video. */
-const RELEASE =
+export const RELEASE =
   /[\s._[(-]+(?:\d{3,4}[pi]|4k|uhd|web[ ._-]?(?:dl|rip)|hdtv|pdtv|blu-?ray|b[dr]rip|dvd-?rip|[xh][ .]?26[45]|hevc|xvid|divx)(?![\p{L}\d]).*$/iu;
 const BRACKETS = /\([^()]*\)|\[[^[\]]*\]/g;
 /** A date or a number in front of the title. */
-const LEADING_NUMBER = /^\d+(?:[\s._-]+\d+)*[\s._-]+(?=\S)/;
+export const LEADING_NUMBER = /^\d+(?:[\s._-]+\d+)*[\s._-]+(?=\S)/;
 /** Many shows have several of these, so they say nothing. */
 const GENERIC = /^(?:(?:episode|chapter|folge|פרק)?\d+|tba|tbd)$/;
 const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
@@ -36,7 +36,7 @@ export const showsFrom = (names: readonly (string | null | undefined)[]): string
     .toSorted((a, b) => b.length - a.length);
 
 /** Removes the name of the show, also in the plural, from both ends of a name. */
-function withoutShow(name: string, shows: string[]): string {
+export function withoutShow(name: string, shows: string[]): string {
   const plain = normalizeName(name);
   for (const show of shows) {
     const pattern = `${escape(show)}s?`;
@@ -188,7 +188,7 @@ export const TITLE_CONFIDENCE = 0.9;
 
 /**
  * Numbers an episode by its title. That is more certain than numbers from
- * Claude, but not than those in the file name. A title that fits also confirms
+ * Claude. Names with numbers are compared in episodes-by-name.ts. A title that fits also confirms
  * the show, so it settles what was unsure only for want of the numbers.
  */
 export async function withEpisodeTitle(

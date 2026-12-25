@@ -3,6 +3,7 @@ export * from "./choices.ts";
 export * from "./claude.ts";
 export * from "./concerts.ts";
 export * from "./episode-titles.ts";
+export * from "./episodes-by-name.ts";
 export * from "./look-again.ts";
 export * from "./match-discs.ts";
 export * from "./names.ts";

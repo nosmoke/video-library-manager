@@ -111,6 +111,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
+    comparedNames: { has: () => false, add: () => {} },
     isReachable: () => Promise.resolve(true),
     findPages: (titles) => Promise.resolve(titles.map(() => [])),
     webPictures: () => Promise.resolve([]),
@@ -745,8 +746,8 @@ test("words that many files of a series have after the title are left out", asyn
   );
   runner.update(library(files, { show: title("Show", { kind: "series" }) }), false);
   await runner.start();
-  expect(saveNumbers.mock.calls).toEqual([
-    [[{ fileId: "The Big Day", titleId: "show", season: 1, episode: 3 }]],
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "The Big Day", titleId: "show", season: 1, episode: 3 }],
   ]);
 });
 
@@ -782,15 +783,117 @@ test("episodes that were identified before get their numbers from their titles, 
   await runner.start();
   await runner.start();
   expect(asked).toEqual([]);
-  expect(episodes.mock.calls).toEqual([["show"]]);
-  expect(saveNumbers.mock.calls).toEqual([
+  expect(episodes.mock.calls).toEqual([["show"], ["else"]]);
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
     [
-      [
-        { fileId: "none", titleId: "show", season: 1, episode: 3 },
-        { fileId: "wrong", titleId: "show", season: 2, episode: 4 },
-      ],
+      { fileId: "none", titleId: "show", season: 1, episode: 3 },
+      { fileId: "wrong", titleId: "show", season: 2, episode: 4 },
+      { fileId: "numbered", titleId: "show", season: 2, episode: 4, reason: "other-number" },
     ],
   ]);
+});
+
+const MILLS = [
+  [1, 1, "Harbor: The Red Mill"],
+  [1, 2, "Valley: The Glass Barn"],
+  [2, 1, "Island: The Round Tower"],
+].map(([season, episode, name]) => ({ season, episode, name })) as Awaited<
+  ReturnType<Backend["episodes"]>
+>;
+
+test("names win over numbers once, and what a person decided stays", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const episodes = vi.fn(() => Promise.resolve(MILLS));
+  const stamps = new Map<string, string>();
+  const comparedNames: Backend["comparedNames"] = {
+    has: (id, stamp) => stamps.get(id) === stamp,
+    add: (id, stamp) => void stamps.set(id, stamp),
+  };
+  const { backend } = fakeBackend({ episodes, saveNumbers, comparedNames });
+  const own = (path: string, season: number, episode: number, more: object = {}) =>
+    file(path, { titleId: "show", type: "episode", season, episode, ...more });
+  const start = async (files: Record<string, object>) => {
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(library(files, { show: title("Mills", { kind: "series" }) }), false);
+    await runner.start();
+    expect(runner.getState().problem).toBeNull();
+  };
+  const confirmed = own("Mills 3x01 The Red Mill.mkv", 1, 1);
+  const byHand = own("Mills 1x01 The Glass Barn.mkv", 1, 1, { identifiedBy: "user" });
+  await start({
+    right: own("Mills 1x01 The Red Mill.mkv", 1, 1),
+    moved: own("Mills 1x01 The Round Tower (Island).mkv", 1, 1),
+    odd: own("Mills 1x02 Something Else Entirely.mkv", 1, 2),
+    bare: own("Mills 1x02.mkv", 1, 2),
+    confirmed,
+    byHand,
+  });
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [
+      { fileId: "moved", titleId: "show", season: 2, episode: 1, reason: "other-number" },
+      { fileId: "odd", titleId: "show", season: 1, episode: 2, reason: "other-name" },
+    ],
+  ]);
+  expect(stamps.size).toBe(0);
+
+  // Once nothing is left to change, the list is not read again at every start.
+  await start({ confirmed, byHand });
+  await start({ confirmed, byHand });
+  expect(saveNumbers).toHaveBeenCalledTimes(1);
+  expect(episodes).toHaveBeenCalledTimes(2);
+  await start({ confirmed, byHand, more: own("Mills 1x02 The Glass Barn.mkv", 1, 2) });
+  expect(episodes).toHaveBeenCalledTimes(3);
+});
+
+test("new videos follow the name of the episode, also in a folder that is known", async () => {
+  const links: unknown[] = [];
+  const { backend, asked } = fakeBackend({
+    episodes: () => Promise.resolve(MILLS),
+    save: (found) => {
+      for (const one of found)
+        for (const { fileId, link } of one.links)
+          links.push([fileId, link.season, link.episode, link.needsReview, link.reviewReason]);
+      return Promise.resolve();
+    },
+  });
+  const known = (path: string, more: object) => file(path, { titleId: "show", type: "episode", ...more }); // prettier-ignore
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {
+        // Its own difference must not send every new video to the review.
+        old: known("Mills/Mills 5x05 The Red Mill.mkv", {
+          season: 1, episode: 1, needsReview: true, reviewReason: "other-number",
+        }), // prettier-ignore
+        same: file("Mills/Mills 1x02 The Glass Barn.mkv"),
+        other: file("Mills/Mills 1x03 The Round Towers (Coast).mkv"),
+        bare: file("Mills/Mills 1x04.mkv"),
+      },
+      { show: title("Mills", { kind: "series" }) },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(links).toEqual([
+    ["same", 1, 2, false, null],
+    ["other", 2, 1, true, "other-number"],
+    ["bare", 1, 4, false, null],
+  ]);
+});
+
+test("differences in names are a group of their own in the review", () => {
+  const own = (path: string, reviewReason: string) =>
+    file(path, { titleId: "show", type: "episode", season: 1, episode: 1, needsReview: true, reviewReason }); // prettier-ignore
+  const items = reviewItems(
+    library(
+      { a: own("A.mkv", "unsure"), b: own("B.mkv", "other-number"), c: own("C.mkv", "other-name"), d: own("D.mkv", "other-number") },
+      { show: title("Mills", { kind: "series" }) },
+    ),
+  ); // prettier-ignore
+  expect(items.map(({ files }) => files.map(([id]) => id))).toEqual([["a"], ["b", "d"], ["c"]]);
 });
 
 const clip = (name: string): Answer => ({

@@ -1,11 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  episodeListSchema,
   fileSchema,
   packFile,
   packTitle,
   shardOf,
   titleSchema,
   unpackFile,
+  type Title,
+  type VideoFile,
 } from "../packages/core/src/index.ts";
 
 /** Works through the review list on the website, with a made-up TMDB. */
@@ -49,17 +52,42 @@ const file = (path: string, titleId: string, fields: object) =>
 const title = (kind: string, name: string, year: number) =>
   titleSchema.parse({ kind, name, year, source: "claude", createdAt: 1, updatedAt: 1 });
 
-const files = {
+const guessedFiles = {
   office1: file("TV/The Office/The.Office.S01E01.mkv", "office", { type: "episode", season: 1, episode: 1, durationSeconds: 1325 }),
   office2: file("TV/The Office/The.Office.S01E02.mkv", "office", { type: "episode", season: 1, episode: 2 }),
   crash: file("Movies/Crash.avi", "crash", { type: "movie", reviewReason: "several", durationSeconds: 6723 }),
 }; // prettier-ignore
-const titles = {
-  office: title("series", "The Office", 2005),
-  crash: title("movie", "Crash", 2004),
+const guesses: Library = {
+  files: guessedFiles,
+  titles: { office: title("series", "The Office", 2005), crash: title("movie", "Crash", 2004) },
 };
 
-async function openReview(page: Page) {
+interface Library {
+  files: Record<string, VideoFile>;
+  titles: Record<string, Title>;
+  episodes?: Record<string, object>;
+}
+/** The numbers in the file names are not those of the list. */
+const mill = (name: string, fields: object) =>
+  file(`TV/Mills/Season 3/Mills - ${name}.mkv`, "mills", { type: "episode", ...fields });
+const differences: Library = {
+  files: {
+    mill1: mill("3x01 - The Red Mill", { season: 2, episode: 4, reviewReason: "other-number" }),
+    mill2: mill("3x02 - The Glass Barn", { season: 2, episode: 5, reviewReason: "other-number" }),
+    mill3: mill("3x03 - The Old Kiln", { season: 3, episode: 3, reviewReason: "other-name" }),
+  },
+  titles: { mills: title("series", "Mills", 2001) },
+  episodes: {
+    mills: episodeListSchema.parse({
+      episodes: [[2, 4, "Harbor: The Red Mill"], [2, 5, "The Glass Barn"], [3, 3, "Timber Workshops"]].map(
+        ([season, episode, name]) => ({ season, episode, name }),
+      ),
+      updatedAt: 1,
+    }),
+  },
+}; // prettier-ignore
+
+async function openReview(page: Page, { files, titles, episodes = {} }: Library = guesses) {
   await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
@@ -83,6 +111,8 @@ async function openReview(page: Page) {
     await write(`libraries/${uid}/files/${id}`, record);
     shard(id).files[id] = packFile(record);
   }
+  for (const [id, record] of Object.entries(episodes))
+    await write(`libraries/${uid}/episodes/${id}`, record);
   for (const [id, record] of Object.entries(titles)) {
     await write(`libraries/${uid}/titles/${id}`, record);
     shard(id).titles[id] = packTitle(record);
@@ -156,6 +186,48 @@ test("a guess is confirmed for all episodes, and another one is corrected", asyn
     titleId,
     edition: "Uncut",
   });
+});
+
+test("a difference between the name and the number of an episode is shown and settled", async ({
+  page,
+}) => {
+  const uid = await openReview(page, differences);
+  const items = page.getByRole("main").getByRole("listitem");
+  const moved = items.filter({ hasText: "The app followed the name." });
+  const named = items.filter({ hasText: "has another episode name than the list" });
+  await expect(named.getByText("In the list: Timber Workshops")).toBeVisible();
+  await moved.getByText("Show the 2 files").click();
+  await expect(moved.getByText("Season 2, episode 4")).toBeVisible();
+  await expect(
+    moved.getByText("In the list: Harbor: The Red Mill · File name: season 3, episode 1"),
+  ).toBeVisible();
+  const { scrollWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(scrollWidth).toBe(page.viewportSize()!.width);
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({
+      path: `${process.env.VLM_SCREENSHOTS}/differences-${scrollWidth}.png`,
+      fullPage: true,
+    });
+
+  // One of them is something else.
+  await moved.getByRole("button", { name: "Change Mills - 3x02 - The Glass Barn.mkv" }).click();
+  const dialog = page.getByRole("dialog", { name: "What is this?" });
+  await dialog.getByLabel("Episode", { exact: true }).fill("6");
+  await dialog.getByRole("radio", { name: "Mills (2001)" }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(moved.getByText("3x01 - The Red Mill")).toBeVisible();
+  await moved.getByRole("button", { name: "Correct" }).click();
+  await named.getByRole("button", { name: "Correct" }).click();
+  await expect(page.getByRole("heading", { name: "Nothing to review" })).toBeVisible();
+  const numbers = async (id: string) => {
+    const { season, episode, identifiedBy } = (await read(`libraries/${uid}/files/${id}`))!;
+    return [season, episode, identifiedBy].map((value) => Object.values(value!)[0]);
+  };
+  expect(await numbers("mill1")).toEqual(["2", "4", "user"]);
+  expect(await numbers("mill2")).toEqual(["2", "6", "user"]);
+  expect(await numbers("mill3")).toEqual(["3", "3", "user"]);
 });
 
 test("the review list and its dialog fit the screen", async ({ page }) => {

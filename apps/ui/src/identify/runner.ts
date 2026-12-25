@@ -19,7 +19,10 @@ import {
   SeriesFolders,
   answerFromName,
   groupItems,
+  changeByName,
   episodeByTitle,
+  placesByName,
+  reviewByName,
   sharedEndings,
   episodesFor,
   fetchAgain,
@@ -73,6 +76,7 @@ import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
   writesForGroups,
+  writesForNumbers,
   writesForPictures,
   type FoundPictures,
   writesForRetries,
@@ -142,7 +146,13 @@ export interface Backend {
   saveNewTitles(found: NewTitle[]): Promise<void>;
   /** The saved episodes of a series. */
   episodes(titleId: string): Promise<EpisodeInfo[]>;
-  saveNumbers(found: Numbered[]): Promise<void>;
+  /** With all files of the library, because the marks of a series depend on all of its videos. */
+  saveNumbers(found: Numbered[], files: ReadonlyMap<string, FileEntry>): Promise<void>;
+  /** Series whose names were compared on this PC, with a stamp of what was compared. */
+  comparedNames: {
+    has(titleId: string, stamp: string): boolean;
+    add(titleId: string, stamp: string): void;
+  };
   /** Returns the files that were changed. */
   saveRetried(found: Retried[]): Promise<ReadonlySet<string>>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
@@ -327,16 +337,36 @@ export const coversWanted = ({ titles }: Pick<LibraryIndex, "titles">): string[]
     kind === "music-video" && album !== null && !posterPath ? [id] : [],
   );
 
-/** Episodes without numbers in the file name, by series. Their numbers are missing or a guess. */
-export function numberedByGuess(library: LibraryIndex): Map<string, [string, FileEntry][]> {
+/** The episodes whose names decide which they are, by series. What a person decided is left out. */
+export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileEntry][]> {
   const found = new Map<string, [string, FileEntry][]>();
   for (const [id, file] of library.files) {
-    if (!file.titleId || file.type !== "episode" || file.missing) continue;
+    if (!file.titleId || file.type !== "episode" || file.missing || file.isByHand) continue;
     if (library.ignored.has(id) || !library.titles.has(file.titleId)) continue;
-    if (parseEpisode(file.path)) continue;
-    found.set(file.titleId, [...(found.get(file.titleId) ?? []), [id, file]]);
+    const known = found.get(file.titleId);
+    if (known) known.push([id, file]);
+    else found.set(file.titleId, [[id, file]]);
   }
   return found;
+}
+
+/** Changes when the names have to be compared in another way. */
+const NAME_RULES = 1;
+
+/** Changes with everything that the places of the videos depend on, except the names in the list. */
+function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
+  const { name, originalName, englishName, listedName, outline, tvdb } = title;
+  const places = files
+    .map(([id, one]) => [id, one.path, one.season, one.episode, one.episodeEnd, one.reviewReason])
+    .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+  const text = JSON.stringify([NAME_RULES, name, originalName, englishName, listedName, outline, tvdb, places]); // prettier-ignore
+  let [a, b] = [5381, 52711];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = (Math.imul(a, 33) ^ code) >>> 0;
+    b = (Math.imul(b, 31) ^ code) >>> 0;
+  }
+  return `${a.toString(36)}.${b.toString(36)}`;
 }
 
 /**
@@ -956,29 +986,107 @@ export class Runner {
   }
 
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
-    return [...numberedByGuess(library)].filter(([, files]) =>
+    return [...namedEpisodes(library)].filter(([, files]) =>
       files.some(([id]) => !this.#compared.has(id)),
     );
   }
 
-  /** Corrects episodes that were identified before their titles were compared. */
+  /** Corrects episodes whose names do not fit their numbers, also those from before 0.9.32. */
   async #numberByTitle(backend: Backend, active: () => boolean): Promise<void> {
     const library = this.#library!;
     for (const [titleId, files] of this.#toCompare(library)) {
       if (!active()) return;
-      this.#needRoom(writesFor(files.length, 0), files.length + 1);
-      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
-      const episodes = await backend.episodes(titleId);
-      const endings = sharedEndings(files.map(([, { path }]) => path));
-      const found = files.flatMap(([fileId, file]): Numbered[] => {
-        const names = [name, originalName, englishName, listedName];
-        const number = episodeByTitle(file.path, names, episodes, file, endings);
-        const isKnown = number?.season === file.season && number?.episode === file.episode;
-        return number && !(isKnown && !file.needsReview) ? [{ fileId, titleId, ...number }] : [];
-      });
-      if (found.length > 0) await backend.saveNumbers(found);
+      const title = library.titles.get(titleId)!;
+      const stamp = stampOf(title, files);
+      if (!backend.comparedNames.has(titleId, stamp)) {
+        this.#needRoom(0, 1);
+        const { name, originalName, englishName, listedName } = title;
+        const places = placesByName(
+          [name, originalName, englishName, listedName],
+          await backend.episodes(titleId),
+          files.map(([id, file]) => ({ ...file, id })),
+        );
+        const found = files.flatMap(([fileId, file]): Numbered[] => {
+          const place = places.get(fileId);
+          const change = place && changeByName(file, place);
+          if (!change) return [];
+          const { season, episode, episodeEnd, reason } = change;
+          return [
+            {
+              fileId,
+              titleId,
+              season,
+              episode,
+              ...(episodeEnd === null ? {} : { episodeEnd }),
+              ...(reason === null ? {} : { reason }),
+            },
+          ];
+        });
+        if (found.length > 0) {
+          this.#needRoom(writesForNumbers(found.length), 2 * found.length);
+          if (!active()) return;
+          await backend.saveNumbers(found, library.files);
+        } else backend.comparedNames.add(titleId, stamp);
+      }
       for (const [id] of files) this.#compared.add(id);
     }
+  }
+
+  /**
+   * Gives new videos the places that the names of their episodes say. `lists` remembers the lists
+   * of one run, because many questions lead to the same series.
+   */
+  async #followNames(
+    backend: Backend,
+    lists: Lists,
+    titleId: string,
+    links: Resolution["links"],
+  ): Promise<void> {
+    const main = links.filter(({ link }) => link.type === "episode" && link.role === "main");
+    if (main.length === 0) return;
+    const { names, episodes } = await this.#listOf(backend, lists, titleId);
+    const { files } = this.#library!;
+    const isNew = new Set(main.map(({ fileId }) => fileId));
+    const others = [...files].flatMap(([id, file]) =>
+      file.titleId === titleId && file.type === "episode" && !isNew.has(id)
+        ? [{ ...file, id }]
+        : [],
+    );
+    const videos = main.map(({ fileId, link }) => ({
+      ...link,
+      id: fileId,
+      path: files.get(fileId)!.path,
+    }));
+    const places = placesByName(names, episodes, [...videos, ...others]);
+    for (const { fileId, link } of main) {
+      const place = places.get(fileId);
+      if (!place) continue;
+      const { reason, ...numbers } = place;
+      const isKnown = link.season === place.season && link.episode === place.episode;
+      if (!isKnown || reason !== null) Object.assign(link, numbers);
+      Object.assign(link, reviewByName(link, reason));
+    }
+  }
+
+  /** The names and the episodes of a series that is in the library, or was made in this run. */
+  async #listOf(backend: Backend, lists: Lists, titleId: string) {
+    const known = lists.get(titleId);
+    if (known) return known;
+    const title = this.#library!.titles.get(titleId);
+    const list = {
+      names: [title?.name, title?.originalName, title?.englishName, title?.listedName],
+      episodes: title ? await backend.episodes(titleId) : [],
+    };
+    lists.set(titleId, list);
+    return list;
+  }
+
+  /** The same for videos that go to a series without a question. */
+  async #followFolders(backend: Backend, lists: Lists, found: Omit<Identified, "films">[]) {
+    const links = new Map<string, Resolution["links"]>();
+    for (const one of found)
+      links.set(one.titleId, [...(links.get(one.titleId) ?? []), ...one.links]);
+    for (const [titleId, all] of links) await this.#followNames(backend, lists, titleId, all);
   }
 
   /** Asks again about videos on the review list. Only what is certain now is changed. */
@@ -1054,9 +1162,11 @@ export class Runner {
         });
     }
     const webSeries = new Set(webSeriesNames(library.titles.values()));
+    const lists: Lists = new Map();
     for (let i = 0; i < known.length && active(); i += RETRIES_AT_ONCE) {
       const part = known.slice(i, i + RETRIES_AT_ONCE);
-      this.#needRoom(writesForRetries(part.length, 0), 6 * part.length);
+      this.#needRoom(writesForRetries(part.length, 0), 7 * part.length);
+      await this.#followFolders(backend, lists, part);
       await save(part);
     }
     const items = groupItems(ask);
@@ -1064,7 +1174,15 @@ export class Runner {
       const part = items.slice(i, i + ITEMS_PER_QUESTION);
       const count = part.reduce((sum, item) => sum + item.files.length, 0);
       this.#needRoom(writesForRetries(count, part.length), 6 * count);
-      const answers = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      const answers = await this.#answer(
+        backend,
+        settings,
+        part,
+        catalog,
+        webSeries,
+        lists,
+        active,
+      );
       // Stopped, or signed out.
       if (this.#backend !== backend || !active()) return;
       await save(answers);
@@ -1089,6 +1207,7 @@ export class Runner {
     items: QuestionItem[],
     catalog: TitleFinder,
     webSeries: Set<string>,
+    lists: Lists,
     active: () => boolean,
   ) {
     const questions = Array.from({ length: Math.ceil(items.length / ITEMS_PER_QUESTION) }, (_, n) =>
@@ -1109,8 +1228,14 @@ export class Runner {
     for (const one of looked) {
       const { item, answer, found } = await withEpisodeTitle(sources, one);
       const result = await placeItem(item, answer, found, catalog, Date.now());
-      await this.#numberInTvdb(backend, result);
       const episodes = result.details && (await episodesFor(sources, result.details));
+      if (result.details && result.newTitle)
+        lists.set(result.titleId, {
+          names: [answer.title, ...result.details.names],
+          episodes: episodes ?? [],
+        });
+      await this.#numberInTvdb(backend, lists, result);
+      await this.#followNames(backend, lists, result.titleId, result.links);
       if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
       placed.push({ ...result, episodes });
     }
@@ -1118,16 +1243,19 @@ export class Runner {
   }
 
   /** The numbers of new videos are from the other sources, but this series uses those of TheTVDB. */
-  async #numberInTvdb(backend: Backend, { titleId, links }: Resolution): Promise<void> {
+  async #numberInTvdb(
+    backend: Backend,
+    lists: Lists,
+    { titleId, links }: Resolution,
+  ): Promise<void> {
     const title = this.#library!.titles.get(titleId);
     if (typeof title?.tvdb !== "string") return;
-    const { name, originalName, englishName, listedName, isWeb } = title;
-    const episodes = await backend.episodes(titleId);
+    const { isWeb } = title;
+    const { names, episodes } = await this.#listOf(backend, lists, titleId);
     for (const { fileId, link } of links) {
       const { path } = this.#library!.files.get(fileId)!;
       if (link.role !== "main") continue;
       if (!parseEpisode(path)) {
-        const names = [name, originalName, englishName, listedName];
         const number = episodeByTitle(path, names, episodes);
         Object.assign(link, { season: null, episode: null, ...number, episodeEnd: null });
       }
@@ -1192,9 +1320,11 @@ export class Runner {
           links: [{ fileId: file.id, link }],
         });
     }
+    const lists: Lists = new Map();
     for (let i = 0; i < known.length && active(); i += 200) {
       const part = known.slice(i, i + 200);
-      this.#needRoom(writesFor(part.length, 0), part.length);
+      this.#needRoom(writesFor(part.length, 0), 2 * part.length);
+      await this.#followFolders(backend, lists, part);
       await save(part);
     }
 
@@ -1212,7 +1342,7 @@ export class Runner {
       // Before asking, so that no answer is wasted.
       this.#needRoom(writesFor(count, part.length), count + part.length);
       const found: Identified[] = [];
-      const placed = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      const placed = await this.#answer(backend, settings, part, catalog, webSeries, lists, active);
       for (const { details, ...result } of placed) {
         const series = details?.filmSeries?.tmdbId;
         const films =
@@ -1534,6 +1664,8 @@ export class Runner {
         .map(({ list }) => list);
       await backend.saveTvdb(titleId, best, { all, counted: new Set(counted.keys()) });
       this.#completed.set(titleId, without);
+      // The names in the new list can be others.
+      for (const id of all) this.#compared.delete(id);
       this.#set({ done: n + 1 });
     }
   }
@@ -1644,6 +1776,9 @@ const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
   fetchedAt: Date.now(),
   parts: await sources.tmdb.films(id),
 });
+
+/** The names and the episodes of series, by title. */
+type Lists = Map<string, { names: (string | null | undefined)[]; episodes: EpisodeInfo[] }>;
 
 /** Asks again about items without a usable answer, and then falls back to the file name. */
 async function askTwice(

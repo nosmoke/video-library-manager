@@ -58,8 +58,15 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
-- The runner compares episodes without numbers in their names with the titles in `episodes/`, once in
-  each session, and corrects `season` and `episode` unless a person set them.
+- The name of an episode decides its number, because sources number many series in different ways. The
+  runner compares the names of all files of a series with `episodes/`, also of those that have numbers;
+  see `placesByName`. It corrects `season` and `episode` unless a person set them. `reviewReason` is then
+  `other-number`. It is `other-name` when the number stays, but the list has another name for it.
+- Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
+  list or its files have changed, or after 30 days. This reads only `episodes/`.
+- When a file gets other numbers, its marks in `watched` and `stopped` move along; see `marksAfterMove`.
+- `isByHand` in the index says that `identifiedBy` of a file is `user`. Entries from before 0.9.32 lack
+  it, and are corrected when the runner comes across such a file.
 - Series come from TVmaze, and `tmdb` then holds what filled the gaps. `tvmaze.id` is null for a series
   that TVmaze lacks or numbers differently from its files. `tvmaze` itself is null when nobody looked
   there yet, and the runner then does so once.

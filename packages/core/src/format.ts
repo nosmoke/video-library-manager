@@ -162,6 +162,8 @@ export const REVIEW_REASONS = [
   "no-number",
   "disagreed",
   "grouped",
+  "other-number",
+  "other-name",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
