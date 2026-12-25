@@ -62,6 +62,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   runner compares the names of all files of a series with `episodes/`, also of those that have numbers;
   see `placesByName`. It corrects `season` and `episode` unless a person set them. `reviewReason` is then
   `other-number`. It is `other-name` when the number stays, but the list has another name for it.
+- When many names of a season differ, but the others fit their numbers, it is another translation. The
+  numbers then count and no reason is set.
 - A file with one number can name several episodes in a row. `episodeEnd` is then the last of them.
 - Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
   list or its files have changed, or after 30 days. This reads only `episodes/`.

@@ -228,6 +228,10 @@ const LIKELY_FROM = 0.4;
 /** The least share of a file's words that a part of a listed name must explain. */
 const PART_FROM = 0.35;
 
+/** The shares of a season that agree and differ when its names are another translation. */
+const AGREE_FROM = 0.25;
+const DIFFER_FROM = 0.2;
+
 type Match = { at: EpisodeNumber; year: string | undefined } & Compared;
 
 const isWithin = (a: string[], b: string[]) => a.every((word) => b.includes(word));
@@ -554,6 +558,26 @@ export function placesByName(
     const one = closest(left) ?? closest(inSeason);
     if (one) places.set(id, { ...one.at, episodeEnd: null, reason: "other-number" });
     else if (otherwise) places.set(id, otherwise);
+  }
+
+  // Two translations of the same names: enough of them agree with their numbers, and none is that
+  // of another episode. The numbers are then right for the rest too.
+  const seasons = new Map<number, { agree: number; differ: NamedPlace[]; moved: number }>();
+  for (const video of videos) {
+    const [one, numbers] = [places.get(video.id), parseEpisode(video.path)];
+    if (!one || !numbers) continue;
+    const season = seasons.get(numbers.season) ?? { agree: 0, differ: [], moved: 0 };
+    seasons.set(numbers.season, season);
+    if (one.reason === null) season.agree++;
+    else if (one.reason === "other-name") season.differ.push(one);
+    else season.moved++;
+  }
+  for (const { agree, differ, moved } of seasons.values()) {
+    const all = agree + differ.length;
+    // A few among many that agree are worth a look.
+    if (moved > 0 || agree < 3 || differ.length < 3) continue;
+    if (agree >= all * AGREE_FROM && differ.length >= all * DIFFER_FROM)
+      for (const one of differ) one.reason = null;
   }
 
   const endings = sharedEndings(unnumbered.map(({ path }) => path));

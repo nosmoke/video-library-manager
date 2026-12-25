@@ -97,6 +97,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   Its number in the file name counts only when the name says nothing or no episode has it. Small
   differences in a name do not matter. Every difference is on the Review page, for a person to confirm,
   and what a person decided is never changed. Names of specials that differ are not pointed out.
+- Where many names of a season are only translated in another way, the numbers count and nobody is asked.
 - A file that names several episodes in a row, such as two short ones, counts for each of them.
 - With a key for TheTVDB, the app looks there for series with videos that are not in their list of
   episodes. TheTVDB's list replaces the other one, and only when more of the videos are in it. Every

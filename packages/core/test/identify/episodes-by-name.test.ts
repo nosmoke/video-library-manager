@@ -144,6 +144,49 @@ describe("the name of an episode decides", () => {
     ]);
   });
 
+  describe("another translation of the names", () => {
+    const names: [listed: string, inFile: string][] = [
+      ["The Child of the Winter Moon", "Born in the Cold"],
+      ["Into the Valley for the First Time", "First Walk to the Valley"],
+      ["The Valley, Owls and Foxes", "Alarm in the Valley"],
+      ["A Drum I Can Hear", "Hearing the Drummer"],
+      ["Stranger in the Tower", "Stranger in the Keep"],
+      ["Fishermen Face to Face", "Borrowing Without Asking"],
+      ["A Drum in the Cellar", "The Drummer Below"],
+      ["Poor Fishermen", "Miserable Fishermen"],
+      ["The Endless Quarrel (Part 1)", "Endless Arguing (1)"],
+      ["The Endless Quarrel (Part 2)", "Endless Arguing (2)"],
+      ["The Lost Lantern", "The Lost Lantern"],
+      ["Race at Dusk", "Contest of the Boats"],
+    ];
+    const translated = list(
+      ...names.map(([name], i): [number, number, string] => [1, i + 1, name]),
+    );
+    const reasons = (titles: string[]) => {
+      const videos = titles.map((title, i) => ({
+        id: String(i), path: `Harbor (2014)/Season 1/Harbor (2014) - 1x${String(i + 1).padStart(2, "0")} - ${title} (1080p).mkv`, season: 1, episode: i + 1,
+      })); // prettier-ignore
+      const places = placesByName(["Harbor"], translated, videos);
+      expect(videos.map(({ id }) => places.get(id)?.episode)).toEqual(titles.map((_, i) => i + 1));
+      return videos.map(({ id }) => places.get(id)?.reason);
+    };
+
+    test("stays at its numbers, and nobody is asked", () => {
+      expect(new Set(reasons(names.map(([, inFile]) => inFile)))).toEqual(new Set([null]));
+    });
+
+    test("one other name among the right ones is still pointed out", () => {
+      const titles = names.map(([name]) => name);
+      titles[5] = "Something Else";
+      expect(reasons(titles).flatMap((reason, i) => (reason ? [i] : []))).toEqual([5]);
+    });
+
+    test("names that all differ are another series, and pointed out", () => {
+      const other = names.map((_, i) => `Copper Kettle ${"abcdefghijkl"[i]!.repeat(4)}`);
+      expect(new Set(reasons(other))).toEqual(new Set(["other-name"]));
+    });
+  });
+
   test("a video without numbers gets those of its name", () => {
     expect(find("Mills - The Glass Barn.mkv")).toEqual([1, 2, null]);
     expect(find("03 - Mills - Timber Workshops.mkv")).toEqual([3, 5, null]);
