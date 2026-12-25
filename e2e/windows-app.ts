@@ -101,14 +101,22 @@ export const programInFront = (): string =>
       "(Get-Process -Id $id).ProcessName",
   );
 
-/** What is selected in the open windows of Windows Explorer. */
-export const selectedInExplorer = (): string[] =>
-  powershell(
-    "(New-Object -ComObject Shell.Application).Windows() | " +
-      "ForEach-Object { $_.Document.SelectedItems() } | ForEach-Object { $_.Path }",
-  )
-    .split(/\r?\n/)
-    .filter(Boolean);
+/** The folders that are open in Windows Explorer, and what is selected in them. */
+export function inExplorer(): { folders: string[]; selected: string[] } {
+  const paths = (what: string) =>
+    powershell(
+      // Otherwise the names would only have the letters of the console's code page.
+      "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " +
+        "(New-Object -ComObject Shell.Application).Windows() | " +
+        `ForEach-Object { ${what} } | ForEach-Object { $_.Path }`,
+    )
+      .split(/\r?\n/)
+      .filter(Boolean);
+  return {
+    folders: paths("$_.Document.Folder.Self"),
+    selected: paths("$_.Document.SelectedItems()"),
+  };
+}
 
 export const closeExplorer = (): string =>
   powershell(

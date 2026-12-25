@@ -8,9 +8,9 @@ import {
   call,
   closeExplorer,
   coversScreen,
+  inExplorer,
   maximize,
   programInFront,
-  selectedInExplorer,
   startApp,
 } from "./windows-app.ts";
 
@@ -136,8 +136,14 @@ test("a video is shown in its folder, in front of the app", async () => {
     writeFileSync(file, "");
     writeFileSync(join(folder, "another.mp4"), "");
     await call("show_in_folder", { folder, file });
-    await expect.poll(selectedInExplorer, { timeout: 20_000 }).toEqual([file]);
+    await expect.poll(() => inExplorer().folders, { timeout: 20_000 }).toEqual([folder]);
     expect(programInFront()).toBe("explorer");
+    // The first window of Explorer on a new machine opens the folder, but often forgets to select
+    // the file, whichever program asks for it. The window is used again.
+    await call("show_in_folder", { folder, file });
+    await expect
+      .poll(inExplorer, { timeout: 20_000 })
+      .toEqual({ folders: [folder], selected: [file] });
 
     const problem = (args: object) =>
       call("show_in_folder", { folder, ...args }).then(
