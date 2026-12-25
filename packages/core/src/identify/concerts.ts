@@ -1,6 +1,6 @@
 /** Finds the concerts among movies that were identified before the app told the two apart. */
 import { z } from "zod";
-import { CONCERT } from "./claude.ts";
+import { CONCERT, CONCERT_CHANGED_AT } from "./claude.ts";
 
 export interface FoundConcert {
   /** Position in the question. */
@@ -10,6 +10,10 @@ export interface FoundConcert {
 }
 
 export const CONCERTS_PER_QUESTION = 150;
+
+/** If the movies must be looked through, because nobody did since what counts as a concert changed. */
+export const mustFindConcerts = (checkedAt: number | null): boolean =>
+  checkedAt === null || checkedAt < CONCERT_CHANGED_AT;
 
 export const CONCERT_INSTRUCTIONS = `You find the concerts among the movies of a personal video library, from file and folder names.
 

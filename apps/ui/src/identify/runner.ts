@@ -642,7 +642,8 @@ export class Runner {
   }
 
   /**
-   * Finds the concerts among the movies that were identified before the app told them apart, once.
+   * Finds the concerts among the movies that were identified before the app told them apart, once,
+   * and once more when what counts as a concert has changed.
    * Only those are written. A doubtful one stays in Movies, where nothing about it is wrong.
    */
   async #findConcerts(backend: Backend, active: () => boolean): Promise<void> {
