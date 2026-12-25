@@ -20,7 +20,43 @@ Each change updates this file and the notes in `release-notes/`.
 
 Ideas for later: updating the discs from DVD Profiler by itself, albums and
 dates of songs that Wikipedia lacks (from MusicBrainz), subtitles, viewing statistics, resuming in a DVD
-or Blu-ray folder, and streaming to the website.
+or Blu-ray folder, and the two under "Optional: playing from the phone".
+
+## Optional: playing from the phone
+
+Two separate ideas, looked at in December 2026. Neither is planned for a version, and neither is to be built
+until it is asked for.
+
+**Controlling a PC from the website.** Play on a phone starts the video on a chosen PC, such as the one at
+the TV, and the phone then has pause, skip and stop.
+
+- The player on the PC still plays the file itself, so picture and sound stay as they are now.
+- The Windows app must be open on that PC. The command could go through the database, so nothing on the home
+  network has to be opened. Such messages count toward the daily limits, so the position cannot be sent
+  every second.
+- The app already talks to MPC to learn its position, and could send it commands the same way. Other players
+  could perhaps only be started and closed.
+- To decide: how to choose the PC, and which profile the viewing counts for.
+
+**Streaming to the website.** The video plays on the phone or in the browser itself. Jellyfin, Plex or Emby
+would do that on a PC that is on and reaches the files; building a video server here is too much. The simplest
+form is a button that opens the title there.
+
+- Browsers cannot play every format, so the server converts many files while they are watched.
+  [No common browser plays DTS](https://jellyfin.org/docs/general/clients/codec-support/), for example. Atmos and
+  HDR may be lost, and 4K needs a PC with a suitable graphics card.
+- **Jellyfin** looks best so far: it is free, and
+  [converts with the graphics card](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration)
+  on Windows.
+- **Plex** needs a [paid pass](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/)
+  to watch away from home.
+- **Emby** plays in a browser for free, but
+  [needs Premiere](https://emby.media/support/articles/Premiere-Feature-Matrix.html) to convert with the graphics
+  card, and for more than a minute in its phone apps.
+- Away from home, a private network such as Tailscale is safer than opening the router. Jellyfin also
+  [advises against](https://jellyfin.org/docs/general/post-install/networking/) forwarding a port to it.
+- To find out: how to match titles here with those on the server, whether a link can start a video and not
+  only open its page, and how what was watched there gets into the history here.
 
 ## Open question: more sources for series
 
