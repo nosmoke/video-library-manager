@@ -295,8 +295,16 @@ test("each file of a movie has its own mark, also when an older version marked t
   await page.getByRole("button", { name: "Undo" }).click();
   await expectMarks(true, true, true);
   await movie.click();
+  await expectMarks(false, false, false);
   await movie.click();
   await expectMarks(true, true, false);
+  // A save on its way could arrive after the next test has cleared the database.
+  const saved = async () => {
+    const items = await list(`${library}/profiles/first/items`);
+    const { watched } = items[0]!.fields as { watched: { mapValue: { fields?: object } } };
+    return Object.keys(watched.mapValue.fields ?? {}).toSorted();
+  };
+  await expect.poll(saved).toEqual(["f:m0", "main"]);
 });
 
 test("the marks that are on look different in full screen and on the title page", async ({

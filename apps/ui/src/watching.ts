@@ -424,7 +424,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     const local = getLocalSettings();
     const stop = stopOf(items, file);
     // Without a place, the player does what it is set to do.
-    const start = stop && canResume(local.player) ? (fromStart ? 0 : stop.seconds) : null;
+    const start = !canResume(local.player) ? null : fromStart ? 0 : (stop?.seconds ?? null);
     const from = start ? ` from ${formatDuration(start)}` : "";
     const notice = notify({ text: `Opening ${name}${from} in your player`, stays: true });
     try {
@@ -451,7 +451,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     }
   }
 
-  function playNext(target: ItemTarget): void {
+  function playNext(target: ItemTarget, fromStart = false): void {
     const name = nameOf(target);
     if (!isSeries(library, target)) {
       notify({ text: `${name} is not a series` });
@@ -460,7 +460,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     const next = nextOf(library, items, target);
     const found = nextFile(library, items, target, next);
     const stopped = stoppedIn(library, items, target);
-    if (found) void playFile(isNextStopped(found, stopped) ? stopped!.file : found.file);
+    if (found) void playFile(isNextStopped(found, stopped) ? stopped!.file : found.file, fromStart);
     else if (next.state === "none" && filesOf(library, target).some(({ role }) => !isExtra(role)))
       notify({ text: `You have watched every video of ${name} in your library` });
     else if (next.state === "none") notify({ text: `${name} has no episodes in your library` });
@@ -469,21 +469,22 @@ export function commands(library: LibraryIndex, watching: Watching) {
     else notify({ text: `The next episode of ${name} is not in your library` });
   }
 
-  function playItem(target: ItemTarget): void {
+  /** What a person stopped last, else the movie or the next episode. */
+  function playItem(target: ItemTarget, fromStart = false): void {
     const stopped = stoppedIn(library, items, target);
     if (stopped && canResume(getLocalSettings().player)) {
-      void playFile(stopped.file);
+      void playFile(stopped.file, fromStart);
       return;
     }
     if (isSeries(library, target)) {
-      playNext(target);
+      playNext(target, fromStart);
       return;
     }
     const files = filesOf(library, target);
     const file = preferredCopy(
       target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
     );
-    if (file) void playFile(file);
+    if (file) void playFile(file, fromStart);
     else notify({ text: `${nameOf(target)} is not in your library` });
   }
 
