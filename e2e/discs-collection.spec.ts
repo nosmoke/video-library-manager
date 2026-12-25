@@ -15,8 +15,17 @@ const title = (change: object) =>
   titleSchema.parse({ kind: "movie", source: "tmdb", createdAt: 1, updatedAt: 1, ...change });
 const tmdb = (type: string, id: number) => ({ type, id, fetchedAt: 1 });
 const titles = new Map([
-  ["lantern", title({ name: "Lantern", year: 1976, minimumAge: 8, tmdb: tmdb("movie", 1) })],
+  [
+    "lantern",
+    title({
+      name: "Lantern",
+      year: 1976,
+      minimumAge: 8,
+      tmdb: { ...tmdb("movie", 1), posterPath: "/lantern.jpg" },
+    }),
+  ],
   ["signal", title({ name: "Signal", year: 1980, tmdb: tmdb("movie", 2) })],
+  ["compass", title({ name: "Compass", year: 1990, genres: ["Drama"], tmdb: tmdb("movie", 20) })],
   ["harbor", title({ kind: "series", name: "The Harbor", year: 1980, tmdb: tmdb("tv", 9) })],
 ]);
 const file = (id: string, titleId: string, change: object = {}) =>
@@ -119,16 +128,16 @@ test("the page of a title lists its discs", async ({ page }) => {
 
 test("titles are filtered by their physical copies", async ({ page }) => {
   await page.goto("/#/movies?show=wall");
-  await expect(names(page)).toHaveText(["Lantern", "Signal"]);
+  await expect(names(page)).toHaveText(["Compass", "Lantern", "Signal"]);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   const filters = page.getByRole("dialog", { name: "Filters" });
   await expect(filters.getByRole("group", { name: "Physical copy" }).locator(".option")).toHaveText(
     [
-      "Any physical copy 1",
+      "Any physical copy 2",
       "4K Blu-ray 1",
       "3D Blu-ray 1",
       "Blu-ray 1",
-      "DVD 1",
+      "DVD 2",
       "No physical copy 1",
     ],
   );
@@ -138,6 +147,45 @@ test("titles are filtered by their physical copies", async ({ page }) => {
   await page.getByRole("button", { name: "Remove the filter Physical copy" }).click();
   await page.goto("/#/movies?physical=3D+Blu-ray");
   await expect(names(page)).toHaveText(["Lantern"]);
+  await page.goto("/#/movies?video=Yes");
+  await expect(names(page)).toHaveText(["Lantern", "Signal"]);
+});
+
+test("what is only on disc is among the movies, and the main view tells what is on disc", async ({
+  page,
+}) => {
+  await page.route("https://image.tmdb.org/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"/>',
+    }),
+  );
+  await page.goto("/#/movies?show=wall");
+  await expect(names(page)).toHaveText(["Compass", "Lantern", "Signal"]);
+  const card = (name: string) => page.locator("main .card", { hasText: name });
+  await expect(card("Compass").getByTitle("On DVD")).toBeVisible();
+  await expect(card("Lantern").getByTitle(/^Also on 4K Blu-ray/)).toBeVisible();
+  await expect(card("Signal").locator(".badge")).toHaveCount(0);
+  // One line in a corner, also over a poster with a picture.
+  const badge = await card("Lantern").locator(".badge").boundingBox();
+  expect(badge!.height).toBeLessThan(30);
+
+  await page.goto("/#/movies");
+  const now = page.locator(".front-row .now");
+  // The discs come last, so that they do not hide which videos are new.
+  await expect(page.getByRole("tab", { selected: true })).toContainText("1 of 2");
+  await page.getByRole("tab", { name: "A to Z" }).click();
+  await expect(now.getByRole("heading")).toHaveText("Compass");
+  await expect(now.locator(".facts")).toContainText("On DVD");
+  await expect(now.locator(".facts")).toContainText("1:40:00");
+  await expect(now.getByRole("button", { name: /Play/ })).toHaveCount(0);
+
+  await now.getByRole("link", { name: "About" }).click();
+  await expect(page.locator(".file-list h2")).toHaveText("Physical copy");
+  await expect(page.getByText("Not in your library")).toHaveCount(0);
+  const watched = page.getByRole("button", { name: "Watched", exact: true });
+  await watched.click();
+  await expect(watched).toHaveAttribute("aria-pressed", "true");
 });
 
 test("a person says what is on a disc, and can take it back", async ({ page }) => {

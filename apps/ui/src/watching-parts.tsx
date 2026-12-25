@@ -2,6 +2,7 @@
 import {
   FACETS,
   discFacet,
+  isExtra,
   stopOf,
   targetKey,
   videoWatchedAt,
@@ -29,6 +30,7 @@ import {
   commands,
   describeStop,
   episodeLabel,
+  filesOf,
   isNextStopped,
   isWatched,
   nextFile,
@@ -121,9 +123,10 @@ export function ItemActions({
   const series = target.type === "title" && library.titles.get(target.id)?.kind === "series";
   const next = series ? nextOf(library, items, target, episodes) : null;
   const following = next && nextFile(library, items, target, next);
+  const canStart = filesOf(library, target).some((file) => !file.missing && !isExtra(file.role));
   const nextLabel =
     next === null
-      ? "Play"
+      ? canStart && "Play"
       : following &&
         (next.state === "play"
           ? `${following.started ? "Play next:" : "Play"} ${episodeLabel(next.episode)}`

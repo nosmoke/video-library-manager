@@ -108,13 +108,17 @@ export function seriesReleases(
   outline: readonly string[] | null,
   held: ReadonlySet<string> | undefined,
   today: string,
+  /** The seasons that are on DVD or Blu-ray, which are not missing. */
+  onDisc: readonly number[] = [],
 ): SeriesReleases | null {
   if (!outline || !held) return null;
   const known = readOutline(outline);
   const out = known.filter(({ date }) => isOut(date, today));
   return {
     out,
-    missing: out.filter((episode) => !held.has(episodeKey(episode))),
+    missing: out.filter(
+      (episode) => !held.has(episodeKey(episode)) && !onDisc.includes(episode.season),
+    ),
     upcoming: known
       .filter((episode) => !isOut(episode.date, today) && !held.has(episodeKey(episode)))
       .toSorted((a, b) => byDate(a.date, b.date) || inOrder(a, b)),

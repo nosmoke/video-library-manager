@@ -19,7 +19,7 @@ import {
   type SharedSettings,
 } from "@vlm/core";
 import { useSyncExternalStore } from "react";
-import { saveDiscs } from "./discs.ts";
+import { removeUnusedTitles, saveDiscs } from "./discs.ts";
 import type { LibraryIndex } from "./library-index.ts";
 import { updateLocalSettings } from "./local-settings.ts";
 import type { Firestore } from "./metered.ts";
@@ -158,7 +158,7 @@ async function match(
 
 /** `saved` is what is there now, because another device may have changed it meanwhile. */
 export async function saveUpdate(
-  { db, uid, saved }: Pick<UpdateParts, "db" | "uid" | "saved">,
+  { db, uid, library, saved }: Pick<UpdateParts, "db" | "uid" | "library" | "saved">,
   preview: Preview,
 ): Promise<void> {
   if (isBusy()) return;
@@ -175,6 +175,10 @@ export async function saveUpdate(
   show({ step: "saving", preview });
   try {
     await saveDiscs({ db, uid }, changes);
+    removeUnusedTitles({ db, uid }, library, saved, {
+      discs: preview.discs,
+      answers: saved.answers,
+    }).catch((error: unknown) => console.warn("Unused titles were not removed", error));
     const { source } = preview;
     updateLocalSettings(({ dvdProfiler }) => ({
       dvdProfiler: {

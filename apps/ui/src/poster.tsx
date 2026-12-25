@@ -1,4 +1,5 @@
 import {
+  isDiscOnly,
   isFilmSeries,
   isMusicGroup,
   posterAddress,
@@ -162,6 +163,25 @@ export const ChoosingPosters = createContext<{
   toggle: (key: string) => void;
 } | null>(null);
 
+/** "Also on Blu-ray + DVD", or "On DVD" for what has no video file. Null without a disc. */
+export function describePhysical(item: Pick<Item, "physical" | "hasVideo">): string | null {
+  if (!item.physical) return null;
+  const formats = item.physical.formats.join(" + ") || "disc";
+  return `${isDiscOnly(item) ? "On" : "Also on"} ${formats}`;
+}
+
+/** Tells on a poster that there is a physical copy, by its best format. */
+function DiscBadge({ item }: { item: Item }) {
+  const label = describePhysical(item)!;
+  return (
+    <span className="badge disc-badge" title={label}>
+      <Icon path={ICONS.disc} />
+      <span aria-hidden="true">{item.physical!.formats[0] ?? "Disc"}</span>
+      <span className="unseen">{label}</span>
+    </span>
+  );
+}
+
 /** `more` replaces the line under the name. */
 export function Card({ item, more = subtitle(item) }: { item: Item; more?: string }) {
   const choosing = use(ChoosingPosters);
@@ -193,6 +213,7 @@ export function Card({ item, more = subtitle(item) }: { item: Item; more?: strin
           </span>
         )}
         {!item.owned && <span className="badge">Not in library</span>}
+        {item.physical && <DiscBadge item={item} />}
         <ItemMarks target={item.target} />
         <StopBar target={item.target} />
       </span>

@@ -3,7 +3,7 @@
  * they belong to. A disc that is a video in the library is something else; see discs.ts.
  */
 import type { Facet } from "./browse.ts";
-import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
+import { withoutArticle, type Catalog, type Item, type Physical } from "./catalog.ts";
 import type { TitleEntry } from "./compact-index.ts";
 import { normalizeName } from "./identify/names.ts";
 import { hashOf, number, numbers, pack, text, texts, unpack } from "./packed.ts";
@@ -179,6 +179,60 @@ export function titleFinder(
   };
 }
 
+/** What is on a disc for certain: what a person said, or else what the app found without a doubt. */
+const settledTitles = ({ match, ...disc }: Disc, answer: DiscTitle[] | undefined): DiscTitle[] =>
+  answer ??
+  (match.title && !match.doubt
+    ? [{ title: match.title, name: disc.title, year: disc.year, posterPath: match.posterPath }]
+    : []);
+
+/** Everything that is on the discs, by the link of the title, with the first disc that has it. */
+export function linkedTitles({ discs, answers }: DiscCollection): Map<string, DiscTitle> {
+  const found = new Map<string, DiscTitle>();
+  for (const [id, disc] of discs)
+    for (const title of settledTitles(disc, answers.get(id)))
+      if (!found.has(title.title)) found.set(title.title, title);
+  return found;
+}
+
+/** What is on a disc and in TMDB, but has no page in the library yet. */
+export function titlesWithoutPage(
+  collection: DiscCollection,
+  titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
+): DiscTitle[] {
+  const find = titleFinder(titles);
+  return [...linkedTitles(collection).values()].filter(
+    ({ title }) => /^[mt]\d+$/.test(title) && find(title) === null,
+  );
+}
+
+/** What the catalog shows about the discs of each title, by its ID. */
+export function physicalCopies(
+  { discs, answers }: DiscCollection,
+  titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
+): Map<string, Physical> {
+  const find = titleFinder(titles);
+  const found = new Map<string, Physical>();
+  for (const [id, disc] of discs) {
+    const settled = settledTitles(disc, answers.get(id));
+    for (const { title } of settled) {
+      const titleId = find(title);
+      if (titleId === null) continue;
+      const known = found.get(titleId);
+      // The length of a disc with several movies is that of none of them.
+      const minutes = settled.length === 1 ? disc.minutes : null;
+      found.set(titleId, {
+        formats: sortFormats([...(known?.formats ?? []), ...disc.formats]),
+        seasons: [...new Set([...(known?.seasons ?? []), ...disc.seasons])].toSorted(
+          (a, b) => a - b,
+        ),
+        minutes: Math.max(known?.minutes ?? 0, minutes ?? 0) || null,
+      });
+    }
+  }
+  return found;
+}
+
 /**
  * Puts the discs of each movie or series together, in alphabetical order. What is a video too is
  * worked out here and not stored, so a disc moves by itself when its movie is added to the library.
@@ -197,11 +251,7 @@ export function groupDiscs(
   for (const [id, disc] of discs) {
     const answer = answers.get(id);
     const { match } = disc;
-    const settled: DiscTitle[] =
-      answer ??
-      (match.title && !match.doubt
-        ? [{ title: match.title, name: disc.title, year: disc.year, posterPath: match.posterPath }]
-        : []);
+    const settled = settledTitles(disc, answer);
     const own = { ...disc, id };
     if (settled.length === 0) {
       if (isLimited) continue;
@@ -228,7 +278,7 @@ export function groupDiscs(
         { ...shown, tmdb: title.startsWith("title:") ? null : title, doubt: null },
         item,
         // A title without an item is ignored, so its video is there.
-        item ? item.owned : titleId !== null,
+        item ? item.hasVideo : titleId !== null,
       );
     }
   }

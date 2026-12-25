@@ -20,7 +20,7 @@ import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { clickFor } from "./move-sound.ts";
 import { usePosterColors } from "./page-colors.ts";
-import { Poster, itemHref } from "./poster.tsx";
+import { Poster, describePhysical, itemHref } from "./poster.tsx";
 import { currentStep, go } from "./route.ts";
 import { Icon, InTopBar, useIsPhone } from "./shell.tsx";
 import { formatDuration, formatNumber, plural } from "./text.ts";
@@ -263,6 +263,7 @@ export function BigName({ name }: { name: string }) {
 /** What to know about a title before watching it. */
 export const factsOf = (item: Item) => {
   const resolution = quality(item.height);
+  const physical = describePhysical(item);
   return [
     item.performer,
     item.isAudioOnly && { text: AUDIO_ONLY, isStrong: true },
@@ -272,6 +273,7 @@ export const factsOf = (item: Item) => {
     item.isWeb && item.seasons === 0 && item.unnumbered > 0 && plural(item.unnumbered, "video"),
     ...item.genres.slice(0, 3),
     resolution && { text: resolution, isStrong: true },
+    physical && { text: physical, isStrong: true },
     item.minimumAge !== null && { text: describeAge(item.minimumAge), isStrong: true },
   ];
 };

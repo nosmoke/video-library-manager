@@ -562,6 +562,7 @@ function Series({
   const {
     target: { id: titleId },
     isWeb,
+    physical,
   } = item;
   const names = useMemo(() => [item.name, ...item.otherNames], [item]);
   const find = useMemo(() => youtube && videoFinder(names, youtube.videos), [names, youtube]);
@@ -638,6 +639,7 @@ function Series({
           season={season}
           notOut={notOut}
           ignored={ignored}
+          isOnDisc={physical?.seasons.includes(season.season) ?? false}
           onlyOwned={onlyOwned}
           isYear={byYear !== null}
           hasLinks={!isLimited}
@@ -687,6 +689,7 @@ function Season({
   season,
   notOut,
   ignored,
+  isOnDisc,
   onlyOwned,
   isYear,
   hasLinks,
@@ -695,6 +698,8 @@ function Season({
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
+  /** Whether a DVD or Blu-ray has this season. */
+  isOnDisc: boolean;
   onlyOwned: boolean;
   /** These are the videos of one year, which have no numbers. */
   isYear: boolean;
@@ -710,12 +715,12 @@ function Season({
     if (files.length > 0) return null;
     if (ignored.has(episodeKey(episode))) return "Ignored";
     const isLater = notOut.has(episodeKey(episode)) || (info?.airDate ?? "") > today;
-    return isLater ? "Not out yet" : "Not in your library";
+    return isLater ? "Not out yet" : isOnDisc ? "On disc" : "Not in your library";
   };
   const out = season.episodes.filter((episode) =>
-    [null, "Not in your library"].includes(absence(episode)),
+    [null, "On disc", "Not in your library"].includes(absence(episode)),
   );
-  const owned = out.filter((episode) => episode.files.length > 0).length;
+  const owned = isOnDisc ? out.length : out.filter((episode) => episode.files.length > 0).length;
   return (
     <section className="file-list">
       <h2>

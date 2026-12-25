@@ -162,3 +162,12 @@ test("a limited profile does not see movies whose rating nobody knows", () => {
   expect(limited.titles.size).toBe(1);
   expect(limited.films.size).toBe(0);
 });
+
+test("a season on disc is not missing", () => {
+  const known = ["1x1-2", "2x1-2", "3x1"];
+  const { missing } = seriesReleases(known, new Set(["1/1"]), "2026-12-25", [2])!;
+  expect(missing.map((one) => [one.season, one.episode])).toEqual([
+    [1, 2],
+    [3, 1],
+  ]);
+});

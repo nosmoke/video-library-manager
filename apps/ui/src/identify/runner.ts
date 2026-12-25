@@ -23,8 +23,15 @@ import {
   parseEpisode,
   placeItem,
   withEpisodeTitle,
+  titleFrom,
+  titleIdFor,
+  titlesWithoutPage,
+  tmdbKeyOf,
   type Answer,
   type Cover,
+  type DiscCollection,
+  type DiscTitle,
+  type Title,
   type EpisodeInfo,
   type FileEntry,
   type FoundConcert,
@@ -65,6 +72,12 @@ import {
   type YoutubeDue,
   type YoutubeResult,
 } from "./save.ts";
+
+export interface NewTitle {
+  titleId: string;
+  newTitle: Title;
+  episodes: EpisodeInfo[] | null;
+}
 
 /** What the runner needs from the rest of the app; replaced in tests. */
 export interface Backend {
@@ -107,6 +120,8 @@ export interface Backend {
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
+  /** Adds titles without files, for what is only on disc. */
+  saveNewTitles(found: NewTitle[]): Promise<void>;
   /** The saved episodes of a series. */
   episodes(titleId: string): Promise<EpisodeInfo[]>;
   saveNumbers(found: Numbered[]): Promise<void>;
@@ -139,7 +154,8 @@ export interface Backend {
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
 
 export interface RunnerState {
-  working: null | "retrying" | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
+  working:
+    null | "retrying" | "identifying" | "discs" | "grouping" | "stills" | "refreshing" | "listing";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -159,6 +175,8 @@ const PARALLEL = 3;
 const STILLS_AT_ONCE = 60;
 /** Videos from the review list that are saved together. */
 const RETRIES_AT_ONCE = 50;
+/** Titles of discs that are saved together. A few of them can have many episodes. */
+const DISC_TITLES_AT_ONCE = 50;
 /** Film series that are saved together. */
 const FILMS_AT_ONCE = 50;
 /** Each takes a few seconds, so that a stop does not lose much. */
@@ -328,6 +346,7 @@ const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
 
 export class Runner {
   #library: LibraryIndex | null = null;
+  #discs: DiscCollection | null = null;
   #backend: Backend | null = null;
   #on = false;
   #run: Promise<void> | null = null;
@@ -345,6 +364,8 @@ export class Runner {
   readonly #compared = new Set<string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
+  /** And for the titles of discs, by their number in TMDB. */
+  readonly #fromDiscs = new Set<string>();
   /** And for the songs of music videos. */
   readonly #sung = new Set<string>();
   /** When covers were out of reach. */
@@ -392,6 +413,7 @@ export class Runner {
     this.#tried.clear();
     this.#compared.clear();
     this.#renewed.clear();
+    this.#fromDiscs.clear();
     this.#sung.clear();
     this.#noCovers = 0;
     this.#sought.clear();
@@ -411,6 +433,12 @@ export class Runner {
       }
     }
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
+  }
+
+  /** The discs from DVD Profiler, or null while there are none to show. */
+  updateDiscs(discs: DiscCollection | null): void {
+    this.#discs = discs;
+    if (this.#on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
   }
 
   /** Looks for titles to refresh soon, and not only at the next daily look. */
@@ -434,6 +462,7 @@ export class Runner {
       unidentified(library).some(([id]) => !this.#handled.has(id)) ||
       wantStill(library, backend.noStill).some(([id]) => !this.#tried.has(id)) ||
       this.#toCompare(library).length > 0 ||
+      this.#wantedFromDiscs(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
@@ -570,6 +599,7 @@ export class Runner {
     if (settings.findCovers) await update(() => this.#findCovers(backend, active));
     await update(() => this.#findSongs(backend, active));
     await update(() => this.#renew(backend, settings, active));
+    await update(() => this.#addDiscTitles(backend, settings, active));
     await update(() => this.#listFilms(backend, settings, active));
 
     if (active()) await this.#identify(backend, settings, active);
@@ -1029,6 +1059,60 @@ export class Runner {
     }
   }
 
+  #wantedFromDiscs(library: LibraryIndex): DiscTitle[] {
+    if (!this.#discs) return [];
+    // One that is removed later, and is then on a disc again, needs a new page.
+    for (const { tmdb } of library.titles.values()) if (tmdb) this.#fromDiscs.delete(tmdb);
+    return titlesWithoutPage(this.#discs, library.titles).filter(
+      ({ title }) => !this.#fromDiscs.has(title),
+    );
+  }
+
+  /**
+   * Gives what is only on disc a page, so that it is among the movies and series. TMDB says what it
+   * is. Claude is not asked, because what is on the discs is never sent to it.
+   */
+  async #addDiscTitles(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const wanted = this.#wantedFromDiscs(library);
+    if (wanted.length === 0) return;
+    this.#set({ working: "discs", done: 0, total: wanted.length });
+    const catalog = new TitleFinder();
+    for (const [id, title] of library.titles) catalog.add(id, title);
+    for (let i = 0; i < wanted.length && active(); i += DISC_TITLES_AT_ONCE) {
+      const part = wanted.slice(i, i + DISC_TITLES_AT_ONCE);
+      this.#needRoom(2 * part.length + 32, part.length);
+      const found: NewTitle[] = [];
+      for (const [n, { title }] of part.entries()) {
+        if (!active()) return;
+        const type: TmdbType = title.startsWith("m") ? "movie" : "tv";
+        const ref = { type, id: Number(title.slice(1)) };
+        const details = await fetchAgain(sources, { tmdb: ref, tvmaze: null }, [], country);
+        // TMDB may have removed it, or the library has the same series from TVmaze alone.
+        if (details && !catalog.withRefs(details)) {
+          const now = Date.now();
+          const titleId = await titleIdFor(details);
+          const newTitle = titleFrom(type === "movie" ? "movie" : "series", details, now);
+          newTitle.isConcert = isConcertInTmdb(newTitle);
+          catalog.add(titleId, {
+            ...newTitle,
+            tmdb: newTitle.tmdb && tmdbKeyOf(newTitle.tmdb),
+            tvmaze: newTitle.tvmaze && (newTitle.tvmaze.id ?? 0),
+          });
+          found.push({ titleId, newTitle, episodes: await episodesFor(sources, details) });
+        }
+        this.#set({ done: i + n + 1 });
+      }
+      if (this.#backend !== backend || !active()) return;
+      await backend.saveNewTitles(found);
+      for (const { title } of part) this.#fromDiscs.add(title);
+    }
+  }
+
   #wantedFilms(library: LibraryIndex): number[] {
     const now = Date.now();
     const { fetch, remove } = filmsDue(library, now);
@@ -1259,6 +1343,10 @@ export class Runner {
     await backend.saveRefreshed(fresh);
   }
 }
+
+/** A documentary or a drama about musicians has another genre too. */
+const isConcertInTmdb = ({ kind, genres }: Title): boolean =>
+  kind === "movie" && genres.length === 1 && genres[0] === "Music";
 
 const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
   fetchedAt: Date.now(),

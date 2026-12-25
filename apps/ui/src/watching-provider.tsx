@@ -2,6 +2,7 @@ import {
   SECTIONS,
   buildCatalog,
   groupDiscs,
+  physicalCopies,
   isLimited,
   limitLibrary,
   markCopies,
@@ -121,9 +122,16 @@ export function WatchingProvider({
   }, [db, uid, profileId]);
 
   const library = useWholeLibrary();
+  const collection = useDiscCollection(db, uid);
+  // It makes the pages of what is only on disc.
+  useEffect(() => identifier.updateDiscs(collection), [collection]);
+  const physical = useMemo(
+    () => (collection ? physicalCopies(collection, library.titles) : undefined),
+    [collection, library.titles],
+  );
   const whole = useMemo(
-    () => buildCatalog(library.titles, library.files, library.ignored, library.films),
-    [library],
+    () => buildCatalog(library.titles, library.files, library.ignored, library.films, physical),
+    [library, physical],
   );
   // Each copy of a movie or an episode has its own mark, which older marks do not say.
   const { items: allMarks, unclear } = useMemo(
@@ -157,11 +165,10 @@ export function WatchingProvider({
     () =>
       visible === library
         ? whole
-        : buildCatalog(visible.titles, visible.files, visible.ignored, visible.films),
-    [visible, library, whole],
+        : buildCatalog(visible.titles, visible.files, visible.ignored, visible.films, physical),
+    [visible, library, whole, physical],
   );
 
-  const collection = useDiscCollection(db, uid);
   const discs = useMemo(
     () => ({
       collection,

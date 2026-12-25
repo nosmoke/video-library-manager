@@ -12,6 +12,15 @@ import type { FilmList } from "./releases.ts";
 import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
+/** What is known about all discs of one title together. */
+export interface Physical {
+  /** The best first. Empty when DVD Profiler names none. */
+  formats: string[];
+  /** Of a series. Empty when no season is named. */
+  seasons: number[];
+  minutes: number | null;
+}
+
 export interface CatalogFile extends FileEntry {
   id: string;
 }
@@ -58,8 +67,12 @@ export interface Item {
   tmdb: string | null;
   /** The file whose still image stands in for a poster. */
   stillFrom: string | null;
-  /** True when the movie, episode or video itself is there, and not only extras. */
+  /** True when it is there as a video or on a disc, and not only with extras. */
   owned: boolean;
+  /** True when the movie, episode or video itself is there as a file, so that it can be played. */
+  hasVideo: boolean;
+  /** Its DVDs and Blu-rays. Null when there are none. */
+  physical: Physical | null;
   /** When its newest video was added. */
   addedAt: number;
   /** Of the longest copy. For a series this is null. */
@@ -92,6 +105,10 @@ export interface Catalog {
 }
 
 export const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** Whether a person has it only as a DVD or Blu-ray, so that the app cannot play it. */
+export const isDiscOnly = ({ physical, hasVideo }: Pick<Item, "physical" | "hasVideo">): boolean =>
+  physical !== null && !hasVideo;
 
 /** "The Harbor" is found under H. */
 export const withoutArticle = (name: string): string => name.replace(/^(the|an?)\s+(?=\S)/i, "");
@@ -139,6 +156,8 @@ function fileItem(file: CatalogFile): Item {
     tmdb: null,
     stillFrom: file.hasThumbnail ? file.id : null,
     owned: true,
+    hasVideo: true,
+    physical: null,
     addedAt: file.addedAt,
     durationSeconds: file.durationSeconds,
     height: file.height,
@@ -161,7 +180,12 @@ function otherNamesOf({ name, originalName, listedName, englishName }: TitleEntr
   return [...names.values()].slice(1);
 }
 
-function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
+function titleItem(
+  id: string,
+  title: TitleEntry,
+  files: CatalogFile[],
+  physical: Physical | null,
+): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
   const isSeries = title.kind === "series";
@@ -198,9 +222,17 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
       : null,
     tmdb: title.tmdb,
     stillFrom: [...main, ...files].find((file) => file.hasThumbnail)?.id ?? null,
-    owned: main.length > 0,
+    owned: main.length > 0 || physical !== null,
+    hasVideo: main.length > 0,
+    physical,
     addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
-    durationSeconds: isSeries ? null : largest(main.map((file) => file.durationSeconds)),
+    durationSeconds: isSeries
+      ? null
+      : main.length > 0
+        ? largest(main.map((file) => file.durationSeconds))
+        : physical?.minutes
+          ? physical.minutes * 60
+          : null,
     height: largest(main.map((file) => file.height)),
     audio: allTracks(main.map((file) => file.audio)),
     subtitles: allTracks(main.map((file) => file.subtitles)),
@@ -230,9 +262,15 @@ export function buildCatalog(
   files: ReadonlyMap<string, FileEntry>,
   ignored: ReadonlySet<string> = new Set(),
   films: ReadonlyMap<number, FilmList> = new Map(),
+  /** The discs of each title; see physicalCopies. */
+  physical: ReadonlyMap<string, Physical> = new Map(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
   const held = new Set<string>();
+  for (const id of physical.keys()) {
+    const tmdb = titles.get(id)?.tmdb;
+    if (tmdb) held.add(tmdb);
+  }
   const ignoredTitles = new Set<string>();
   const filesOf = new Map<string, CatalogFile[]>();
   const items: Item[] = [];
@@ -259,7 +297,8 @@ export function buildCatalog(
     siblings.sort((a, b) => alphabetical.compare(a.path, b.path));
   for (const [id, title] of titles) {
     const own = filesOf.get(id);
-    if (own || !ignoredTitles.has(id)) items.push(titleItem(id, title, own ?? []));
+    if (own || !ignoredTitles.has(id))
+      items.push(titleItem(id, title, own ?? [], physical.get(id) ?? null));
   }
 
   const sorted = items
