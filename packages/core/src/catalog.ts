@@ -152,6 +152,15 @@ function fileItem(file: CatalogFile): Item {
   };
 }
 
+/** Every name once. Two that differ only in signs or accents count as one. */
+function otherNamesOf({ name, originalName, listedName, englishName }: TitleEntry): string[] {
+  const keyOf = (one: string) => normalizeName(one) || one;
+  const names = new Map([[keyOf(name), name]]);
+  for (const other of [originalName, listedName, englishName])
+    if (other !== null && !names.has(keyOf(other))) names.set(keyOf(other), other);
+  return [...names.values()].slice(1);
+}
+
 function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
@@ -161,7 +170,7 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     target,
     key: targetKey(target),
     name: title.name,
-    otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
+    otherNames: otherNamesOf(title),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
     isConcert: title.kind === "movie" && title.isConcert,

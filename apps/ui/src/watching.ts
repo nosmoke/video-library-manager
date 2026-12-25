@@ -154,7 +154,9 @@ export function nextVideo(
 
 const namesOf = (library: LibraryIndex, target: ItemTarget): string[] => {
   const title = target.type === "title" ? library.titles.get(target.id) : undefined;
-  return [title?.name, title?.originalName, title?.englishName].filter((name) => name != null);
+  return [title?.name, title?.originalName, title?.englishName, title?.listedName].filter(
+    (name) => name != null,
+  );
 };
 
 /** A video that was stopped in the middle. */

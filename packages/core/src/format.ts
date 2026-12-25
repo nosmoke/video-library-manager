@@ -110,6 +110,8 @@ export const sharedSettingsSchema = z.looseObject({
   coversCheckedAt: timestamp.nullable().default(null),
   /** When the movies identified before 0.8.16 were searched for concerts. Null when never. */
   concertsCheckedAt: timestamp.nullable().default(null),
+  /** When the series identified before 0.9.23 got their English names. Null when never. */
+  namesCheckedAt: timestamp.nullable().default(null),
   /** Null until a person has chosen one, which is the first thing that editing asks for. */
   editingPin: editingPinSchema.nullable().default(null),
 });
@@ -314,6 +316,8 @@ export const titleSchema = z.looseObject({
   name: z.string().min(1),
   originalName: z.string().nullable().default(null),
   englishName: z.string().nullable().default(null),
+  /** What TVmaze lists a series as, when `name` is something else; see englishFirst. */
+  listedName: z.string().nullable().default(null),
   /** Original language, as a BCP 47 tag such as "he" or "en". */
   language: z.string().nullable().default(null),
   year: z.number().int().min(1870).max(2200).nullable().default(null),

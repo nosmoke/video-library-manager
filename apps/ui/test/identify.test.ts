@@ -73,6 +73,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
@@ -92,6 +93,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     askConcerts: () => Promise.resolve([]),
     setConcerts: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
+    saveNames: () => Promise.resolve(),
+    namesChecked: () => Promise.resolve(),
     webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
@@ -225,7 +228,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         country: "US",
         groupWebSeries: false,
         findCovers: false,
-        findConcerts: false,
+        findConcerts: false, findNames: false,
         youtube: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
@@ -298,6 +301,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources,
       }),
@@ -572,6 +576,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
@@ -614,6 +619,7 @@ test("titles that an older version saved are looked up once more for what is mis
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
@@ -900,6 +906,56 @@ test("concerts are found among the movies once, and only the certain ones are mo
   expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 
+test("series that were identified before get their English names once", async () => {
+  const saveNames = vi.fn<Backend["saveNames"]>(() => Promise.resolve());
+  const namesChecked = vi.fn<Backend["namesChecked"]>(() => Promise.resolve());
+  const ronja = { name: "Ronja the Robber's Daughter", originalName: "山賊", language: "ja" };
+  const details = vi.fn((ref: { id: number }) => Promise.resolve(ref.id === 1 ? ronja : null));
+  const { backend } = fakeBackend({ saveNames, namesChecked });
+  const settings = await backend.settings();
+  backend.settings = () =>
+    Promise.resolve({
+      ...settings,
+      findNames: true,
+      sources: { ...settings.sources, tmdb: { details } } as unknown as Sources,
+    });
+  const known = {
+    people: { directors: [], writers: [], actors: [] },
+    art: { path: null },
+    outline: [],
+  };
+  const series = (name: string, id: number | null, fields: object) =>
+    title(name, {
+      kind: "series", tvmaze: { id: 9 }, tmdb: id && { type: "tv", id, fetchedAt: 1 }, ...known, ...fields,
+    }); // prettier-ignore
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {},
+      {
+        ronja: series("Sanzoku no Musume Ronja", 1, { language: "ja", englishName: "Ronja" }),
+        red: series("Reina Roja", null, { language: "es", englishName: "Red Queen" }),
+        same: series("Dark", 3, { language: "de", englishName: "Dark" }),
+        lost: series("Lost", 4, { language: "en", englishName: "Lost!" }),
+        done: series("Red", 5, { language: "es", englishName: "Red!", listedName: "Rojo" }),
+      },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(details.mock.calls.map(([ref]) => ref.id)).toEqual([1]);
+  expect(saveNames.mock.calls).toEqual([
+    [
+      new Map([
+        ["ronja", ronja],
+        ["red", null],
+      ]),
+    ],
+  ]);
+  expect(namesChecked).toHaveBeenCalledTimes(1);
+});
+
 test("Claude hears the names of the web series, but none that only TMDB gave", async () => {
   const ask = vi.fn<Backend["ask"]>((items) => Promise.resolve(items.map(() => movie("A"))));
   const { backend } = fakeBackend({ ask });
@@ -913,6 +969,7 @@ test("Claude hears the names of the web series, but none that only TMDB gave", a
       {
         w: title("Told by Otters", web),
         both: title("Lantern Reviews", { ...web, tmdb, tvmaze: { id: 7 } }),
+        named: title("Name in TMDB", { ...web, tmdb, tvmaze: { id: 8 }, listedName: "Linterna" }),
         t: title("Only TMDB", { ...web, tmdb }),
         lost: title("Lost", { kind: "series" }),
       },
@@ -920,7 +977,7 @@ test("Claude hears the names of the web series, but none that only TMDB gave", a
     false,
   );
   await runner.start();
-  expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews"]);
+  expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews", "Linterna"]);
 });
 
 const videosOf = (...names: string[]) =>

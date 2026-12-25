@@ -166,7 +166,7 @@ function namesFrom(
   const isOtherScript = (aka: { name: string }) => /[^\p{Script=Latin}\P{L}]/u.test(aka.name);
   return {
     originalName: (own.find(isOtherScript) ?? own[0])?.name ?? name,
-    englishName: akas.find((aka) => !aka.country)?.name ?? name,
+    englishName: akas.find((aka) => !aka.country && !isOtherScript(aka))?.name ?? name,
   };
 }
 
@@ -257,6 +257,7 @@ export function createTvmaze({
         tvmaze: { id: show.id, posterPath: show.posterPath },
         name: show.name,
         ...namesFrom(show, akas),
+        listedName: null,
         language,
         year: show.year,
         genres: show.genres,
