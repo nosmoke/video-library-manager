@@ -76,6 +76,11 @@ export const packDisc = ({ match, ...disc }: Disc): string =>
     match.lookedOn,
   ]);
 
+const withLookedOn = ({ match, ...disc }: Disc, lookedOn: number | null): Disc => ({
+  ...disc,
+  match: { ...match, lookedOn },
+});
+
 export function unpackDisc(packed: string): Disc {
   const at = unpack(packed);
   return {
@@ -356,7 +361,10 @@ export function discFacet(groups: readonly DiscGroup[]): Facet | null {
   };
 }
 
-/** What saving would change, by ID. Null removes a disc. */
+/**
+ * What saving would change, by ID. Null removes a disc. Every update looks at discs in doubt again,
+ * and the day of that alone is no change.
+ */
 export function discChanges(
   saved: ReadonlyMap<string, Disc>,
   next: ReadonlyMap<string, Disc>,
@@ -365,7 +373,9 @@ export function discChanges(
   for (const [id, disc] of next) {
     const packed = packDisc(disc);
     const old = saved.get(id);
-    if (!old || packDisc(old) !== packed) changes.set(id, packed);
+    const isSame =
+      old && packDisc(disc.match.doubt ? withLookedOn(old, disc.match.lookedOn) : old) === packed;
+    if (!isSame) changes.set(id, packed);
   }
   for (const id of saved.keys()) if (!next.has(id)) changes.set(id, null);
   return changes;

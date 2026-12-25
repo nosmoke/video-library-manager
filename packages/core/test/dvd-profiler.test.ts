@@ -448,6 +448,16 @@ test("only what changed is saved", () => {
   expect(changes.get("gone")).toBeNull();
 });
 
+test("looking again at a disc in doubt is no change, but finding it is", () => {
+  const doubt = { title: "m1", posterPath: null, doubt: "length", lookedOn: 1 } as const;
+  const saved = new Map([["1", disc("Lantern", null, { match: doubt })]]);
+  const next = (change: Partial<Disc["match"]>) =>
+    new Map([["1", disc("Lantern", null, { match: { ...doubt, lookedOn: 9, ...change } })]]);
+  expect(discChanges(saved, next({})).size).toBe(0);
+  expect(discChanges(saved, next({ title: "m2" })).size).toBe(1);
+  expect(discChanges(saved, next({ doubt: null })).size).toBe(1);
+});
+
 describe("the discs of a library", () => {
   const files = new Map([
     ["f1", file("lantern")],
