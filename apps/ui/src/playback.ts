@@ -3,6 +3,7 @@ import {
   isDisc,
   isExtra,
   judgeViewing,
+  namedPath,
   placeToResume,
   sharedSettingsSchema,
   toLocalPath,
@@ -39,6 +40,22 @@ export function describePlayFailure(error: unknown): string {
   return PROBLEMS[error instanceof PlayFailure ? error.problem : "start-failed"];
 }
 
+/** Opens the folder of a video in Windows. Of a disc, the folder with all of it is selected. */
+export async function showInFolder(file: FileEntry, local: LocalSettings): Promise<void> {
+  const folder = local.rootLocations[file.rootId];
+  if (!folder) throw new PlayFailure("folder-unknown");
+  const path = toLocalPath(folder, namedPath(file.path) || file.path);
+  await native.showInFolder(folder, path).catch((error: unknown) => {
+    throw asFailure(error);
+  });
+}
+
+export function describeShowFailure(error: unknown): string {
+  return error instanceof PlayFailure && error.problem !== "start-failed"
+    ? PROBLEMS[error.problem]
+    : "The folder could not be opened.";
+}
+
 function asFailure(error: unknown): PlayFailure {
   const { code, detail } = (error ?? {}) as { code?: string; detail?: string };
   return code && code in PROBLEMS
@@ -51,6 +68,10 @@ export function canResume(player: LocalSettings["player"]): boolean {
   const known = knownPlayer(player);
   return known === "mpc" || known === "vlc";
 }
+
+/** Videos that this app started and that are still open. */
+let open = 0;
+export const isPlaying = (): boolean => open > 0;
 
 /** Saving waits for the server, which may be out of reach. The change is safe by then. */
 const SAVING_MS = 5_000;
@@ -79,12 +100,13 @@ export async function play(input: {
     .catch((error: unknown) => {
       throw asFailure(error);
     });
+  open++;
   const viewing = profile && startViewing(profile, file, local.deviceId);
   viewing?.saved.catch((error: unknown) => console.error("The history was not saved", error));
 
   const follow = async (): Promise<ViewingResult> => {
     try {
-      const report = await native.playbackReport(playing);
+      const report = await native.playbackReport(playing).finally(() => open--);
       if (!profile || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
       const place =

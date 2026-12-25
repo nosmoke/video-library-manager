@@ -18,7 +18,7 @@ export const appVersion = __APP_VERSION__;
 /** Whether the running app has an ability. Ask this, never for the platform. */
 export const can = (capability: Capability): boolean => platformCan(platform, capability);
 
-/** The `code` of a refused playVideo; see apps/windows/src-tauri/src/player.rs. */
+/** The `code` of a refused playVideo or showInFolder; see apps/windows/src-tauri/src/player.rs. */
 export type PlayErrorCode =
   "folder-unreachable" | "file-missing" | "player-missing" | "start-failed";
 
@@ -120,13 +120,16 @@ export const native = {
   playbackReport: (id: number) => invoke<PlaybackReport>("playback_report", { id }),
   /** The app may close from now on; until then, closing it only hides its window. */
   playbackSaved: (id: number) => invoke<void>("playback_saved", { id }),
+  /** Opens the folder of a file or folder in Windows, with it selected. Fails like playVideo. */
+  showInFolder: (folder: string, file: string) => invoke<void>("show_in_folder", { folder, file }),
   /** Whether DVD Profiler is installed, and its collections. Starts nothing. */
-  findDvdProfiler: () =>
-    invoke<{ isInstalled: boolean; collections: DvdProfilerCollection[] }>("find_dvd_profiler"),
+  findDvdProfiler: () => invoke<FoundDvdProfiler>("find_dvd_profiler"),
   /** Starts DVD Profiler, which exports the collection in this folder as XML and closes. */
   exportDvdProfiler: (folder: string) => invoke<ArrayBuffer>("export_dvd_profiler", { folder }),
   /** An XML file that the person chooses. Empty when they cancel. */
   pickDvdExport: () => invoke<ArrayBuffer>("pick_dvd_export"),
+  /** True when nobody touched this PC for so many seconds, and no program plays a video. */
+  isUnused: (seconds: number) => invoke<boolean>("is_unused", { seconds }),
   /** Lets the person choose where to save a file. False when they cancel. */
   saveFile: (name: string, contents: Uint8Array) =>
     invoke<boolean>("save_file", contents, { headers: { name } }),
@@ -135,10 +138,16 @@ export const native = {
     invoke<string | null>("find_player", { preset }),
 };
 
+export interface FoundDvdProfiler {
+  isInstalled: boolean;
+  isOpen: boolean;
+  collections: DvdProfilerCollection[];
+}
+
 export interface DvdProfilerCollection {
   name: string;
   folder: string;
-  /** When its main file was last changed. */
+  /** When its discs were last changed. Opening DVD Profiler does not count. */
   changedAt: number;
 }
 

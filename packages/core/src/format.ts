@@ -681,8 +681,17 @@ export const localSettingsSchema = z.looseObject({
       /** When its discs were last added from this PC, and how old the collection was then. */
       updatedAt: timestamp.nullable().default(null),
       collectionChangedAt: timestamp.nullable().default(null),
+      /** Whether the app updates by itself, and when it last tried. */
+      automatic: z.boolean().default(true),
+      triedAt: timestamp.nullable().default(null),
     })
-    .default({ folder: null, updatedAt: null, collectionChangedAt: null }),
+    .default({
+      folder: null,
+      updatedAt: null,
+      collectionChangedAt: null,
+      automatic: true,
+      triedAt: null,
+    }),
 });
 export type LocalSettings = z.infer<typeof localSettingsSchema>;
 
