@@ -648,3 +648,92 @@ test("trying again leaves alone what a person decided, marked or watched", async
   expect(await read("titles", "otters")).toBeUndefined();
   expect(await read("titles", "s4")).toBeDefined();
 }); // prettier-ignore
+
+const listed = (season: number, number: number, name: string) => ({
+  season, episode: number, name, airDate: null, overview: null, runtimeMinutes: null,
+}); // prettier-ignore
+
+/** "Tales" with two episodes in its list, and with a video that is not in it. */
+async function addTales() {
+  const tales = titleSchema.parse({
+    ...title, kind: "series", isWeb: true, name: "Tales", tmdb: { type: "tv", id: 5, fetchedAt: 1, refreshAt: 5 }, outline: ["1x1-2"],
+  }); // prettier-ignore
+  await setDoc(ref("titles", "tales"), tales);
+  const old = [listed(1, 1, "Kite"), listed(1, 2, "Harbor")];
+  await setDoc(ref("episodes", "tales"), { episodes: old, updatedAt: 1 });
+  const own = { titleId: "tales", type: "episode", identifiedBy: "claude" };
+  await addFile("kite", { ...own, path: "Kite.mp4", season: 1, episode: 1 });
+  await addFile("hand", { ...own, path: "x.mp4", season: 1, episode: 2, identifiedBy: "user" });
+  await addFile("snow", { ...own, path: "Snow.mp4", needsReview: true, reviewReason: "no-number" });
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  return { all: ["kite", "hand", "snow"], counted: new Set(["kite", "hand", "snow"]) };
+}
+
+test("the list of TheTVDB replaces another one, and videos and marks stay with their episodes", async () => {
+  const files = await addTales();
+  const stop = (fileId: string) => ({ fileId, seconds: 700, durationSeconds: 1200, at: 2 });
+  await setDoc(ref("profiles", "p", "items", "title_tales"), {
+    favoriteAt: 3, watched: { s1e1: 4, "f:kite": 4, "f:snow": 6 }, stopped: { "f:hand": stop("hand"), s1e2: stop("hand") }, updatedAt: 1,
+  }); // prettier-ignore
+  const episodes = [listed(1, 1, "Harbor"), listed(1, 2, "Kite"), listed(1, 3, "Snow")];
+  await save.saveTvdb(store, "tales", { id: 77, isGuess: true, episodes }, files, 9);
+
+  expect(await read("episodes", "tales")).toMatchObject({ episodes });
+  expect(await read("titles", "tales")).toMatchObject({
+    tvdb: { id: 77, videos: 0, refreshAt: null },
+    outline: ["1x1-3 ?"],
+    tmdb: { id: 5, refreshAt: 5 },
+  });
+  expect(unpackTitle(await titleEntry("tales"))).toMatchObject({ tvdb: "77" });
+  const places = { kite: 2, hand: 1, snow: 3 };
+  for (const [id, episode] of Object.entries(places)) {
+    expect(await read("files", id)).toMatchObject({ season: 1, episode, fromNewerApp: "kept" });
+    expect(await fileEntry(id)).toMatchObject({ season: 1, episode, needsReview: false });
+  }
+  expect((await read("files", "hand"))!.identifiedBy).toBe("user");
+  const item = (await read("profiles", "p", "items", "title_tales"))!;
+  expect(item.watched).toEqual({ s1e2: 4, "f:kite": 4, "f:snow": 6, s1e3: 6 });
+  expect(item.stopped).toEqual({ "f:hand": stop("hand"), s1e1: stop("hand") });
+  expect(item).toMatchObject({ favoriteAt: 3, updatedAt: 9 });
+  expect(item.syncedAt).toBeDefined();
+
+  // Another PC that looked at the same time changes nothing, and neither does another source.
+  const other = [listed(1, 1, "Kite")];
+  await save.saveTvdb(store, "tales", { id: 78, isGuess: false, episodes: other }, files);
+  const details = { name: "Tales", ref: { type: "tv", id: 5 }, genres: [], posterPath: null };
+  await save.saveRefreshed(store, [
+    { id: "tales", details: details as unknown as TitleDetails, tvdb: null, episodes: other },
+  ]);
+  expect(await read("episodes", "tales")).toMatchObject({ episodes });
+  expect(await read("titles", "tales")).toMatchObject({ tvdb: { id: 77 }, outline: ["1x1-3 ?"] });
+  // It stays when the other sources lose the series, and is then fetched again by itself.
+  await save.saveRefreshed(store, [{ id: "tales", details: null, tvdb: 77, episodes: null }], 10);
+  expect(await read("episodes", "tales")).toMatchObject({ episodes });
+  expect(await save.titlesToRefresh(store, 10, 0, 10)).toEqual([]);
+  expect(await save.titlesToRefresh(store, 10, 0, 8 * 24 * 3600 * 1000)).toEqual([
+    { id: "tales", tmdb: null, tvmaze: null, tvdb: 77 },
+  ]);
+});
+
+test("a list from TheTVDB that is no better, or would lose a mark, is only remembered", async () => {
+  const files = await addTales();
+  const before = await read("episodes", "tales");
+  await setDoc(ref("profiles", "p", "items", "title_tales"), {
+    watched: { s1e2: 4 },
+    updatedAt: 1,
+  });
+  const lists = [
+    null,
+    { id: 77, isGuess: false, episodes: [listed(1, 1, "Kite"), listed(1, 2, "Harbor")] },
+    // Better, but Harbor was watched and is not in it.
+    { id: 77, isGuess: false, episodes: [listed(1, 1, "Kite"), listed(1, 2, "Snow")] },
+  ];
+  for (const one of lists) {
+    await save.saveTvdb(store, "tales", one, files);
+    expect(await read("titles", "tales")).toMatchObject({ tvdb: { id: null, videos: 1 } });
+    expect(unpackTitle(await titleEntry("tales")).tvdb).toBe(1);
+  }
+  expect(await read("episodes", "tales")).toEqual(before);
+  expect(await read("files", "snow")).not.toHaveProperty("season");
+  expect((await read("profiles", "p", "items", "title_tales"))!.watched).toEqual({ s1e2: 4 });
+});
