@@ -13,7 +13,8 @@ import {
   type NamedHistoryEntry,
   type ProfileRef,
 } from "./profiles.ts";
-import { href } from "./route.ts";
+import { href, type Route } from "./route.ts";
+import { StatisticsView, isVisible } from "./statistics-view.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { plural } from "./text.ts";
 import { useCommands } from "./watching-parts.tsx";
@@ -70,14 +71,30 @@ function MarkedPage({
   );
 }
 
-export function HistoryPage() {
+/** What was watched, one by one or added up. */
+export function HistoryPage({ route }: { route: Route }) {
   const { watching } = useCommands();
   const ref = watching.profile?.ref;
+  const isStatistics = route.id === "statistics";
   return (
     <>
       <h1>History</h1>
+      <nav className="review-tabs" aria-label="History">
+        <a href={href("history")} aria-current={isStatistics ? undefined : "page"}>
+          Viewings
+        </a>
+        <a href={href("history", "statistics")} aria-current={isStatistics ? "page" : undefined}>
+          Statistics
+        </a>
+      </nav>
       {/* Starts again for another profile, so that entries never mix. */}
-      {ref ? <History key={ref.profileId} profile={ref} /> : <p role="status">Loading…</p>}
+      {!ref ? (
+        <p role="status">Loading…</p>
+      ) : isStatistics ? (
+        <StatisticsView key={ref.profileId} profile={ref} year={route.query.get("year")} />
+      ) : (
+        <History key={ref.profileId} profile={ref} />
+      )}
     </>
   );
 }
@@ -126,14 +143,7 @@ function History({ profile }: { profile: ProfileRef }) {
     );
   }
 
-  // What the profile may not see is left out. What is gone for everyone is still listed.
-  const visible = entries.filter(({ titleId, fileId }) =>
-    fileId && whole.ignored.has(fileId)
-      ? false
-      : titleId
-        ? library.titles.has(titleId) || !whole.titles.has(titleId)
-        : !fileId || library.files.has(fileId) || !whole.files.has(fileId),
-  );
+  const visible = entries.filter(isVisible(library, whole));
   const days = new Map<string, NamedHistoryEntry[]>();
   for (const entry of visible) {
     const day = localDay(new Date(entry.startedAt));
