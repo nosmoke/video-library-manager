@@ -587,6 +587,8 @@ export const localSettingsSchema = z.looseObject({
   unwantedRoots: z.array(id).default([]),
   /** Hours between automatic scans while the app is open; 0 for none. */
   refreshHours: z.number().min(0).default(6),
+  /** Whether the window covers the screen when the app starts. */
+  startsFullScreen: z.boolean().default(true),
   player: z
     .looseObject({
       preset: z.enum(["mpc", "vlc", "custom"]).default("mpc"),

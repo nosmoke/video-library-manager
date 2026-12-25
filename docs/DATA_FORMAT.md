@@ -145,7 +145,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
   which versions before 0.7.6 listed one by one.
-- Where a folder is on each PC, and the player, stay on that PC (`localSettingsSchema`).
+- Where a folder is on each PC, the player, and whether the app starts in full screen stay on that PC
+  (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
 - A PC without a place for a library folder searches its drives, and the shares of servers it already
@@ -220,10 +221,19 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   deleted, unless its whole profile is.
 - Write `watched` marks with `merge`, one key at a time, so that two devices can mark different
   episodes. A file with several episodes sets a key for each.
+- Since 0.9.12, each file with a movie or an episode also has a mark of its own, `f:{fileId}`, beside
+  the one of the video, `main` or `s1e2`. The video is watched while one of its files is, so write both
+  with `changeWatched`. A mark of a file counts only together with that of its video, because older
+  apps remove only the latter.
+- Older marks do not say which file was watched. `markCopies` chooses the first one, and
+  `settleCopies` looks in the history once and saves the answer. Files that differ only in the number
+  of a part, such as "cd1" and "cd2", are one version and are marked together.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
-  hand uses a fixed ID, `hand_{target}_{watchKey}`, so that unmarking can remove it.
-- `stopped` in an item says where a video was stopped, with the keys of `watched`. It is saved in the
+  hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove
+  it. Its `watchKey` is the one of the video.
+- `stopped` in an item says where a video was stopped, under `f:{fileId}`, or `main` for a file
+  that is not identified. Before 0.9.12 it had the key of the video. It is saved in the
   batch that completes the viewing, so it costs one write at most. It counts only for its `fileId`, and
   only while it is later than the time in `watched`; read it with `stopOf`. Finishing removes it.
 - MPC reports its real position, and that decides whether the watched threshold was reached. For

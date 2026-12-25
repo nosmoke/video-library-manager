@@ -54,6 +54,11 @@ export const native = {
   /** Colors the title bar. */
   setTheme: async (theme: "system" | "light" | "dark") =>
     getCurrentWindow().setTheme(theme === "system" ? null : theme),
+  /** Covers the screen that the window is on, or goes back to the window; use full-screen.ts. */
+  setFullScreen: async (isOn: boolean) => getCurrentWindow().setFullscreen(isOn),
+  /** Whether Windows starts the app when the person signs in. */
+  startsWithWindows: () => invoke<boolean>("starts_with_windows"),
+  setStartsWithWindows: (on: boolean) => invoke<void>("set_starts_with_windows", { on }),
   /** Fails when the folder itself cannot be read, such as when its drive is offline. */
   listVideos: (folder: string) =>
     invoke<{

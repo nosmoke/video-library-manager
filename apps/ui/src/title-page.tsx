@@ -433,12 +433,14 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
   );
 }
 
+const copyName = (file: CatalogFile): string => file.edition ?? fileTitle(file.path);
+
 function Copies({ files }: { files: CatalogFile[] }) {
   if (files.length === 0) return null;
   return (
     <FileList title={files.length === 1 ? "Video" : `${files.length} copies`}>
       {files.map((file) => (
-        <FileRow key={file.id} file={file} name={file.edition ?? fileTitle(file.path)} />
+        <FileRow key={file.id} file={file} name={copyName(file)} />
       ))}
     </FileList>
   );
@@ -779,11 +781,17 @@ function Episode({
         )}
       </span>
       <Facts facts={facts} />
-      {best && <FileActions file={best} name={name} />}
+      {best && <FileActions file={best} copies={files} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
         <Fragment key={file.id}>
-          {files.length > 1 && <Choose files={[file]} name={file.path} />}
+          {files.length > 1 && (
+            <span className="copy">
+              <Choose files={[file]} name={file.path} />
+              <FileActions file={file} name={`${name}: ${copyName(file)}`} />
+              <span dir="auto">{copyName(file)}</span>
+            </span>
+          )}
           <Tracks file={file} />
           <FilePath path={file.path} />
         </Fragment>

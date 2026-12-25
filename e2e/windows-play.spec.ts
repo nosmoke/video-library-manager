@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { clearDatabase, signInHere } from "./emulator.ts";
 import { openLibrary, write } from "./library.ts";
 import { closeMpc, sampleVideo, useMpc, wait } from "./mpc.ts";
-import { appPage, startApp } from "./windows-app.ts";
+import { appPage, coversScreen, programInFront, startApp } from "./windows-app.ts";
 
 /** Presses the Play buttons in the app built for the test database, with a real MPC. */
 startApp("VLM_WINDOWS_TEST_APP");
@@ -44,9 +44,15 @@ test("the Play buttons play in MPC and save what was watched", async () => {
   });
 
   await page.evaluate(() => (window.location.hash = "#/title/show"));
+  await expect.poll(coversScreen).toBe(true);
   await page.getByRole("button", { name: "Play S1 E1" }).click();
-  await wait(14_000);
+  await wait(10_000);
+  // The player is not behind the app, and the app is as it was afterwards.
+  expect(programInFront()).toMatch(/^mpc-hc/);
+  await wait(3000);
   closeMpc();
+  await expect.poll(programInFront).toBe("video-library-manager");
+  expect(await coversScreen()).toBe(true);
   await expect(page.getByText(/^Marked .* as watched$/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Play next: S1 E2" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Watched Episode 1" })).toHaveAttribute(

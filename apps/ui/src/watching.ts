@@ -4,7 +4,10 @@
  * components use it through useWatching.
  */
 import {
+  changeWatched,
+  copyKey,
   fileTitle,
+  firstCopies,
   inListOrder,
   videoName,
   isDisc,
@@ -16,6 +19,7 @@ import {
   preferredCopy,
   stopOf,
   targetKey,
+  videoWatchedAt,
   watchKey,
   watchedAt,
   type Catalog,
@@ -26,20 +30,14 @@ import {
   type ProfileItems,
   type SharedSettings,
   type Stop,
+  type WatchedChange,
 } from "@vlm/core";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
 import { getLocalSettings } from "./local-settings.ts";
 import { closeNotice, notify, reportFailure } from "./notices.tsx";
 import { canResume, describePlayFailure, play } from "./playback.ts";
-import {
-  setFileWatched,
-  setMark,
-  setStop,
-  setWatchedTimes,
-  type NamedProfile,
-  type ProfileRef,
-} from "./profiles.ts";
+import { saveWatched, setMark, setStop, type NamedProfile, type ProfileRef } from "./profiles.ts";
 import { formatDuration } from "./text.ts";
 
 export type LibraryFile = FileEntry & { id: string };
@@ -112,7 +110,7 @@ export function localDay(date = new Date()): string {
 function watchedEpisodes(items: ProfileItems, target: string, files: readonly LibraryFile[]) {
   const watched: Record<string, number> = { ...items.get(target)?.watched };
   for (const file of files) {
-    const at = items.has(`file_${file.id}`) ? watchedAt(items, file) : null;
+    const at = items.has(`file_${file.id}`) ? videoWatchedAt(items, file) : null;
     if (at !== null && !isExtra(file.role))
       for (const number of episodesOf(file))
         watched[watchKey({ type: "episode", ...number })] ??= at;
@@ -182,7 +180,7 @@ function hasGoneOn(items: ProfileItems, files: readonly LibraryFile[], { file, s
     if (!number) return false;
     const isLater =
       number.season > own.season || (number.season === own.season && number.episode > own.episode);
-    return isLater && (watchedAt(items, other) ?? 0) > stop.at;
+    return isLater && (videoWatchedAt(items, other) ?? 0) > stop.at;
   });
 }
 
@@ -198,6 +196,8 @@ export function stoppedIn(
     if (file.missing) continue;
     const stop = stopOf(items, file);
     if (!stop || (last && last.stop.at >= stop.at)) continue;
+    // Whoever finished another copy since does not need this one.
+    if ((videoWatchedAt(items, file) ?? 0) >= stop.at) continue;
     if (!hasGoneOn(items, files, { file, stop })) last = { file, stop };
   }
   return last;
@@ -275,20 +275,17 @@ export function continueWatching(library: LibraryIndex, items: ProfileItems): In
   return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
 }
 
-/** What W changes: the keys of the item that are in the library, or its only one. */
-function watchableKeys(library: LibraryIndex, target: ItemTarget): string[] {
-  const files = filesOf(library, target).filter((file) => !isExtra(file.role));
-  if (isSeries(library, target)) return [...new Set(files.flatMap((file) => marksOf(file).keys))];
-  return [watchKey({ type: "main" })];
-}
-
-/** Whether all of it is watched. An empty series is not. */
+/** Whether all of it is watched. An empty series is not. One watched copy of a video is enough. */
 export function isWatched(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
   const files = filesOf(library, target).filter((file) => !isExtra(file.role));
+  if (target.type === "file") {
+    const [file] = filesOf(library, target);
+    if (file) return watchedAt(items, file) !== null;
+  }
   if (files.length === 0 && !isSeries(library, target))
     return items.get(targetKey(target))?.watched.main !== undefined;
-  if (!isSeries(library, target)) return files.some((file) => watchedAt(items, file) !== null);
-  return files.length > 0 && files.every((file) => watchedAt(items, file) !== null);
+  if (!isSeries(library, target)) return files.some((file) => videoWatchedAt(items, file) !== null);
+  return files.length > 0 && files.every((file) => videoWatchedAt(items, file) !== null);
 }
 
 /** Whether any of it is watched, or was stopped in the middle. Counts episodes that are no longer here, but not its extras. */
@@ -323,56 +320,85 @@ export function commands(library: LibraryIndex, watching: Watching) {
     notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
   }
 
+  /** All files of the title that this file belongs to. */
+  const besides = (file: LibraryFile): readonly LibraryFile[] =>
+    file.titleId === null ? [file] : filesOf(library, { type: "title", id: file.titleId });
+
+  /** Marks these files of one title, or takes their marks away. Returns the way back. */
+  function changeFiles(files: readonly LibraryFile[], watched: boolean, byHand: boolean) {
+    if (!profile || files.length === 0) return () => {};
+    const at = watched ? Date.now() : null;
+    const times = new Map(files.map(({ id }) => [id, at]));
+    const all = besides(files[0]!);
+    const change = changeWatched(items, all, times);
+    const save = (what: WatchedChange, inHistory = files) =>
+      void saveWatched(profile, what, byHand ? inHistory : []).catch(reportFailure(NOT_SAVED));
+    // The other parts of the same version may have been marked by hand too.
+    const isRemoved = (file: LibraryFile) =>
+      change.get(marksOf(file).target)?.[copyKey(file)] === null;
+    save(change, watched ? files : [...new Set([...files, ...all.filter(isRemoved)])]);
+    const before: WatchedChange = new Map(
+      [...change].map(([target, keys]) => [
+        target,
+        Object.fromEntries(
+          Object.keys(keys).map((key) => [key, items.get(target)?.watched[key] ?? null]),
+        ),
+      ]),
+    );
+    return () => save(before);
+  }
+
+  /** Marks one file, and leaves other copies of the same video alone. */
   function setWatchedByHand(file: LibraryFile, watched: boolean): void {
-    if (profile) setFileWatched(profile, items, file, watched).catch(reportFailure(NOT_SAVED));
+    changeFiles([file], watched, true);
+  }
+
+  /** Marks the first copy of a video, or takes the marks of all of them away. */
+  function setVideoWatched(copies: readonly LibraryFile[], watched: boolean): () => void {
+    const files = watched
+      ? firstCopies(items, copies)
+      : copies.filter((file) => watchedAt(items, file) !== null);
+    return changeFiles(files, watched, true);
   }
 
   function toggleWatched(target: ItemTarget): void {
     if (!profile) return;
     const name = nameOf(target);
     const watched = !isWatched(library, items, target);
-    const files = filesOf(library, target).filter((file) => !isExtra(file.role));
-    const only = isSeries(library, target)
-      ? null
-      : (files.find((file) => watchedAt(items, file) !== null) ?? preferredCopy(files) ?? files[0]);
-    if (only) {
-      setWatchedByHand(only, watched);
+    const all = filesOf(library, target);
+    const files = target.type === "file" ? all : all.filter((file) => !isExtra(file.role));
+    if (!isSeries(library, target)) {
+      // A movie that is no longer in the library has only its own mark.
+      const setMain = (on: boolean): void =>
+        void saveWatched(
+          profile,
+          new Map([[targetKey(target), { main: on ? Date.now() : null }]]),
+        ).catch(reportFailure(NOT_SAVED));
+      let undo = (): void => setMain(!watched);
+      if (files.length > 0) undo = setVideoWatched(files, watched);
+      else setMain(watched);
       notify({
         text: `Marked ${name} as ${watched ? "watched" : "unwatched"}`,
-        actions: [{ label: "Undo", run: () => setWatchedByHand(only, !watched) }],
+        actions: [{ label: "Undo", run: undo }],
       });
       return;
     }
 
-    const key = targetKey(target);
-    const before = watchedEpisodes(items, key, files);
-    const keys = watchableKeys(library, target).filter(
-      (k) => watched === (before[k] === undefined),
+    const before = watchedEpisodes(items, targetKey(target), files);
+    const keys = new Set(
+      files
+        .flatMap((file) => marksOf(file).keys)
+        .filter((k) => watched === (before[k] === undefined)),
     );
-    if (keys.length === 0) {
+    if (keys.size === 0) {
       notify({ text: `${name} has no episodes to mark` });
       return;
     }
-    const now = Date.now();
-    const change = (times: Record<string, number | null>) =>
-      setWatchedTimes(profile, key, times).catch(reportFailure(NOT_SAVED));
-    void change(Object.fromEntries(keys.map((k) => [k, watched ? now : null])));
-    // Marks from before the files were identified are kept under each file.
-    if (!watched)
-      for (const file of files)
-        if (items.get(targetKey({ type: "file", id: file.id }))?.watched.main)
-          setWatchedTimes(profile, targetKey({ type: "file", id: file.id }), { main: null }).catch(
-            reportFailure(NOT_SAVED),
-          );
-    const amount = keys.length === 1 ? "1 episode" : `${keys.length} episodes`;
+    const undo = changeFiles(watched ? firstCopies(items, files) : files, watched, false);
+    const amount = keys.size === 1 ? "1 episode" : `${keys.size} episodes`;
     notify({
       text: `Marked ${amount} of ${name} as ${watched ? "watched" : "unwatched"}`,
-      actions: [
-        {
-          label: "Undo",
-          run: () => void change(Object.fromEntries(keys.map((k) => [k, before[k] ?? null]))),
-        },
-      ],
+      actions: [{ label: "Undo", run: undo }],
     });
   }
 
@@ -482,6 +508,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
     toggleWatched,
     setWatchedByHand,
+    setVideoWatched,
     playFile,
     previewFile,
     playNext,

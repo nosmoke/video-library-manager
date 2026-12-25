@@ -52,7 +52,7 @@ import { expectTitle } from "./zoom.ts";
 const byPerformer = (item: Shown) => ("performer" in item && item.performer) || "Unknown performer";
 const byAlbum = (item: Shown) => (isMusicGroup(item) ? "Albums" : "Unknown album");
 const byGroup = (item: Shown) => (isMusicGroup(item) ? "Performers" : "Unknown");
-const FULL_ICON = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
+const FULL_ICON = "M7 5h10v14H7zM3.5 8v8M20.5 8v8";
 /** A wall that fits on a screen or two needs no letters beside it. */
 const LEAST_TO_JUMP = 60;
 const MOST_GENRES = 12;
@@ -208,7 +208,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
   }
 
   const flick =
-    chips.length > 0 ? `Flick through these ${formatNumber(items.length)}` : "Full screen";
+    chips.length > 0 ? `Flick through these ${formatNumber(items.length)}` : "Flick through";
 
   return (
     <div className="wall">
@@ -218,7 +218,7 @@ export function BrowsePage({ route: opened }: { route: Route }) {
             className="view-switch"
             href={href(page, null, front)}
             aria-label={flick}
-            title="Fill the screen (V)"
+            title="One title at a time (V)"
             onClick={() => expectTitle(chips.length > 0 ? items[0]!.key : here)}
           >
             <Icon path={FULL_ICON} />

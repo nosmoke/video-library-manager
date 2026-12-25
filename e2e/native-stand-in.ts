@@ -149,7 +149,12 @@ export async function standInForNative(
     const { callNative } = window as unknown as {
       callNative: (command: string, args: unknown) => Promise<unknown>;
     };
-    Object.assign(window, { __TAURI_INTERNALS__: { invoke: callNative } });
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        invoke: callNative,
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+      },
+    });
   });
 }
 

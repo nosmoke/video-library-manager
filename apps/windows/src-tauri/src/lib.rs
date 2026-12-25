@@ -1,3 +1,4 @@
+mod autostart;
 mod claude;
 mod disc;
 mod dvd_profiler;
@@ -74,6 +75,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             google_sign_in,
             computer_name,
+            autostart::starts_with_windows,
+            autostart::set_starts_with_windows,
             claude::ask_claude,
             claude::has_claude_api_key,
             claude::set_claude_api_key,

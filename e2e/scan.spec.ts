@@ -136,7 +136,7 @@ test("the media player of this PC is chosen in Settings", async ({ page }) => {
   await expect(page.getByText("Media player")).toHaveCount(0);
 
   await openPage(page, "Settings");
-  await expect(page.getByText("This applies to this PC only.")).toBeVisible();
+  await expect(page.getByText("Each PC has its own player.")).toBeVisible();
   const path = page.getByTestId("player-path");
   await expect(path).toHaveText("Found at C:\\mpc.exe");
   await page.getByText("Extra options for the player").click();

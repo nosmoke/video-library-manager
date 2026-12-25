@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 const PORT = 9222;
 let page: Page;
@@ -73,6 +73,48 @@ function tellCrashes(): void {
     " -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message";
   spawnSync("powershell", ["-NoProfile", "-Command", script], { stdio: "inherit" });
 }
+
+const WINDOWS_API =
+  "Add-Type -Namespace W -Name U -MemberDefinition '" +
+  '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();' +
+  '[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int p);' +
+  '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);' +
+  "'; ";
+const powershell = (script: string) =>
+  // As a file name, the quotes inside would be lost.
+  execFileSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-EncodedCommand",
+      Buffer.from(WINDOWS_API + script, "utf16le").toString("base64"),
+    ],
+    { encoding: "utf8" },
+  ).trim();
+
+/** The program whose window is in front, such as "video-library-manager". */
+export const programInFront = (): string =>
+  powershell(
+    "$id = 0; [void][W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(), [ref]$id); " +
+      "(Get-Process -Id $id).ProcessName",
+  );
+
+/** As the button in the title bar does. */
+export const maximize = (): string =>
+  powershell(
+    "Get-Process video-library-manager | Where-Object MainWindowHandle -ne 0 | " +
+      "ForEach-Object { [void][W.U]::ShowWindow($_.MainWindowHandle, 3) }",
+  );
+
+/** Whether the page has all of the screen, so that nothing is left for a title bar or the taskbar. */
+export const coversScreen = (): Promise<boolean> =>
+  page.evaluate(
+    () =>
+      window.innerWidth === screen.width &&
+      window.innerHeight === screen.height &&
+      window.screenX === 0 &&
+      window.screenY === 0,
+  );
 
 /** Calls the native part. A refusal becomes an error with its details as JSON. */
 export function call<T = unknown>(command: string, args: object = {}): Promise<T> {
