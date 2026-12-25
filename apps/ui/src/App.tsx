@@ -274,12 +274,7 @@ export function App() {
   const isReady = session.state === "ready";
   const content = (
     <>
-      <Shell
-        current={page.id}
-        place={place}
-        databaseVersion={databaseVersion}
-        profile={isReady && <ProfileButton />}
-      >
+      <Shell current={page.id} place={place} profile={isReady && <ProfileButton />}>
         {page.render({ route, account, databaseVersion })}
       </Shell>
       {overlay === "commands" && (
@@ -312,7 +307,7 @@ function Gate({ children }: { children: ReactNode }) {
         <h1>Video Library Manager</h1>
         {children}
       </main>
-      <Versions databaseVersion={null} link />
+      <Versions link />
     </div>
   );
 }
