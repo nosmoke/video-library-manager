@@ -107,6 +107,7 @@ fn registered(_programs: &[&str]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::de::{value::Error, IntoDeserializer};
 
     /// The names in localSettingsSchema, packages/core/src/format.ts.
     #[test]
@@ -122,7 +123,7 @@ mod tests {
             "wmp",
             "custom",
         ] {
-            let preset = serde_json::from_value::<Preset>(name.into());
+            let preset: Result<Preset, Error> = Preset::deserialize(name.into_deserializer());
             assert!(preset.is_ok(), "{name}");
         }
     }
