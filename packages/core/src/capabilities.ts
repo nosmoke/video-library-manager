@@ -6,6 +6,8 @@ export const CAPABILITIES = [
   "scan",
   "identify",
   "play",
+  /** Opens the folder of a video in Windows. */
+  "show-in-folder",
   "local-settings",
   /** Reads the collection of DVD Profiler on this PC. */
   "dvd-profiler",

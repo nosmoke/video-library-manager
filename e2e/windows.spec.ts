@@ -1,9 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import versions from "../versions.json" with { type: "json" };
-import { appPage, call, coversScreen, maximize, startApp } from "./windows-app.ts";
+import {
+  appPage,
+  call,
+  closeExplorer,
+  coversScreen,
+  inExplorer,
+  maximize,
+  programInFront,
+  startApp,
+} from "./windows-app.ts";
 
 startApp();
 
@@ -117,6 +126,37 @@ test("Windows starts the app only when asked to", async () => {
   expect(await call("starts_with_windows")).toBe(true);
   await call("set_starts_with_windows", { on: false });
   expect(await call("starts_with_windows")).toBe(false);
+});
+
+test("a video is shown in its folder, in front of the app", async () => {
+  // The long form, because the temporary folder of GitHub's machines has a short name such as RUNNER~1.
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "vlm-")));
+  const file = join(folder, "סרט, one & two.mp4");
+  try {
+    writeFileSync(file, "");
+    writeFileSync(join(folder, "another.mp4"), "");
+    await call("show_in_folder", { folder, file });
+    await expect.poll(() => inExplorer().folders, { timeout: 20_000 }).toEqual([folder]);
+    expect(programInFront()).toBe("explorer");
+    // The first window of Explorer on a new machine opens the folder, but often forgets to select
+    // the file, whichever program asks for it. The window is used again.
+    await call("show_in_folder", { folder, file });
+    await expect
+      .poll(inExplorer, { timeout: 20_000 })
+      .toEqual({ folders: [folder], selected: [file] });
+
+    const problem = (args: object) =>
+      call("show_in_folder", { folder, ...args }).then(
+        () => "shown",
+        (error: unknown) => /"code":"([\w-]+)"/.exec(String(error))?.[1],
+      );
+    expect(await problem({ file: join(folder, "gone.mp4") })).toBe("file-missing");
+    const gone = "Z:\\gone";
+    expect(await problem({ folder: gone, file: `${gone}\\a.mp4` })).toBe("folder-unreachable");
+  } finally {
+    closeExplorer();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("the app reads real folders with long and non-English names", async () => {

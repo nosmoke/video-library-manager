@@ -21,7 +21,7 @@ import { useRoots } from "../roots.ts";
 import { href } from "../route.ts";
 import { formatBytes, formatDuration, formatNumber, plural } from "../text.ts";
 import { CorrectDialog, KIND_NAMES } from "./correct-dialog.tsx";
-import { PlayButton, episodeText } from "./review-parts.tsx";
+import { FolderButton, PlayButton, episodeText } from "./review-parts.tsx";
 
 const PAGE = 50;
 
@@ -227,6 +227,7 @@ function Copy({
             </p>
             <div className="buttons">
               <PlayButton entry={[file.id, file]} />
+              <FolderButton file={file} />
               <button aria-label={`Change ${fileName}`} onClick={() => onChange(file.id)}>
                 Change…
               </button>

@@ -80,8 +80,8 @@ test("copies are compared, those with the most to spare first", async ({ page })
   ]);
   const width = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-  // The website cannot play.
-  await expect(main.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+  // The website cannot play, and does not reach the folders.
+  await expect(main.getByRole("button", { name: /^(Play|Show .* in its folder)/ })).toHaveCount(0);
 });
 
 test("copies that are kept leave the list, and can be brought back", async ({ page }) => {
