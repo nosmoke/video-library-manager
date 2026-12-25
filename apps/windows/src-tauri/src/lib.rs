@@ -3,15 +3,18 @@ mod claude;
 mod disc;
 mod dvd_profiler;
 mod find;
+mod frames;
 mod google;
 mod matroska;
 mod media;
+mod ocr;
 mod picker;
 mod player;
 mod scan;
 mod still;
 mod tracks;
 mod updates;
+mod web_pictures;
 
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
@@ -98,6 +101,9 @@ pub fn run() {
             claude::has_claude_api_key,
             claude::set_claude_api_key,
             still::still_image,
+            frames::read_frames,
+            frames::pictures_at,
+            web_pictures::web_pictures,
             open_link,
             picker::pick_folder,
             picker::pick_program,

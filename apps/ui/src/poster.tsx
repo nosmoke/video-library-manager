@@ -29,17 +29,11 @@ export const colorWithoutPoster = (key: string): [from: string, to: string] => [
 ];
 
 /** The poster, else a still from the video, else the name on a color. */
-export function Poster({
-  item,
-  large,
-}: {
-  item: Pick<Item, "key" | "name" | "posterPath" | "stillFrom">;
-  large?: boolean;
-}) {
+export function Poster({ item, large }: { item: Pictured; large?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
   const online = posterAddress(item.posterPath, large ? "large" : "medium");
   const poster = online === failed ? null : online;
-  const still = useStill(poster ? null : item.stillFrom);
+  const still = useStill(poster ? null : item.stillFrom, item.stillChangedAt);
   const address = poster ?? still;
   return address ? (
     <img
@@ -84,6 +78,7 @@ export function filmSeriesPoster({ key, name, posterPath, movies }: FilmSeries) 
     name,
     posterPath: posterPath ?? from?.posterPath ?? null,
     stillFrom: from?.stillFrom ?? null,
+    stillChangedAt: from?.stillChangedAt ?? 0,
   };
 }
 
@@ -92,10 +87,11 @@ const musicPoster = ({ key, name, pictured }: MusicGroup) => ({
   name,
   posterPath: pictured.posterPath,
   stillFrom: pictured.stillFrom,
+  stillChangedAt: pictured.stillChangedAt,
 });
 
 /** What stands for one item in a list, or for several that are shown as one. */
-export type Pictured = Pick<Item, "key" | "name" | "posterPath" | "stillFrom">;
+export type Pictured = Pick<Item, "key" | "name" | "posterPath" | "stillFrom" | "stillChangedAt">;
 export const pictureOf = (shown: Shown): Pictured =>
   isFilmSeries(shown) ? filmSeriesPoster(shown) : isMusicGroup(shown) ? musicPoster(shown) : shown;
 

@@ -17,11 +17,28 @@ type Entry = {
 };
 let questions: Entry[][];
 let played: string[];
+/** The titles whose posters were searched for on the web. */
+let searched: object[];
+/** The moments of videos that pictures were taken of. */
+let pictured: number[][];
+/** Whether Windows can look into the videos. */
+let hasFrames: boolean;
 /** Whether Claude knows more than the first time. */
 let isWiser: boolean;
 
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
+
+/** A black picture, and then the name of the video. */
+const FRAMES = [
+  { seconds: 0, lines: [], brightness: 0, contrast: 0 },
+  {
+    seconds: 64,
+    lines: [{ text: "HARBOR", top: 0.4, height: 0.2, width: 0.5 }],
+    brightness: 0.2,
+    contrast: 0.2,
+  },
+];
 
 function claude({ question, schema }: { question: string; schema: string }) {
   const entries = JSON.parse(question) as Entry[];
@@ -32,6 +49,11 @@ function claude({ question, schema }: { question: string; schema: string }) {
   }
   if (schema.includes('"concerts"'))
     return JSON.stringify({ is_error: false, structured_output: { concerts: [] } });
+  if (schema.includes('"pages"')) {
+    searched.push(...entries);
+    const items = entries.map(({ n }) => ({ n, pages: ["https://example.com/poster"] }));
+    return JSON.stringify({ is_error: false, structured_output: { items } });
+  }
   questions.push(entries);
   const items = entries.map(({ n, path, episodes, choices }) => {
     if (path.includes("Otters"))
@@ -57,6 +79,8 @@ function claude({ question, schema }: { question: string; schema: string }) {
         label: "A trip",
         confidence: 0.9,
       };
+    if (path.includes("Harbor"))
+      return { n, kind: "short", role: "main", title: "Harbor", year: 2007, confidence: 0.4 };
     const role = path.includes("railer") ? "trailer" : "main";
     return {
       n,
@@ -90,6 +114,9 @@ const MATRIX = { id: 603, title: "The Matrix", original_title: "The Matrix", rel
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
   questions = [];
+  searched = [];
+  pictured = [];
+  hasFrames = false;
   played = [];
   isWiser = false;
   folder = await mkdtemp(join(tmpdir(), "vlm-"));
@@ -100,7 +127,18 @@ test.beforeEach(async ({ page }) => {
       openSeconds: 3700, handedOver: false, playedSeconds: null, furthestSeconds: null, durationSeconds: null,
     }), // prettier-ignore
     playback_saved: () => void played.push("closed"),
-    ask_claude: claude,
+    ask_claude: (question: { question: string; schema: string; search: boolean }) => {
+      // Only this question may use the web.
+      expect(question.search).toBe(question.schema.includes('"pages"'));
+      return claude(question);
+    },
+    read_frames: () => (hasFrames ? FRAMES : []),
+    pictures_at: ({ seconds }: { seconds: number[] }) => {
+      pictured.push(seconds);
+      return seconds.map(() => ({ width: 320, height: 180, image: PIXEL }));
+    },
+    web_pictures: ({ pages }: { pages: string[] }) =>
+      pages.map((from) => ({ width: 400, height: 600, image: PIXEL, page: from, lines: [] })),
     still_image: ({ path }: { path: string }) =>
       path.includes("damaged") ? null : { width: 1, height: 1, image: PIXEL },
   });
@@ -466,4 +504,39 @@ test("with a key for TheTVDB, videos in the library get a place in the list from
   await expect(page.getByRole("link", { name: "TheTVDB" })).toBeVisible();
   if (process.env.VLM_SCREENSHOTS)
     await page.screenshot({ path: `${process.env.VLM_SCREENSHOTS}/tvdb-page.png`, fullPage: true });
+});
+
+test("a title without a poster gets one from the web, and the review has the others", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await putVideos(folder, ["Movies/Harbor.mkv", "Home/clip.mkv"]);
+  hasFrames = true;
+  await signIn(page, OWNER);
+  await openPage(page, "This PC");
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "2 new.");
+  await openPage(page, "Identification");
+  await page.getByLabel("TMDB key").fill("0".repeat(32));
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+
+  await openPage(page, "Review");
+  // Nothing is searched for before its name is certain.
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
+  await page.getByRole("link", { name: /^Posters/ }).click();
+  await page.getByRole("button", { name: "Look for posters now" }).click();
+  const options = page.getByRole("list", { name: /^Pictures for/ }).getByRole("listitem");
+  await expect(options).toHaveText(
+    ["example.com", "Title in the video, at 1:04", "From the video"],
+    {
+      timeout: 30_000,
+    },
+  );
+  // A home video is private.
+  expect(searched).toHaveLength(1);
+  expect(pictured).toEqual([[64]]);
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
 });

@@ -737,3 +737,76 @@ test("a list from TheTVDB that is no better, or would lose a mark, is only remem
   expect(await read("files", "snow")).not.toHaveProperty("season");
   expect((await read("profiles", "p", "items", "title_tales"))!.watched).toEqual({ s1e2: 4 });
 });
+
+const jpegBase64 = (text: string) => Buffer.from(text).toString("base64");
+const pictures = (...names: string[]) =>
+  names.map((name) => ({
+    from: "web" as const, page: "https://example.com/", seconds: null, width: 4, height: 6,
+    showsName: false, jpegBase64: jpegBase64(name),
+  })); // prettier-ignore
+const imageOf = async (fileId: string) => {
+  const record = await read("thumbnails", fileId);
+  return record && Buffer.from(record.image.toUint8Array()).toString();
+};
+const bare = { ...title, tmdb: null, source: "claude" as const };
+async function addBare(fields: object = {}) {
+  await addFile("a", { titleId: "t" });
+  await setDoc(ref("titles", "t"), { ...bare, ...fields });
+}
+
+test("the best picture is shown, and the others wait for a person", async () => {
+  await addBare();
+  const all = { titleId: "t", fileId: "a", pictures: pictures("one", "two"), chosen: 1 };
+  await save.savePictures(store, [all], 5000);
+  expect(await imageOf("a")).toBe("two");
+  expect(await fileEntry("a")).toMatchObject({ hasThumbnail: true });
+  const review = { state: "review", changedAt: 5000 };
+  expect(unpackTitle(await titleEntry("t")).picture).toEqual(review);
+  expect(await read("pictures", "t")).toMatchObject({ chosen: 1, options: [{}, { width: 4 }] });
+
+  const { Bytes } = await import("firebase/firestore");
+  const image = Bytes.fromBase64String(jpegBase64("one"));
+  // In the same second, so the index would not show a difference.
+  await save.choosePicture(store, "t", "a", { width: 4, height: 6, image }, 5001);
+  expect(await imageOf("a")).toBe("one");
+  expect(await read("pictures", "t")).toBeUndefined();
+  expect(await read("titles", "t")).toMatchObject({ userFields: ["picture"] });
+  expect(unpackTitle(await titleEntry("t")).picture).toEqual({ state: "settled", changedAt: 6000 });
+
+  // Another PC that was slower changes nothing.
+  await save.savePictures(store, [{ ...all, chosen: 1 }], 9000);
+  expect(await imageOf("a")).toBe("one");
+  expect(await read("pictures", "t")).toBeUndefined();
+
+  await save.choosePicture(store, "t", "a", null, 9000);
+  expect(unpackTitle(await titleEntry("t")).picture).toMatchObject({ state: "none" });
+});
+
+test("one picture needs no review, and a title that got a poster meanwhile stays as it is", async () => {
+  await addBare();
+  const one = { titleId: "t", fileId: "a", pictures: pictures("one"), chosen: 0 };
+  await save.savePictures(store, [one], 5000);
+  expect(unpackTitle(await titleEntry("t")).picture).toMatchObject({ state: "settled" });
+  expect(await read("pictures", "t")).toBeUndefined();
+
+  await setDoc(ref("titles", "t"), title);
+  await save.savePictures(store, [{ ...one, pictures: pictures("late") }], 9000);
+  expect(await imageOf("a")).toBe("one");
+  expect(await read("titles", "t")).toMatchObject({ picture: null });
+});
+
+test("nothing was found, or a person keeps what there is", async () => {
+  await addBare();
+  await save.savePictures(store, [{ titleId: "t", fileId: "a", pictures: [], chosen: null }], 5000);
+  expect(unpackTitle(await titleEntry("t")).picture).toMatchObject({ state: "none" });
+  expect(await read("thumbnails", "a")).toBeUndefined();
+
+  await addBare();
+  const all = { titleId: "t", fileId: "a", pictures: pictures("one", "two"), chosen: 0 };
+  await save.savePictures(store, [all], 5000);
+  await save.keepPictures(store, ["t"], 9000);
+  expect(await imageOf("a")).toBe("one");
+  expect(await read("pictures", "t")).toBeUndefined();
+  expect(unpackTitle(await titleEntry("t")).picture).toEqual({ state: "settled", changedAt: 5000 });
+  expect(await read("titles", "t")).toMatchObject({ userFields: ["picture"] });
+});

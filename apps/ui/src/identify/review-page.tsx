@@ -15,8 +15,9 @@ import { Icon } from "../shell.tsx";
 import { formatDuration, formatNumber, plural } from "../text.ts";
 import { useCommands } from "../watching-parts.tsx";
 import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
-import { href } from "../route.ts";
+import { href, type Route } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
+import { PosterReview, posterItems } from "./poster-review.tsx";
 import { asIdentifyError } from "./problem.ts";
 import { reviewItems, type ReviewItem } from "./review-items.ts";
 import { correctFiles } from "./save.ts";
@@ -36,7 +37,30 @@ const REASONS: Record<ReviewReason, string> = {
   grouped: "Claude is not sure that these videos are one web series.",
 };
 
-export function ReviewPage() {
+/** Two lists: what the videos are, and the pictures of titles that have no poster. */
+export function ReviewPage({ route }: { route: Route }) {
+  const library = useLibrary();
+  const toIdentify = useMemo(() => reviewItems(library).length, [library]);
+  const posters = useMemo(() => posterItems(library).length, [library]);
+  const isPosters = route.id === "posters";
+  const tab = (name: string, count: number, id: string | null, isOpen: boolean) => (
+    <a href={href("review", id)} aria-current={isOpen ? "page" : undefined}>
+      {name} <span className="count">{formatNumber(count)}</span>
+    </a>
+  );
+  return (
+    <>
+      <h1>Review</h1>
+      <nav className="review-tabs" aria-label="What to review">
+        {tab("Identification", toIdentify, null, !isPosters)}
+        {tab("Posters", posters, "posters", isPosters)}
+      </nav>
+      {isPosters ? <PosterReview /> : <IdentificationReview />}
+    </>
+  );
+}
+
+function IdentificationReview() {
   const library = useLibrary();
   const whole = useWholeLibrary();
   const items = useMemo(() => reviewItems(library), [library]);
@@ -66,7 +90,6 @@ export function ReviewPage() {
 
   return (
     <>
-      <h1>Review</h1>
       {items.length === 0 ? (
         <section className="empty">
           <h2>Nothing to review</h2>

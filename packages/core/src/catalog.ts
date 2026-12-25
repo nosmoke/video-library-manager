@@ -58,6 +58,8 @@ export interface Item {
   tmdb: string | null;
   /** The file whose still image stands in for a poster. */
   stillFrom: string | null;
+  /** When that image last changed, or 0. A device may have kept an older one. */
+  stillChangedAt: number;
   /** True when the movie, episode or video itself is there, and not only extras. */
   owned: boolean;
   /** When its newest video was added. */
@@ -138,6 +140,7 @@ function fileItem(file: CatalogFile): Item {
     filmSeries: null,
     tmdb: null,
     stillFrom: file.hasThumbnail ? file.id : null,
+    stillChangedAt: 0,
     owned: true,
     addedAt: file.addedAt,
     durationSeconds: file.durationSeconds,
@@ -159,6 +162,12 @@ function otherNamesOf({ name, originalName, listedName, englishName }: TitleEntr
   for (const other of [originalName, listedName, englishName])
     if (other !== null && !names.has(keyOf(other))) names.set(keyOf(other), other);
   return [...names.values()].slice(1);
+}
+
+/** Which file of a title has the image that is shown. They must be in the order of their paths. */
+function stillFileOf(files: CatalogFile[]): string | null {
+  const own = files.filter((file) => file.hasThumbnail);
+  return (own.find((file) => !isExtra(file.role)) ?? own[0])?.id ?? null;
 }
 
 function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
@@ -197,7 +206,8 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
         }
       : null,
     tmdb: title.tmdb,
-    stillFrom: [...main, ...files].find((file) => file.hasThumbnail)?.id ?? null,
+    stillFrom: title.picture?.state === "none" ? null : stillFileOf(files),
+    stillChangedAt: title.picture?.changedAt ?? 0,
     owned: main.length > 0,
     addedAt: largest((main.length > 0 ? main : files).map((f) => f.addedAt)) ?? title.addedAt,
     durationSeconds: isSeries ? null : largest(main.map((file) => file.durationSeconds)),

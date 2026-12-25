@@ -49,6 +49,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   isConcert: false,
   youtube: null,
   tvdb: null,
+  picture: null,
   addedAt: 1,
   ...change,
 });

@@ -64,6 +64,7 @@ test("a title survives packing", () => {
     isConcert: false,
     youtube: null,
     tvdb: null,
+    picture: null,
     kind: "series",
     name: "שטיסל",
     originalName: null, // same as the shown name
