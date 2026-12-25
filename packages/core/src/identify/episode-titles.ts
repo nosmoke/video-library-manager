@@ -15,6 +15,9 @@ const LEADING_NUMBER = /^\d+(?:[\s._-]+\d+)*[\s._-]+(?=\S)/;
 const GENERIC = /^(?:(?:episode|chapter|folge|פרק)?\d+|tba|tbd)$/;
 const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
 
+/** At the end it is the year of the video. After the name of the show it would be the show's. */
+const LAST_YEAR = /\(((?:19|20)\d{2})\)$/;
+
 const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
 /** Spaces and the word "part" are written in many ways, so they do not count. */
@@ -58,6 +61,12 @@ export function fileKeys(path: string, shows: string[]): string[] {
   );
   // A number can also stand between the show and the title.
   wanted.push(wanted.at(-1)!.replace(LEADING_NUMBER, ""));
+  // So can "in", as in "Show in The Big Day". Last, because a title can begin with it.
+  const plain = normalizeName(bare.replace(LEADING_NUMBER, ""));
+  for (const show of shows) {
+    const title = plain.replace(new RegExp(`^${escape(show)}s? in (?=.)`, "u"), "");
+    if (title !== plain) wanted.push(title);
+  }
   return [...new Set(wanted.map(keyOf))].filter((key) => /\p{L}/u.test(key) && !GENERIC.test(key));
 }
 
@@ -72,8 +81,12 @@ export function episodeByTitle(
   guess: { season?: number | null | undefined; episode?: number | null | undefined } = {},
 ): EpisodeNumber | null {
   const shows = showsFrom(showNames);
-  const { folders } = splitPath(path);
-  const named = episodes.flatMap(({ season, episode, name }) =>
+  const { folders, stem } = splitPath(path);
+  // Where seasons are years, the year tells an episode from its later remake with the same title.
+  const last = LAST_YEAR.exec(stem.trim()) ?? LAST_YEAR.exec(stem.replace(RELEASE, ""));
+  const year = Number(last?.[1]);
+  const ofYear = episodes.filter((one) => one.season === year);
+  const named = (ofYear.length > 0 ? ofYear : episodes).flatMap(({ season, episode, name }) =>
     name ? [{ season, episode, ...titleKeys(name, shows) }] : [],
   );
   const inFolder = SEASON_FOLDER.exec(folders.at(-1)?.trim() ?? "")?.[1];

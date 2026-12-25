@@ -106,6 +106,8 @@ describe("episodes by their title", () => {
       [2, 4, "Every Famous Review"],
       [2, 5, "Episode 5"],
       [2, 6, null],
+      [2, 7, "In Need of Rest"],
+      [2, 8, "Let Me Out"],
     ] as const
   ).map(([season, episode, name]) => episodeInfoSchema.parse({ season, episode, name }));
   const find = (path: string, guess = {}) => {
@@ -129,7 +131,36 @@ describe("episodes by their title", () => {
     ["Famous Reviews - Episode 5.mkv", null],
     ["Famous Reviews - Something else.mkv", null],
     ["Famous Reviews.mkv", null],
+    ["Famous Reviews (by Dana) (2008-)/02 - Famous Reviews in _Let Me Out!_ (2008).mp4", [2, 8]],
+    ["Famous Reviews in The Big Day.mkv", [1, 3]],
+    ["Famous Reviews in Need of Rest.mkv", [2, 7]],
+    ["01 - Famous Reviews - In Need of Rest.mkv", [2, 7]],
+    ["In The Big Day.mkv", null],
+    ["Famous Reviews in.mkv", null],
   ])("%s", (path, expected) => expect(find(path)).toEqual(expected));
+
+  test("where seasons are years, the year in the name tells remakes apart", () => {
+    const remade = (
+      [
+        [2008, 3, "Dinner"],
+        [2008, 4, "Let Me Out"],
+        [2026, 1, "Dinner"],
+        [2026, 2, "Let Me Out - 4K Remaster!"],
+      ] as const
+    ).map(([season, episode, name]) => episodeInfoSchema.parse({ season, episode, name }));
+    const findRemade = (path: string) => {
+      const found = episodeByTitle(path, ["Famous Reviews"], remade);
+      return found && [found.season, found.episode];
+    };
+    expect(findRemade("03 - Famous Reviews in _Dinner_ (2008).mp4")).toEqual([2008, 3]);
+    expect(findRemade("90 - Famous Reviews in _Dinner_ (2026).mp4")).toEqual([2026, 1]);
+    expect(findRemade("Famous Reviews in _Dinner_.mp4")).toBeNull();
+    // This year is that of the show.
+    expect(findRemade("Famous Reviews (2008) - Dinner.mp4")).toBeNull();
+    expect(findRemade("91 - Famous Reviews in _Let Me Out - 4K Remaster!_ (2026).mp4")).toBeNull();
+    // No season has this year, so it says nothing.
+    expect(findRemade("Famous Reviews in _Let Me Out_ (2011).mp4")).toEqual([2008, 4]);
+  });
 
   test("Claude's numbers choose only between equal titles", () => {
     expect(find("Famous Reviews - Reunion.mkv", { season: 1 })).toEqual([1, 4]);
