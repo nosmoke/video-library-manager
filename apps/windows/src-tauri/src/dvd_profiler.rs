@@ -1,5 +1,5 @@
 //! Gets the collection out of DVD Profiler, with DVD Profiler's own export. This app
-//! never opens the database itself: it only looks when its main file was changed.
+//! never opens the database itself: it only looks when its files were changed.
 //! Reading what is in the export is done in packages/core/src/dvd-profiler.ts.
 
 use crate::{picker, player::locate};
@@ -8,7 +8,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Stdio,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::ipc::Response;
 use tauri_plugin_dialog::DialogExt;
@@ -107,7 +107,20 @@ pub struct FoundCollection {
 #[serde(rename_all = "camelCase")]
 pub struct Found {
     is_installed: bool,
+    is_open: bool,
     collections: Vec<FoundCollection>,
+}
+
+/// When the discs or the box sets were last changed. Opening DVD Profiler or exporting writes to
+/// neither of these files, but to others in the same folder.
+fn changed_at(folder: &Path) -> Option<SystemTime> {
+    let changed = |file: &str| {
+        fs::metadata(folder.join(file))
+            .and_then(|found| found.modified())
+            .ok()
+    };
+    let discs = changed("Collection.DAT")?;
+    Some(changed("BoxSets.DAT").map_or(discs, |sets| sets.max(discs)))
 }
 
 /// Only those that are still there.
@@ -116,9 +129,7 @@ fn existing(list: &[u8]) -> Vec<(Collection, FoundCollection)> {
         .into_iter()
         .filter_map(|collection| {
             let folder = decode(&collection.folder);
-            let changed = fs::metadata(Path::new(&folder).join("Collection.DAT"))
-                .and_then(|main| main.modified())
-                .ok()?;
+            let changed = changed_at(Path::new(&folder))?;
             let found = FoundCollection {
                 name: decode(&collection.name),
                 folder,
@@ -147,6 +158,7 @@ fn read_list() -> Vec<u8> {
 pub async fn find_dvd_profiler() -> Result<Found, String> {
     tokio::task::spawn_blocking(|| Found {
         is_installed: program().is_some(),
+        is_open: is_running(PROGRAM),
         collections: existing(&read_list())
             .into_iter()
             .map(|(_, found)| found)
@@ -353,6 +365,28 @@ mod tests {
             ]
             .concat()
         );
+    }
+
+    #[test]
+    fn only_a_change_of_the_discs_counts() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, seconds: u64| {
+            let file = fs::File::create(folder.path().join(name)).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        };
+        let changed = || {
+            let time = changed_at(folder.path())?;
+            Some(time.duration_since(UNIX_EPOCH).unwrap().as_secs())
+        };
+        write("BoxSets.DAT", 50);
+        assert_eq!(changed(), None);
+        write("Collection.DAT", 100);
+        // DVD Profiler writes this one whenever it starts.
+        write("PluginCustomDataDef.DAT", 900);
+        assert_eq!(changed(), Some(100));
+        write("BoxSets.DAT", 200);
+        assert_eq!(changed(), Some(200));
     }
 
     #[test]
