@@ -12,6 +12,7 @@ import {
 import { hashedId } from "../ids.ts";
 import { seriesGroup, type Answer, type QuestionItem, type UnidentifiedFile } from "./claude.ts";
 import { findTitle, mustMatch, type Found, type Sources } from "./check.ts";
+import { NAME_REASONS } from "./episodes-by-name.ts";
 import { nameFromPath, normalizeName, parseEpisode } from "./names.ts";
 import { tmdbKeyOf, type TitleDetails, type TmdbType } from "./tmdb.ts";
 
@@ -343,7 +344,8 @@ function linkFor(
 ): FileLink {
   const isSeries = answer.kind === "series";
   const isWeb = isSeries && answer.web === true;
-  // The numbers in the name are certain, so they win over Claude's.
+  // The numbers in the name win over Claude's. The name of the episode wins over both; see
+  // episodes-by-name.ts.
   const numbers = isSeries
     ? ((answer.role === "main" ? parseEpisode(file.path) : null) ?? answer)
     : null;
@@ -390,10 +392,12 @@ export class SeriesFolders {
     const known = this.#titles.get(group);
     // A place whose files belong to different titles says nothing about a new file.
     const same = file.type === "episode" && (!known || known.titleId === file.titleId);
+    // How the name of one episode differs says nothing about the others.
+    const isDoubtful = file.needsReview && !NAME_REASONS.has(file.reviewReason);
     this.#titles.set(group, {
       titleId: same ? file.titleId : null,
-      needsReview: file.needsReview || (known?.needsReview ?? false),
-      reviewReason: file.reviewReason ?? known?.reviewReason ?? null,
+      needsReview: isDoubtful || (known?.needsReview ?? false),
+      reviewReason: (isDoubtful ? file.reviewReason : null) ?? known?.reviewReason ?? null,
     });
   }
 

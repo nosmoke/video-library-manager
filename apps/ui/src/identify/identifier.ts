@@ -77,6 +77,27 @@ function noStillList(): Backend["noStill"] {
   };
 }
 
+const COMPARED_KEY = "vlm.comparedNames";
+/** The name of an episode can change in the list without anything else. */
+const COMPARE_AGAIN = 30 * 24 * 60 * 60 * 1000;
+
+function comparedList(): Backend["comparedNames"] {
+  let known: Record<string, { stamp: string; at: number }>;
+  try {
+    known = JSON.parse(localStorage.getItem(COMPARED_KEY) ?? "{}") as typeof known;
+  } catch {
+    known = {};
+  }
+  return {
+    has: (titleId, stamp) =>
+      known[titleId]?.stamp === stamp && Date.now() - known[titleId].at < COMPARE_AGAIN,
+    add: (titleId, stamp) => {
+      known[titleId] = { stamp, at: Date.now() };
+      localStorage.setItem(COMPARED_KEY, JSON.stringify(known));
+    },
+  };
+}
+
 function backendFor(store: Store): Backend {
   // Remembers performers and albums, which many songs share.
   const wikipedia = createWikipedia();
@@ -130,7 +151,7 @@ function backendFor(store: Store): Backend {
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),
-    saveNumbers: (found) => saveNumbers(store, found),
+    saveNumbers: (found, files) => saveNumbers(store, found, files),
     saveRetried: (found) => saveRetried(store, found),
     async still(file) {
       const location = getLocalSettings().rootLocations[file.rootId];
@@ -140,6 +161,7 @@ function backendFor(store: Store): Backend {
     },
     saveStills: (stills) => saveStills(store, stills),
     noStill: noStillList(),
+    comparedNames: comparedList(),
     isReachable,
     // With an API key, each search would cost money. A Claude plan includes them.
     findPages: async (titles) => ((await native.hasClaudeApiKey()) ? null : askPages(titles)),

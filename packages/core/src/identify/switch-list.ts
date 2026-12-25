@@ -14,6 +14,7 @@ import {
   showsFrom,
   titleKeys,
 } from "./episode-titles.ts";
+import { placesByName } from "./episodes-by-name.ts";
 import { parseEpisode } from "./names.ts";
 
 export type SeriesFile = { id: string } & Pick<
@@ -127,6 +128,11 @@ export function switchList({
     return [...seasons][0] ?? season;
   };
 
+  const named = placesByName(
+    names,
+    fresh,
+    files.filter((file) => !isExtra(file.role)),
+  );
   const places = new Map<string, Place>();
   const marksFor = new Map<string, readonly string[]>();
   for (const file of files) {
@@ -154,9 +160,11 @@ export function switchList({
         ...first!,
         episodeEnd: episodeEnd === null ? null : first!.episode + Math.max(0, episodeEnd - episode),
       };
-      // The name of the file says otherwise, so it follows the old list.
+      // The number in the file name follows the old list, unless the name of the episode agrees.
       const isNamed = inName?.season === season && inName.episode === episode;
-      if (isNamed && (next.season !== season || next.episode !== episode)) return null;
+      const byName = named.get(file.id);
+      const isRight = byName?.season === next.season && byName.episode === next.episode;
+      if (isNamed && !isRight && (next.season !== season || next.episode !== episode)) return null;
     }
     if (next.season === season && next.episode === episode && next.episodeEnd === episodeEnd)
       continue;

@@ -1,4 +1,4 @@
-import type { FileEntry } from "@vlm/core";
+import { NAME_REASONS, type FileEntry } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
 
 export interface ReviewItem {
@@ -18,7 +18,9 @@ export function reviewItems(library: LibraryIndex): ReviewItem[] {
     const isTogether =
       file.type === "episode" &&
       (file.episode !== null || library.titles.get(file.titleId)?.isWeb === true);
-    const key = isTogether ? `series ${file.titleId}` : id;
+    // Videos with a name of their own that differs are another question than the whole series.
+    const reason = NAME_REASONS.has(file.reviewReason) ? file.reviewReason : "";
+    const key = isTogether ? `series ${file.titleId} ${reason}` : id;
     const item = items.get(key);
     if (item) item.files.push(entry);
     else items.set(key, { key, titleId: file.titleId, files: [entry] });

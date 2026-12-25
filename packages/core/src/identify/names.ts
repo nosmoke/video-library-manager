@@ -7,6 +7,8 @@ import { isAudioFile } from "../paths.ts";
 const EPISODE =
   /(?<![a-z0-9])s(\d{1,2}|(?:19|20)\d{2})[ ._-]*e(\d{1,4})(?:[ ._-]*(?:-|e|-[ ._]*e)(\d{1,4})(?!\d|p))?/i;
 const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
+/** The episode numbers in a name, the clearest form first. */
+export const EPISODE_NUMBERS: readonly RegExp[] = [EPISODE, EPISODE_X];
 const SEASON_FOLDER =
   /^(season|series|staffel|saison|temporada|עונה)[ ._-]*\d+$|^s\d{1,2}$|^specials$/i;
 const EXTRA =

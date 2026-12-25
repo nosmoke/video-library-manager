@@ -112,6 +112,7 @@ test("a file survives packing", () => {
     missing: false,
     needsReview: true,
     hasThumbnail: true,
+    isByHand: false,
     label: null,
     edition: null,
     reviewReason: "unsure",

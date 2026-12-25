@@ -112,6 +112,8 @@ export interface FileEntry {
   label: string | null;
   edition: string | null;
   reviewReason: ReviewReason | null;
+  /** A person decided what it is. Unknown for what was last saved before 0.9.32. */
+  isByHand?: boolean;
   /** One text for each track, such as "en 5.1", "en 7.1 Atmos" or "und". Null when not known. */
   audio: string[] | null;
   /** The languages, with "+" for one that is only in a separate file: "he", "en+". */
@@ -213,12 +215,14 @@ export function unpackTitle(packed: string): TitleEntry {
 const MISSING = 1;
 const NEEDS_REVIEW = 2;
 const HAS_THUMBNAIL = 4;
+const BY_HAND = 8;
 
 export function packFileEntry(entry: FileEntry): string {
   const flags =
     (entry.missing ? MISSING : 0) |
     (entry.needsReview ? NEEDS_REVIEW : 0) |
-    (entry.hasThumbnail ? HAS_THUMBNAIL : 0);
+    (entry.hasThumbnail ? HAS_THUMBNAIL : 0) |
+    (entry.isByHand ? BY_HAND : 0);
   return pack([
     entry.rootId,
     entry.path,
@@ -255,6 +259,7 @@ export function fileEntry(file: VideoFile): FileEntry {
     ...file,
     ...shortTracks(file),
     missing: file.status === "missing",
+    isByHand: file.identifiedBy === "user",
   };
 }
 
@@ -280,6 +285,7 @@ export function unpackFile(packed: string): FileEntry {
     missing: (flags & MISSING) !== 0,
     needsReview: (flags & NEEDS_REVIEW) !== 0,
     hasThumbnail: (flags & HAS_THUMBNAIL) !== 0,
+    isByHand: (flags & BY_HAND) !== 0,
     label: text(at(12)),
     edition: text(at(13)),
     reviewReason: REVIEW_REASONS[number(at(14)) ?? -1] ?? null,

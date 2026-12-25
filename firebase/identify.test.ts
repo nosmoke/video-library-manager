@@ -3,6 +3,8 @@ import { doc, getDoc, setDoc, type Firestore } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
+  fileEntry as entryOf,
+  fileSchema,
   libraryPath,
   noSong,
   ratedByHand,
@@ -304,6 +306,7 @@ test("numbers found by an episode's title are saved, but never over a person's",
   await save.saveNumbers(
     store,
     ["a", "b", "mine", "moved"].map((fileId) => ({ fileId, ...number })),
+    new Map(),
     9,
   );
   expect(await read("files", "a")).toMatchObject({
@@ -313,7 +316,44 @@ test("numbers found by an episode's title are saved, but never over a person's",
   expect(await fileEntry("b")).toMatchObject({ season: 2, needsReview: true, reviewReason: "several" }); // prettier-ignore
   expect((await read("files", "mine"))!.season).toBeUndefined();
   expect((await read("files", "moved"))!.season).toBeUndefined();
+  // The index of an older app does not say that a person decided it.
+  expect(await fileEntry("mine")).toMatchObject({ isByHand: true });
   expect(await save.readEpisodes(store, "nothing")).toEqual([]);
+});
+
+test("two videos change places by their names, with their marks, and go to the review", async () => {
+  const own = { titleId: "t", type: "episode", identifiedBy: "claude", confidence: 0.8, season: 1 };
+  await addFile("a", { ...own, episode: 1 });
+  await addFile("b", { ...own, episode: 2, needsReview: true, reviewReason: "several" });
+  await addFile("c", { ...own, episode: 3 });
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_t"), {
+    watched: { s1e1: 5, "f:a": 5, s1e3: 7, "f:c": 7 }, favoriteAt: 2, updatedAt: 1,
+  }); // prettier-ignore
+  const files = new Map(
+    await Promise.all(
+      ["a", "b", "c"].map(
+        async (id) => [id, entryOf(fileSchema.parse(await read("files", id)))] as const,
+      ),
+    ),
+  );
+  const at = (fileId: string, episode: number, reason: "other-number" | "other-name") => ({
+    fileId, titleId: "t", season: 1, episode, reason,
+  }); // prettier-ignore
+  await save.saveNumbers(
+    store,
+    [at("a", 2, "other-number"), at("b", 1, "other-number"), at("c", 3, "other-name")],
+    files,
+    9,
+  );
+  expect(await fileEntry("a")).toMatchObject({ episode: 2, needsReview: true, reviewReason: "other-number" }); // prettier-ignore
+  // A doubt about the series itself is more important.
+  expect(await fileEntry("b")).toMatchObject({ episode: 1, reviewReason: "several" });
+  expect(await fileEntry("c")).toMatchObject({ episode: 3, reviewReason: "other-name" });
+  expect(await read("files", "c")).toMatchObject({ confidence: 0.8 });
+  const item = (await read("profiles", "p", "items", "title_t"))!;
+  expect(item.watched).toEqual({ s1e2: 5, "f:a": 5, s1e3: 7, "f:c": 7 });
+  expect(item).toMatchObject({ favoriteAt: 2, updatedAt: 9 });
 });
 
 test("a video that was watched stays so when it gets its number", async () => {
@@ -340,13 +380,16 @@ test("a video that was watched stays so when it gets its number", async () => {
   await save.saveNumbers(
     store,
     [at("seen", 1), at("copy", 1), at("marked", 2), at("new", 3), at("guessed", 4), at("unmarked", 5), at("mine", 6)],
+    new Map(),
     20,
   ); // prettier-ignore
 
   const saved = (await read("profiles", "p", "items", "title_t"))!;
   expect(saved).toMatchObject({ favoriteAt: 2, updatedAt: 20, fromNewerApp: "kept" });
   expect(saved.syncedAt).toBeDefined();
-  expect(saved.watched).toEqual({ ...watched, s1e1: 6, s1e4: 8 });
+  // No video is the episode of the wrong guess any more.
+  const { s7e1: _, ...kept } = watched;
+  expect(saved.watched).toEqual({ ...kept, s1e1: 6, s1e4: 8 });
   const other = (await read("profiles", "q", "items", "title_t"))!;
   expect(other.watched).toEqual({ "f:new": 9, s1e3: 9 });
   expect(await read("profiles", "r", "items", "title_t")).toBeUndefined();

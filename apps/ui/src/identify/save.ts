@@ -7,11 +7,16 @@ import {
   fileSchema,
   isRatedByHand,
   libraryPath,
+  fileEntry,
+  marksAfterMove,
   marksOf,
   notInList,
   packFile,
   packFilms,
   packTitle,
+  parseEpisode,
+  reviewByName,
+  SETTLED_BY_NAME,
   profileItemSchema,
   profileSchema,
   refreshTitle,
@@ -29,7 +34,9 @@ import {
   type Cover,
   type EpisodeInfo,
   type EpisodeNumber,
+  type FileEntry,
   type FileLink,
+  type NamedPlace,
   type FilmList,
   type NewPicture,
   type ProfileItem,
@@ -296,10 +303,17 @@ export async function saveTvdb(
       if (!place) continue;
       const { id, ...before } = file;
       const isSettled =
-        before.episode === null && place.episode !== null && SETTLED.has(before.reviewReason);
+        before.episode === null &&
+        place.episode !== null &&
+        SETTLED_BY_NAME.has(before.reviewReason);
+      // The new list numbers it in another way than its file name does.
+      const inName = before.identifiedBy === "user" ? null : parseEpisode(before.path);
+      const isOther =
+        inName !== null && (inName.season !== place.season || inName.episode !== place.episode);
       const moved = {
         ...place,
         ...(isSettled ? { needsReview: false, reviewReason: null } : {}),
+        ...(isOther ? reviewByName(before, "other-number") : {}),
         ...(before.identifiedBy === "user" || before.episode !== null
           ? {}
           : { confidence: Math.max(before.confidence ?? 0, TITLE_CONFIDENCE) }),
@@ -334,25 +348,34 @@ export async function readEpisodes({ db, uid }: Store, titleId: string): Promise
   return episodeListSchema.safeParse(record.data()).data?.episodes ?? [];
 }
 
-export type Numbered = EpisodeNumber & { fileId: string; titleId: string };
+/** Without a `reason`, the name of the episode and the numbers agree. */
+export type Numbered = EpisodeNumber & {
+  fileId: string;
+  titleId: string;
+  episodeEnd?: number;
+  reason?: NonNullable<NamedPlace["reason"]>;
+};
 
-/** What the title of the episode settles. Other doubts are about the series itself. */
-const SETTLED = new Set<VideoFile["reviewReason"]>(["no-number", "episodes", "unsure"]);
+/** Writes needed for one call of saveNumbers, at most, with the marks of a few profiles. */
+export const writesForNumbers = (files: number): number => writesFor(files, 0) + 8;
 
 /**
- * Saves the numbers of episodes that were found by their titles, but never over a person's. What
- * was watched counts for the new number too.
+ * Saves the places of episodes that follow from their names, but never over a person's. What was
+ * watched stays with its video.
  */
 export async function saveNumbers(
   store: Store,
   found: Numbered[],
+  /** The library as it is, for the other files of the same series. */
+  library: ReadonlyMap<string, FileEntry>,
   now = Date.now(),
 ): Promise<void> {
   if (found.length === 0) return;
   const profileIds = (await readProfiles(store)).map(({ id }) => id);
+  const known = new Map(library);
   for (let start = 0; start < found.length; start += FILES_AT_ONCE) {
     const part = found.slice(start, start + FILES_AT_ONCE);
-    await runTransaction(store.db, async (transaction) => {
+    const saved = await runTransaction(store.db, async (transaction) => {
       const [files, marks] = await Promise.all([
         readFiles(
           transaction,
@@ -367,41 +390,57 @@ export async function saveNumbers(
         ),
       ]);
       const index = new IndexChanges();
-      const watched = marks.map((): Record<string, number> => ({}));
-      for (const { fileId, titleId, season, episode } of part) {
+      const places = new Map<string, Pick<VideoFile, "season" | "episode" | "episodeEnd">>();
+      const next = new Map<string, VideoFile>();
+      for (const { fileId, titleId, season, episode, episodeEnd = null, reason = null } of part) {
         const file = files.get(fileId);
-        if (!file || file.titleId !== titleId || file.identifiedBy === "user") continue;
-        const isSettled = SETTLED.has(file.reviewReason);
+        if (!file) continue;
+        if (file.titleId !== titleId || file.identifiedBy === "user") {
+          // The index did not know. Bring that up to date, or this is tried at every start.
+          index.file(fileId, file);
+          continue;
+        }
+        const place = { season, episode, episodeEnd };
         const change = {
-          season,
-          episode,
-          episodeEnd: null,
-          confidence: Math.max(file.confidence ?? 0, TITLE_CONFIDENCE),
-          ...(isSettled ? { needsReview: false, reviewReason: null } : {}),
+          ...place,
+          ...(reason === "other-name"
+            ? {}
+            : { confidence: Math.max(file.confidence ?? 0, TITLE_CONFIDENCE) }),
+          ...reviewByName(file, reason),
           updatedAt: now,
         };
         transaction.set(at(store, "files", fileId), change, { merge: true });
-        const next = { ...file, ...change };
-        index.file(fileId, next);
-        for (const [i, { titleId: marked, item }] of marks.entries()) {
-          if (marked !== titleId) continue;
-          const items = new Map([[targetKey({ type: "title", id: titleId }), item]]);
-          const time = watchedAt(items, { ...file, id: fileId });
-          if (time === null) continue;
-          for (const key of marksOf({ ...next, id: fileId }).keys)
-            if (item.watched[key] === undefined)
-              watched[i]![key] = Math.max(watched[i]![key] ?? 0, time);
-        }
+        places.set(fileId, place);
+        next.set(fileId, { ...file, ...change });
+        index.file(fileId, next.get(fileId)!);
       }
-      for (const [i, { profileId, titleId }] of marks.entries())
-        if (!isEmpty(watched[i]!))
-          transaction.set(
-            itemAt(store, profileId, titleId),
-            { watched: watched[i], updatedAt: now, syncedAt: serverTimestamp() },
-            { merge: true },
+      for (const { profileId, titleId, item } of marks) {
+        const siblings = [...new Set([...known.keys(), ...files.keys()])].flatMap((id) => {
+          const file = files.get(id);
+          const entry = file ? fileEntry(file) : known.get(id)!;
+          return entry.titleId === titleId ? [{ ...entry, id }] : [];
+        });
+        const { watched, stopped } = marksAfterMove(item, siblings, places);
+        if (isEmpty(watched) && isEmpty(stopped)) continue;
+        const orDeleted = (changes: object) =>
+          Object.fromEntries(
+            Object.entries(changes).map(([key, value]) => [key, value ?? deleteField()]),
           );
+        transaction.set(
+          itemAt(store, profileId, titleId),
+          {
+            watched: orDeleted(watched),
+            stopped: orDeleted(stopped),
+            updatedAt: now,
+            syncedAt: serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
       index.write(transaction, store);
+      return next;
     });
+    for (const [id, file] of saved) known.set(id, fileEntry(file));
   }
 }
 
