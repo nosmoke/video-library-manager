@@ -520,7 +520,8 @@ for (const [name, size] of [
           // The letters beside the posters are one strip to slide over.
           .filter((element) => !element.closest(".rail"))
           .filter((element) => {
-            const box = element.getBoundingClientRect();
+            // The words beside a checkbox are part of what a finger can press.
+            const box = (element.closest("label.check") ?? element).getBoundingClientRect();
             return box.width > 0 && (box.width < 40 || box.height < 36);
           })
           .map((element) => element.outerHTML.slice(0, 120)),
