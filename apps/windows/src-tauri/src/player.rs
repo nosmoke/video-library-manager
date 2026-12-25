@@ -214,7 +214,7 @@ pub struct PlayError {
 }
 
 impl PlayError {
-    fn new(code: &'static str, detail: impl ToString) -> Self {
+    pub fn new(code: &'static str, detail: impl ToString) -> Self {
         Self {
             code,
             detail: detail.to_string(),

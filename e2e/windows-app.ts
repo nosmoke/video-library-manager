@@ -101,6 +101,20 @@ export const programInFront = (): string =>
       "(Get-Process -Id $id).ProcessName",
   );
 
+/** What is selected in the open windows of Windows Explorer. */
+export const selectedInExplorer = (): string[] =>
+  powershell(
+    "(New-Object -ComObject Shell.Application).Windows() | " +
+      "ForEach-Object { $_.Document.SelectedItems() } | ForEach-Object { $_.Path }",
+  )
+    .split(/\r?\n/)
+    .filter(Boolean);
+
+export const closeExplorer = (): string =>
+  powershell(
+    "@((New-Object -ComObject Shell.Application).Windows()) | ForEach-Object { $_.Quit() }",
+  );
+
 /** As the button in the title bar does. */
 export const maximize = (): string =>
   powershell(

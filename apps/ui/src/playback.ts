@@ -3,6 +3,7 @@ import {
   isDisc,
   isExtra,
   judgeViewing,
+  namedPath,
   placeToResume,
   sharedSettingsSchema,
   toLocalPath,
@@ -37,6 +38,22 @@ const PROBLEMS: Record<PlayProblem, string> = {
 
 export function describePlayFailure(error: unknown): string {
   return PROBLEMS[error instanceof PlayFailure ? error.problem : "start-failed"];
+}
+
+/** Opens the folder of a video in Windows. Of a disc, the folder with all of it is selected. */
+export async function showInFolder(file: FileEntry, local: LocalSettings): Promise<void> {
+  const folder = local.rootLocations[file.rootId];
+  if (!folder) throw new PlayFailure("folder-unknown");
+  const path = toLocalPath(folder, namedPath(file.path) || file.path);
+  await native.showInFolder(folder, path).catch((error: unknown) => {
+    throw asFailure(error);
+  });
+}
+
+export function describeShowFailure(error: unknown): string {
+  return error instanceof PlayFailure && error.problem !== "start-failed"
+    ? PROBLEMS[error.problem]
+    : "The folder could not be opened.";
 }
 
 function asFailure(error: unknown): PlayFailure {
