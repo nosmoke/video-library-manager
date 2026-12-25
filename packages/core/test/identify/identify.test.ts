@@ -180,6 +180,23 @@ describe("questions and answers", () => {
     ]);
   });
 
+  test("music without a picture is a music video, whatever Claude says", () => {
+    const items = groupItems([file("Ada Reed/01x02 Snow.m4a"), file("Ada Reed/01x03 Rain.m4a")]);
+    expect(items).toHaveLength(2);
+    const answer = {
+      kind: "series", web: true, role: "other-extra", title: "Snow", performer: "Ada Reed",
+      season: 1, episode: 2, label: "Snow", confidence: 0.9,
+    }; // prettier-ignore
+    expect(readAnswers({ items: [{ n: 0, ...answer }] }, items)).toEqual([
+      { kind: "music-video", role: "main", title: "Snow", performer: "Ada Reed", confidence: 0.9 },
+      null,
+    ]);
+    expect(answerFromName(items[1]!.files[0]!)).toMatchObject({
+      kind: "music-video",
+      title: "01x03 Rain",
+    });
+  });
+
   test("a malformed answer costs only its own item", () => {
     const items = groupItems([file("a.mkv"), file("b.mkv"), file("c.mkv")]);
     const good = { kind: "movie", role: "main", title: "A", confidence: 3, year: 3 };
@@ -243,6 +260,7 @@ const details = (id: number, name: string, type: "movie" | "tv" = "movie"): Tmdb
   name,
   originalName: name,
   englishName: name,
+  listedName: null,
   language: "en",
   year: 1999,
   genres: ["Drama"],
@@ -742,6 +760,41 @@ describe("series", () => {
     genres: ["TMDB genre"],
     people: { directors: [], writers: ["TMDB writer"], actors: ["TMDB actor"] },
   };
+
+  test("the English name comes first, and the one in TVmaze stays as another name", async () => {
+    const japanese = { originalName: "山賊の娘ローニャ", language: "ja" };
+    const find = async (tvmaze: Partial<TvmazeDetails>, tmdb: Partial<TmdbDetails> | null) => {
+      const name = tvmaze.name!;
+      const sources = {
+        tmdb: tmdbWith(...(tmdb ? [{ ...details(7, name, "tv"), ...tmdb }] : [])),
+        tvmaze: tvmazeWith({ ...show(1, name, 7), language: "ja", ...tvmaze }),
+        tmdbForClaude: true,
+      };
+      const found = await findTitle(sources, item("S01E01"), { ...lost, title: name }, "US");
+      const { name: shown, listedName } = found.details!;
+      return [shown, listedName];
+    };
+    const [listed, english] = ["Sanzoku no Musume Ronja", "Ronja the Robber's Daughter"];
+    expect(
+      await find({ name: listed, englishName: "Ronja" }, { ...japanese, name: english }),
+    ).toEqual([english, listed]);
+    // An odd other name in TVmaze never replaces the usual one.
+    const squid = { name: "Squid Game", englishName: "Round Six", language: "ko" };
+    const korean = { name: "Squid Game", originalName: "오징어 게임", language: "ko" };
+    expect(await find(squid, korean)).toEqual(["Squid Game", null]);
+    expect(await find(squid, null)).toEqual(["Squid Game", null]);
+    // Without an English name TMDB gives the original one.
+    const original = { name: "山賊の娘ローニャ", ...japanese };
+    expect(await find({ name: listed }, original)).toEqual([listed, null]);
+    const spanish = { name: "Reina Roja", englishName: "Red Queen", language: "es" };
+    const same = { name: "Reina Roja", originalName: "Reina Roja", language: "es" };
+    expect(await find(spanish, same)).toEqual(["Red Queen", "Reina Roja"]);
+    expect(await find(spanish, null)).toEqual(["Red Queen", "Reina Roja"]);
+    // An English show keeps the name that it has in TVmaze.
+    expect(
+      await find({ name: "Lost", language: "en" }, { name: "Lost!", originalName: "L" }),
+    ).toEqual(["Lost", null]);
+  });
 
   test("TVmaze has the show, and TMDB only adds what it lacks", async () => {
     const sources = {

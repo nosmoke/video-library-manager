@@ -180,7 +180,7 @@ test("only old TMDB content is refreshed, and removed when TMDB no longer has it
   ]);
   const details: TitleDetails = {
     ref: { type: "movie", id: 603 },
-    name: "The Matrix", originalName: null, englishName: null, language: "en", year: 1999, genres: ["Action"],
+    name: "The Matrix", originalName: null, englishName: null, listedName: null, language: "en", year: 1999, genres: ["Action"],
     overview: "New", minimumAge: 17, ratingLabel: "R", posterPath: "/new.jpg", seasons: [], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
   await save.saveRefreshed(store, [{ id: "t", details, episodes: null }], 6);
@@ -198,7 +198,7 @@ test("a show that only TVmaze has is refreshed too, and keeps its files and corr
   await addFile("a");
   await save.saveIdentified(store, found("a"));
   const show: TitleDetails = {
-    ref: null, tvmaze: { id: 526, posterPath: "1/2.jpg" }, name: "Shtisel", originalName: null, englishName: null,
+    ref: null, tvmaze: { id: 526, posterPath: "1/2.jpg" }, name: "Shtisel", originalName: null, englishName: null, listedName: null,
     language: "he", year: 2013, genres: [], overview: null, minimumAge: null, ratingLabel: null, posterPath: null,
     seasons: [1], names: [], runtimeMinutes: null, episodeCounts: new Map(),
   }; // prettier-ignore
@@ -510,3 +510,98 @@ test("a list from YouTube is saved, refreshed with one write, and removed", asyn
   await save.saveYoutube(store, "missing", { content: content("PL1", "A") }, "app");
   expect(await read("youtube", "missing")).toBeUndefined();
 });
+
+test("English names are shown first, and names that a person typed stay", async () => {
+  const series = (name: string, fields: object = {}) =>
+    titleSchema.parse({
+      kind: "series", name, englishName: "Ronja", language: "ja", source: "tmdb", createdAt: 1, updatedAt: 1, ...fields,
+    }); // prettier-ignore
+  await setDoc(ref("titles", "ronja"), {
+    ...series("Sanzoku no Musume Ronja"),
+    fromNewerApp: "kept",
+  });
+  await setDoc(ref("titles", "typed"), series("My Ronja", { userFields: ["name"] }));
+  await setDoc(ref("titles", "right"), series("Ronja", { englishName: "Ronja" }));
+  const names = {
+    name: "Ronja the Robber's Daughter",
+    originalName: "山賊の娘ローニャ",
+    language: "ja",
+  };
+  const all = new Map(
+    ["ronja", "typed", "right", "gone"].map((id) => [
+      id,
+      id === "right" ? { ...names, name: "Ronja" } : names,
+    ]),
+  );
+  await save.saveNames(store, all, 9);
+  const wanted = {
+    name: "Ronja the Robber's Daughter",
+    englishName: "Ronja the Robber's Daughter",
+    listedName: "Sanzoku no Musume Ronja",
+  };
+  expect(await read("titles", "ronja")).toMatchObject({
+    ...wanted,
+    updatedAt: 9,
+    fromNewerApp: "kept",
+  });
+  expect(unpackTitle(await titleEntry("ronja"))).toMatchObject({ ...wanted, englishName: null });
+  for (const id of ["typed", "right"]) {
+    expect(await read("titles", id)).toMatchObject({ updatedAt: 1 });
+    expect(await titleEntry(id)).toBeUndefined();
+  }
+  // Another PC may look once more, and must not take the English name for the listed one.
+  await save.saveNames(store, all, 10);
+  expect(await read("titles", "ronja")).toMatchObject({ ...wanted, updatedAt: 9 });
+});
+
+test("a video that is certain now leaves its guessed title, which goes when it was the last", async () => {
+  const guess = { type: "short", identifiedBy: "claude", needsReview: true, reviewReason: "unsure" };
+  await addFile("a", { ...guess, titleId: "sa" });
+  await addFile("b", { ...guess, titleId: "sb" });
+  await addFile("copy", { ...guess, titleId: "sb" });
+  await addFile("same", { ...guess, titleId: "otters" });
+  for (const id of ["sa", "sb"]) await setDoc(ref("titles", id), short(id));
+  await setDoc(ref("titles", "otters"), { ...otters, userFields: ["name"] });
+  const sure = { ...link, titleId: "otters", type: "episode" as const, needsReview: false, reviewReason: null };
+  const to = (fileId: string, from: string, ...siblings: string[]) => ({ fileId, link: sure, from, siblings });
+  const changed = await save.saveRetried(
+    store,
+    [
+      { titleId: "otters", newTitle: null, episodes: null, links: [to("a", "sa", "a"), to("b", "sb", "b", "copy"), to("same", "otters", "same")] },
+      { titleId: "lost", newTitle: null, episodes: null, links: [to("copy", "sb", "b", "copy")] },
+    ],
+    9,
+  );
+  expect(changed).toEqual(new Set(["a", "b", "same"]));
+  for (const id of changed) {
+    expect(await read("files", id)).toMatchObject({ titleId: "otters", needsReview: false, fromNewerApp: "kept" });
+    expect(await fileEntry(id)).toMatchObject({ titleId: "otters", needsReview: false });
+  }
+  expect([await read("titles", "sa"), await titleEntry("sa")]).toEqual([undefined, undefined]);
+  // Its other copy is still there, because the title for that one is gone.
+  expect(await read("titles", "sb")).toBeDefined();
+  expect(await read("titles", "otters")).toMatchObject({ userFields: ["name"] });
+}); // prettier-ignore
+
+test("trying again leaves alone what a person decided, marked or watched", async () => {
+  const guess = { type: "short", identifiedBy: "claude", needsReview: true };
+  await addFile("confirmed", { ...guess, titleId: "s1", needsReview: false });
+  await addFile("mine", { ...guess, titleId: "s2", identifiedBy: "user" });
+  await addFile("renamed", { ...guess, titleId: "s3" });
+  await addFile("starred", { ...guess, titleId: "s4" });
+  await addFile("elsewhere", { ...guess, titleId: "s6" });
+  for (const n of [1, 2, 4, 5]) await setDoc(ref("titles", `s${n}`), short(`${n}`));
+  await setDoc(ref("titles", "s3"), short("3", { userFields: ["name"] }));
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_s4"), { favoriteAt: 5, updatedAt: 1 });
+  const ids = ["confirmed", "mine", "renamed", "starred", "elsewhere"];
+  const links = ids.map((fileId, i) => ({
+    fileId, from: `s${i + 1}`, siblings: [fileId], link: { ...link, titleId: "otters", needsReview: false },
+  }));
+  const changed = await save.saveRetried(store, [{ titleId: "otters", newTitle: otters, episodes: null, links }]);
+  expect(changed.size).toBe(0);
+  const titles = await Promise.all(ids.map(async (id) => (await read("files", id))!.titleId));
+  expect(titles).toEqual(["s1", "s2", "s3", "s4", "s6"]);
+  expect(await read("titles", "otters")).toBeUndefined();
+  expect(await read("titles", "s4")).toBeDefined();
+}); // prettier-ignore

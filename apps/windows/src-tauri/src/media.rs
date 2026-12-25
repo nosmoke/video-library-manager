@@ -100,6 +100,17 @@ mod tests {
     }
 
     #[test]
+    fn music_has_a_running_time_and_no_size() {
+        let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "fixtures", "surround.m4a"]
+            .iter()
+            .collect();
+        let info = read(&path);
+        assert_eq!((info.width, info.height), (None, None));
+        let seconds = info.duration_seconds.unwrap();
+        assert!((1.9..2.3).contains(&seconds), "{seconds}");
+    }
+
+    #[test]
     fn a_damaged_file_gives_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("damaged.mp4");

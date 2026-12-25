@@ -29,8 +29,14 @@ function namesIn(titles: Titles) {
   for (const [id, title] of titles) {
     const names = title.kind === "series" ? series : FILM_KINDS.has(title.kind) ? films : null;
     if (!names) continue;
-    const { name, originalName, englishName, performer } = title;
-    for (const each of [name, originalName, englishName, performer && `${performer} ${name}`]) {
+    const { name, originalName, englishName, listedName, performer } = title;
+    for (const each of [
+      name,
+      originalName,
+      englishName,
+      listedName,
+      performer && `${performer} ${name}`,
+    ]) {
       const key = each && normalizeName(each);
       if (!key) continue;
       const known = names.get(key);

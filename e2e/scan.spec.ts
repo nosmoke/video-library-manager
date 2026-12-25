@@ -113,6 +113,20 @@ test("folders are added and scanned, and changes are followed", async ({ page })
   await expect(page.getByText("Scan finished: no changes.")).toBeVisible();
 });
 
+test("music files come in only with surround sound", async ({ page }) => {
+  await putVideos(folder, ["Up.mkv", "Ada Reed/Snow Atmos.m4a", "Ada Reed/Rain.m4a"]);
+  await openThisPc(page);
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await scan(page, "2 new.");
+  expect(await list(`libraries/${await ownerId()}/files`)).toHaveLength(2);
+  await openPage(page, "Files");
+  await expect(page.getByRole("row").filter({ hasText: "Snow Atmos.m4a" })).toContainText(
+    "English 5.1 Atmos",
+  );
+  await openPage(page, "This PC");
+  await scan(page, "no changes.");
+});
+
 test("subtitle files are found, and followed when they change", async ({ page }) => {
   await putVideos(folder, ["Up.mkv", "Subs/2_Hebrew.srt"]);
   await openThisPc(page);

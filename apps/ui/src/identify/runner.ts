@@ -54,10 +54,13 @@ import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
   writesForGroups,
+  writesForRetries,
   type Grouped,
   type Identified,
   type Numbered,
+  type Retried,
   type StillImage,
+  type TmdbNames,
   type YoutubeDue,
   type YoutubeResult,
 } from "./save.ts";
@@ -73,6 +76,8 @@ export interface Backend {
     findCovers: boolean;
     /** Whether movies that were identified before may be concerts. */
     findConcerts: boolean;
+    /** Whether series that were identified before may have a better English name. */
+    findNames: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load"> | null;
   }>;
@@ -94,12 +99,18 @@ export interface Backend {
   setConcerts(concerts: ReadonlyMap<string, string | null>): Promise<void>;
   /** Remembers, for every device, that all movies were looked through. */
   concertsChecked(): Promise<void>;
+  /** Gives series that are in the library their English names, by what TMDB calls them. */
+  saveNames(names: ReadonlyMap<string, TmdbNames | null>): Promise<void>;
+  /** Remembers, for every device, that all series were looked through. */
+  namesChecked(): Promise<void>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
   /** The saved episodes of a series. */
   episodes(titleId: string): Promise<EpisodeInfo[]>;
   saveNumbers(found: Numbered[]): Promise<void>;
+  /** Returns the files that were changed. */
+  saveRetried(found: Retried[]): Promise<ReadonlySet<string>>;
   /** Null when there is no picture to be had; fails when the file is out of reach. */
   still(file: FileEntry): Promise<Omit<StillImage, "fileId"> | null>;
   saveStills(stills: StillImage[]): Promise<void>;
@@ -127,7 +138,7 @@ export interface Backend {
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
 
 export interface RunnerState {
-  working: null | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
+  working: null | "retrying" | "identifying" | "grouping" | "stills" | "refreshing" | "listing";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -135,6 +146,8 @@ export interface RunnerState {
   retryAt: number | null;
   /** Whether it lets a scan go first. It goes on by itself after that. */
   waitsForScan: boolean;
+  /** Videos from the review list that a person sent to Claude again. */
+  retry: { waiting: ReadonlySet<string>; done: number; settled: number } | null;
   /** Why YouTube could not be used. Nothing else waits for it. */
   youtubeProblem: string | null;
 }
@@ -143,10 +156,14 @@ export interface RunnerState {
 const PARALLEL = 3;
 /** Together, because each save also writes up to 32 index records. */
 const STILLS_AT_ONCE = 60;
+/** Videos from the review list that are saved together. */
+const RETRIES_AT_ONCE = 50;
 /** Film series that are saved together. */
 const FILMS_AT_ONCE = 50;
 /** Each takes a few seconds, so that a stop does not lose much. */
 const SONGS_AT_ONCE = 20;
+/** Many together, because only those that change are written, and their index records once. */
+const NAMES_AT_ONCE = 50;
 /** Many together, because only those with a cover are written, and their index records once. */
 const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
@@ -228,8 +245,9 @@ export function numberedByGuess(library: LibraryIndex): Map<string, [string, Fil
  * see choices.ts.
  */
 export const webSeriesNames = (titles: Iterable<TitleEntry>): string[] =>
-  [...titles].flatMap(({ isWeb, name, tmdb, tvmaze }) =>
-    isWeb && (tvmaze || !tmdb) ? [name] : [],
+  [...titles].flatMap(({ isWeb, name, listedName, tmdb, tvmaze }) =>
+    // The English name of a series that TVmaze lists under another one may be TMDB's.
+    isWeb && (tvmaze || !tmdb) ? [listedName ?? name] : [],
   );
 
 /**
@@ -278,6 +296,18 @@ export function webCandidates(library: LibraryIndex): WebCandidate[] {
   return [...series.values(), ...single];
 }
 
+/**
+ * The series that were saved with an English name which is not the one that is shown, with their
+ * number in TMDB.
+ */
+export const namesWanted = ({ titles }: Pick<LibraryIndex, "titles">): [string, number | null][] =>
+  [...titles].flatMap(([id, title]): [string, number | null][] => {
+    const { kind, tvmaze, tmdb, language, englishName, listedName } = title;
+    const isOpen = kind === "series" && tvmaze && language !== "en";
+    if (!isOpen || englishName === null || listedName !== null) return [];
+    return [[id, tmdb ? Number(tmdb.slice(1)) : null]];
+  });
+
 /** The movies that could be concerts, with the first video of each. */
 export function concertCandidates(library: LibraryIndex): [string, FileEntry][] {
   const found = new Map<string, FileEntry>();
@@ -304,6 +334,8 @@ export class Runner {
   #lastRefresh = 0;
   /** Changes with every stop, so that a run can tell that it is over. */
   #round = 0;
+  /** Videos to ask about again, although they have a title. */
+  readonly #toRetry = new Set<string>();
   /** Finished in this session; the library shows it only a moment later. */
   readonly #handled = new Set<string>();
   /** The same for still images, which come after identification. */
@@ -331,6 +363,7 @@ export class Runner {
     problem: null,
     retryAt: null,
     waitsForScan: false,
+    retry: null,
     youtubeProblem: null,
   };
 
@@ -352,6 +385,8 @@ export class Runner {
   /** Null when signed out. */
   connect(backend: Backend | null): void {
     this.stop();
+    this.#toRetry.clear();
+    this.#set({ retry: null });
     this.#handled.clear();
     this.#tried.clear();
     this.#compared.clear();
@@ -369,7 +404,10 @@ export class Runner {
     this.#library = library;
     if (on !== this.#on) {
       this.#on = on;
-      if (!on) this.stop();
+      if (!on) {
+        this.stop();
+        if (this.#toRetry.size > 0) void this.start(false);
+      }
     }
     if (on && !this.#run && !this.#state.problem) this.#plan(START_AFTER);
   }
@@ -417,14 +455,38 @@ export class Runner {
     this.#set({ working: null, problem: null, retryAt: null, waitsForScan: false });
   }
 
-  /** Starts at once, for example after the person fixed a problem. */
-  async start(): Promise<void> {
+  /** Asks again about videos on the review list, also while identification is off. */
+  async retry(fileIds: string[]): Promise<void> {
+    const isNew = this.#toRetry.size === 0;
+    for (const id of fileIds) this.#toRetry.add(id);
+    const { retry, working } = this.#state;
+    const { done, settled } = (!isNew && retry) || { done: 0, settled: 0 };
+    this.#set({ retry: { waiting: new Set(this.#toRetry), done, settled } });
+    // It takes them along by itself.
+    if (this.#run && working === "retrying") return;
+    await this.start(this.#on);
+  }
+
+  /** Leaves the rest of them as they are. */
+  async stopRetry(): Promise<void> {
+    this.#toRetry.clear();
+    const { retry } = this.#state;
+    this.#set({ retry: retry && { ...retry, waiting: new Set() } });
+    if (this.#on) await this.start();
+    else this.stop();
+  }
+
+  /**
+   * Starts at once, for example after the person fixed a problem. When it is not turned on, it only
+   * asks again about what the person chose.
+   */
+  async start(on = true): Promise<void> {
     this.stop();
     const round = this.#round;
     // A stopped run ends by itself soon. Two at once would ask everything twice.
     await this.#run;
     if (round !== this.#round || !this.#library?.ready || !this.#backend) return;
-    this.#on = true;
+    this.#on = on;
     this.#run = this.#work(this.#backend, () => round === this.#round)
       .catch((error: unknown) => {
         if (round !== this.#round) return;
@@ -436,14 +498,16 @@ export class Runner {
         const problem = asIdentifyError(error);
         const wait = this.#waitAfter(problem);
         this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
-        if (wait !== null) this.#timer = setTimeout(() => void this.start(), wait);
+        if (wait !== null) this.#timer = setTimeout(() => void this.start(this.#on), wait);
       })
       .finally(() => {
         this.#run = null;
         if (round !== this.#round) return;
         this.#set({ working: null });
         // More may have been found while this ran.
-        if (!this.#state.problem) this.#plan(START_AFTER);
+        if (this.#state.problem || this.#state.waitsForScan) return;
+        if (this.#toRetry.size > 0) void this.start(this.#on);
+        else if (this.#on) this.#plan(START_AFTER);
       });
     await this.#run;
   }
@@ -451,7 +515,7 @@ export class Runner {
   #startAfterScan(): void {
     this.#timer = setTimeout(() => {
       if (this.#isScanNext()) this.#startAfterScan();
-      else void this.start();
+      else void this.start(this.#on);
     }, LOOK_AGAIN_AFTER);
   }
 
@@ -492,11 +556,16 @@ export class Runner {
       }
     };
 
+    // A person waits for this.
+    while (active() && this.#toRetry.size > 0) await this.#retryChosen(backend, settings, active);
+    if (!this.#on) return;
+
     // First what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
     if (settings.groupWebSeries)
       await update(() => this.#groupWebSeries(backend, settings, active));
     if (settings.findConcerts) await update(() => this.#findConcerts(backend, active));
+    if (settings.findNames) await update(() => this.#findNames(backend, settings, active));
     if (settings.findCovers) await update(() => this.#findCovers(backend, active));
     await update(() => this.#findSongs(backend, active));
     await update(() => this.#renew(backend, settings, active));
@@ -673,6 +742,35 @@ export class Runner {
     await backend.concertsChecked();
   }
 
+  /**
+   * Shows the English names of series that were identified before 0.9.23, once. Only those that
+   * change are written, and what a person typed stays.
+   */
+  async #findNames(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const wanted = namesWanted(this.#library!);
+    if (wanted.length > 0) this.#set({ working: "refreshing", done: 0, total: wanted.length });
+    for (let i = 0; i < wanted.length; i += NAMES_AT_ONCE) {
+      const part = wanted.slice(i, i + NAMES_AT_ONCE);
+      this.#needRoom(part.length + 32, part.length);
+      const names = new Map<string, TmdbNames | null>();
+      for (const [id, tmdb] of part) {
+        if (!active()) return;
+        names.set(
+          id,
+          tmdb === null ? null : await sources.tmdb.details({ type: "tv", id: tmdb }, country),
+        );
+        this.#set({ done: i + names.size });
+      }
+      if (this.#backend !== backend || !active()) return;
+      await backend.saveNames(names);
+    }
+    if (active()) await backend.namesChecked();
+  }
+
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
     return [...numberedByGuess(library)].filter(([, files]) =>
       files.some(([id]) => !this.#compared.has(id)),
@@ -685,10 +783,10 @@ export class Runner {
     for (const [titleId, files] of this.#toCompare(library)) {
       if (!active()) return;
       this.#needRoom(writesFor(files.length, 0), files.length + 1);
-      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const episodes = await backend.episodes(titleId);
       const found = files.flatMap(([fileId, file]): Numbered[] => {
-        const names = [name, originalName, englishName];
+        const names = [name, originalName, englishName, listedName];
         const number = episodeByTitle(file.path, names, episodes, file);
         const isKnown = number?.season === file.season && number?.episode === file.episode;
         return number && !(isKnown && !file.needsReview) ? [{ fileId, titleId, ...number }] : [];
@@ -698,24 +796,149 @@ export class Runner {
     }
   }
 
-  async #identify(
-    backend: Backend,
-    { sources, country }: Settings,
-    active: () => boolean,
-  ): Promise<void> {
+  /** Asks again about videos on the review list. Only what is certain now is changed. */
+  async #retryChosen(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
     const library = this.#library!;
-    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
-    if (waiting.length === 0) return;
-    this.#set({ working: "identifying", done: 0, total: waiting.length });
+    const chosen = [...this.#toRetry].flatMap((id): [string, FileEntry][] => {
+      const file = library.files.get(id);
+      const isOpen = file?.needsReview && file.titleId !== null && !file.missing;
+      return isOpen && !library.ignored.has(id) ? [[id, file]] : [];
+    });
+    const finish = (ids: string[], settled: number) => {
+      const retry = this.#state.retry!;
+      const done = retry.done + ids.filter((id) => this.#toRetry.delete(id)).length;
+      const waiting = new Set(this.#toRetry);
+      this.#set({
+        done,
+        total: done + waiting.size,
+        retry: { waiting, done, settled: retry.settled + settled },
+      });
+    };
+    this.#set({ working: "retrying" });
+    const isChosen = new Set(chosen.map(([id]) => id));
+    // Decided or removed meanwhile.
+    finish(
+      [...this.#toRetry].filter((id) => !isChosen.has(id)),
+      0,
+    );
+    if (chosen.length === 0) return;
 
+    const catalog = new TitleFinder();
+    for (const [id, title] of library.titles) catalog.add(id, title);
+    // A person may have corrected other episodes of the same series.
+    const folders = new SeriesFolders();
+    const filesOfTitle = new Map<string, string[]>();
+    for (const [id, file] of library.files) {
+      if (!isChosen.has(id)) folders.add(file);
+      if (file.titleId)
+        filesOfTitle.set(file.titleId, [...(filesOfTitle.get(file.titleId) ?? []), id]);
+    }
+    /** New titles, also from doubtful answers, because a later one can lead to the same. */
+    const made = new Map<string, Pick<Retried, "newTitle" | "episodes">>();
+    const save = async (found: Omit<Identified, "films">[]) => {
+      const certain = found.flatMap((one): Retried[] => {
+        if (one.newTitle) made.set(one.titleId, one);
+        const links = one.links.flatMap(({ fileId, link }) => {
+          const from = library.files.get(fileId)!.titleId!;
+          return link.needsReview
+            ? []
+            : [{ fileId, link, from, siblings: filesOfTitle.get(from)! }];
+        });
+        const { newTitle, episodes } = made.get(one.titleId) ?? one;
+        return links.length > 0 ? [{ titleId: one.titleId, newTitle, episodes, links }] : [];
+      });
+      const changed = certain.length > 0 ? await backend.saveRetried(certain) : new Set<string>();
+      for (const id of changed) this.#compared.add(id);
+      finish(
+        found.flatMap(({ links }) => links.map(({ fileId }) => fileId)),
+        changed.size,
+      );
+    };
+
+    const ask: UnidentifiedFile[] = [];
+    const known: Omit<Identified, "films">[] = [];
+    for (const file of await this.#withRoots(backend, chosen)) {
+      const link = folders.linkFor(file);
+      if (!link || link.needsReview) ask.push(file);
+      else
+        known.push({
+          titleId: link.titleId!,
+          newTitle: null,
+          episodes: null,
+          links: [{ fileId: file.id, link }],
+        });
+    }
+    const webSeries = new Set(webSeriesNames(library.titles.values()));
+    for (let i = 0; i < known.length && active(); i += RETRIES_AT_ONCE) {
+      const part = known.slice(i, i + RETRIES_AT_ONCE);
+      this.#needRoom(writesForRetries(part.length, 0), 6 * part.length);
+      await save(part);
+    }
+    const items = groupItems(ask);
+    for (let i = 0; i < items.length && active(); i += ITEMS_PER_QUESTION) {
+      const part = items.slice(i, i + ITEMS_PER_QUESTION);
+      const count = part.reduce((sum, item) => sum + item.files.length, 0);
+      this.#needRoom(writesForRetries(count, part.length), 6 * count);
+      const answers = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      // Stopped, or signed out.
+      if (this.#backend !== backend || !active()) return;
+      await save(answers);
+    }
+  }
+
+  async #withRoots(backend: Backend, files: [string, FileEntry][]): Promise<UnidentifiedFile[]> {
     const roots = await backend.rootNames();
-    const files = waiting.map(([id, { rootId, path, durationSeconds }]): UnidentifiedFile => ({
+    return files.map(([id, { rootId, path, durationSeconds }]) => ({
       id,
       rootId,
       rootName: roots.get(rootId) ?? "Library",
       path,
       durationSeconds,
     }));
+  }
+
+  /** Asks Claude what these are, looks the answers up, and finds a title for each. */
+  async #answer(
+    backend: Backend,
+    { sources, country }: Settings,
+    items: QuestionItem[],
+    catalog: TitleFinder,
+    webSeries: Set<string>,
+    active: () => boolean,
+  ) {
+    const questions = Array.from({ length: Math.ceil(items.length / ITEMS_PER_QUESTION) }, (_, n) =>
+      items.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
+    );
+    const answers = (
+      await Promise.all(questions.map((q) => askTwice(backend, q, [...webSeries])))
+    ).flat();
+    const looked: Looked[] = [];
+    for (const [n, item] of items.entries())
+      looked.push({
+        item,
+        answer: answers[n]!,
+        found: await findTitle(sources, item, answers[n]!, country),
+      });
+    if (active()) await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
+    const placed = [];
+    for (const one of looked) {
+      const { item, answer, found } = await withEpisodeTitle(sources, one);
+      const result = await placeItem(item, answer, found, catalog, Date.now());
+      const episodes = result.details && (await episodesFor(sources, result.details));
+      if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
+      placed.push({ ...result, episodes });
+    }
+    return placed;
+  }
+
+  async #identify(backend: Backend, settings: Settings, active: () => boolean): Promise<void> {
+    const { sources } = settings;
+    const library = this.#library!;
+    const waiting = unidentified(library).filter(([id]) => !this.#handled.has(id));
+    if (waiting.length === 0) return;
+    this.#set({ working: "identifying", done: 0, total: waiting.length });
+
+    const files = await this.#withRoots(backend, waiting);
     const catalog = new TitleFinder();
     for (const [id, title] of library.titles) catalog.add(id, title);
     const folders = new SeriesFolders();
@@ -780,34 +1003,15 @@ export class Runner {
       const count = part.reduce((sum, item) => sum + item.files.length, 0);
       // Before asking, so that no answer is wasted.
       this.#needRoom(writesFor(count, part.length), count + part.length);
-      const questions = Array.from(
-        { length: Math.ceil(part.length / ITEMS_PER_QUESTION) },
-        (_, n) => part.slice(n * ITEMS_PER_QUESTION, (n + 1) * ITEMS_PER_QUESTION),
-      );
-      const answers = (
-        await Promise.all(questions.map((q) => askTwice(backend, q, [...webSeries])))
-      ).flat();
       const found: Identified[] = [];
-      const looked: Looked[] = [];
-      for (const [n, item] of part.entries())
-        looked.push({
-          item,
-          answer: answers[n]!,
-          found: await findTitle(sources, item, answers[n]!, country),
-        });
-      if (active())
-        await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
-      for (const one of looked) {
-        const { item, answer, found: match } = await withEpisodeTitle(sources, one);
-        const { details, ...result } = await placeItem(item, answer, match, catalog, Date.now());
-        const episodes = details && (await episodesFor(sources, details));
+      const placed = await this.#answer(backend, settings, part, catalog, webSeries, active);
+      for (const { details, ...result } of placed) {
         const series = details?.filmSeries?.tmdbId;
         const films =
           series && !this.#library?.films.has(series) && !this.#listed.has(series)
             ? { id: series, list: await listOf(sources, series) }
             : null;
         const { titleId, newTitle } = result;
-        if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
         if (newTitle?.kind === "music-video" && newTitle.performer && active() && canReachSongs)
           try {
             result.newTitle = withSong(newTitle, await backend.song(newTitle), Date.now());
@@ -817,7 +1021,7 @@ export class Runner {
             console.warn("Songs cannot be looked up now", error);
             canReachSongs = false;
           }
-        found.push({ ...result, episodes, films });
+        found.push({ ...result, films });
       }
       if (this.#backend === backend) await save(found);
     }
@@ -957,9 +1161,9 @@ export class Runner {
     for (const [n, [titleId, paths]] of wanted.entries()) {
       if (!active()) return;
       this.#needRoom(34, 2);
-      const { name, originalName, englishName } = library.titles.get(titleId)!;
+      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const content = await this.#fromYoutube(() =>
-        findYoutubeList(youtube, [name, originalName, englishName], paths),
+        findYoutubeList(youtube, [name, originalName, englishName, listedName], paths),
       );
       // The others would fail too. They are looked for when the app starts again, or the next day.
       if (content === undefined) return;

@@ -6,6 +6,7 @@ import {
   fileTitle,
   heldEpisodes,
   inListOrder,
+  isAudioFile,
   isExtra,
   kindLabel,
   musicOf,
@@ -44,7 +45,7 @@ import { useCatalog, useRecord } from "./catalog.ts";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
-import { Facts, type Fact } from "./facts.tsx";
+import { AUDIO_ONLY, Facts, type Fact } from "./facts.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { WhoSeesThis } from "./limits.tsx";
 import { SeriesNote } from "./releases.tsx";
@@ -193,6 +194,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
       : item.minimumAge !== null && describeAge(item.minimumAge);
   const facts = [
     kindLabel(item) ?? "Not identified yet",
+    item.isAudioOnly && ({ text: AUDIO_ONLY, isStrong: true } satisfies Fact),
     item.year,
     item.durationSeconds && formatDuration(item.durationSeconds),
     item.kind === "series" &&
@@ -273,6 +275,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
                     </a>
                   ))}
               </div>
+            )}
+            {item.isAudioOnly && (
+              <p className="remark">This is a music file with audio only, so there is no video.</p>
             )}
             {song?.isCover && <p className="remark">About the original song:</p>}
             {record?.overview && <Article text={record.overview} page={song?.page ?? null} />}
@@ -436,9 +441,11 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
 const copyName = (file: CatalogFile): string => file.edition ?? fileTitle(file.path);
 
 function Copies({ files }: { files: CatalogFile[] }) {
-  if (files.length === 0) return null;
+  const [first] = files;
+  if (!first) return null;
+  const one = isAudioFile(first.path) ? "Music file" : "Video";
   return (
-    <FileList title={files.length === 1 ? "Video" : `${files.length} copies`}>
+    <FileList title={files.length === 1 ? one : `${files.length} copies`}>
       {files.map((file) => (
         <FileRow key={file.id} file={file} name={copyName(file)} />
       ))}
@@ -515,6 +522,7 @@ function FileRow({
 }) {
   const facts = [
     date && formatDay(date),
+    isAudioFile(file.path) && AUDIO_ONLY,
     file.durationSeconds && formatDuration(file.durationSeconds),
     quality(file.height),
   ];

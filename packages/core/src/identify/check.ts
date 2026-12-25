@@ -167,15 +167,39 @@ async function findIn(
   return weak;
 }
 
+type Names = Pick<TitleDetails, "name" | "englishName" | "listedName">;
+
+const isInLatinLetters = (language: string) =>
+  new Intl.Locale(language).maximize().script === "Latn";
+
+/**
+ * The names of a show from TVmaze, which lists many under their original name in Latin letters, with
+ * the English one first. Its other names are often not the usual one: Squid Game is also "Round Six"
+ * there. So the name in TMDB decides, which is the original one when TMDB has none in English.
+ */
+export function englishFirst(
+  { name, englishName, language }: Pick<TitleDetails, "name" | "englishName" | "language">,
+  tmdb: Pick<TitleDetails, "name" | "originalName" | "language"> | null,
+): Names {
+  const spoken = language ?? tmdb?.language ?? null;
+  if (spoken === null || spoken === "en") return { name, englishName, listedName: null };
+  let english: string | null = null;
+  if (tmdb && tmdb.name !== tmdb.originalName) english = tmdb.name;
+  // Shows in other letters are listed in English as often as not, and nothing tells which.
+  else if (isInLatinLetters(spoken)) english = englishName;
+  if (english === null) return { name, englishName, listedName: null };
+  return { name: english, englishName: english, listedName: english === name ? null : name };
+}
+
 /** A show from TVmaze, with TMDB's age rating and whatever else TVmaze does not know. */
 const fillGaps = (show: TvmazeDetails, tmdb: TmdbDetails | null): TitleDetails => ({
   ...show,
+  ...englishFirst(show, tmdb),
   ...(tmdb && {
     ref: tmdb.ref,
     posterPath: tmdb.posterPath,
     artPath: tmdb.artPath ?? show.artPath ?? null,
     originalName: tmdb.originalName ?? show.originalName,
-    englishName: show.englishName === show.name ? tmdb.englishName : show.englishName,
     language: show.language ?? tmdb.language,
     year: show.year ?? tmdb.year,
     genres: show.genres.length > 0 ? show.genres : tmdb.genres,

@@ -376,6 +376,9 @@ select {
   color: #1b1822;
   background: var(--on-hero);
 }
+.hero .remark {
+  background: rgb(10 6 16 / 0.36);
+}
 .hero option {
   color: var(--text);
   background: var(--panel);
@@ -1117,6 +1120,15 @@ kbd {
 /* Keeps the picture and the buttons beside the name when the list below it is long. */
 .review > li:has(details[open]) {
   align-items: start;
+}
+.review .buttons {
+  flex-wrap: wrap;
+}
+.try-again {
+  margin: 1rem 0;
+}
+.try-again p {
+  margin: 0.4rem 0;
 }
 .review summary {
   width: fit-content;

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { namedPath } from "../discs.ts";
 import { FILE_ROLES, TITLE_KINDS } from "../format.ts";
+import { isAudioFile } from "../paths.ts";
 import { nameFromPath, parseEpisode } from "./names.ts";
 import type { Choice } from "./choices.ts";
 
@@ -147,6 +148,7 @@ Return exactly one item for every entry, with the same "n":
   - stand-up: a comedy special or a clip of a stand-up comedian
   - home-video: a private recording, such as a family event, a trip or a file named by a camera
   - other: anything else, such as a lecture, a sports match or a web clip that belongs to no series
+  A path that ends in .m4a is music without a picture. Its kind is always music-video and its role "main". The title is the name of the song, without the number of the track, and the performer is often the name of a folder.
 - web: true for a web series, and left out for everything else. ${WEB_SERIES}
 - concert: true for a movie that is a concert, and left out for everything else. ${CONCERT}
 - role: "main" for the video itself, including other cuts and copies. Otherwise the kind of extra: trailer (also teasers and TV spots), featurette, behind-the-scenes (also making-of), deleted-scene, or other-extra (interviews, bloopers, samples).
@@ -218,6 +220,31 @@ export function questionFor(items: QuestionItem[]): string {
   );
 }
 
+const isMusic = ({ files }: QuestionItem) => isAudioFile(files[0]!.path);
+
+/** Music without a picture is a music video, whatever Claude calls it. */
+const asSong = ({
+  title,
+  originalTitle,
+  language,
+  year,
+  performer,
+  edition,
+  choice,
+  confidence,
+}: Answer): Answer => ({
+  kind: "music-video",
+  role: "main",
+  title,
+  originalTitle,
+  language,
+  year,
+  performer,
+  edition,
+  choice,
+  confidence,
+});
+
 /**
  * Pairs answers with items. An item whose answer is missing or malformed gets
  * null, so that one bad entry does not cost the whole batch.
@@ -232,7 +259,7 @@ export function readAnswers(output: unknown, items: QuestionItem[]): (Answer | n
     if (n < 0 || n >= items.length || answers[n]) continue;
     answer.confidence = Math.min(1, Math.max(0, answer.confidence));
     if (answer.year !== undefined && (answer.year < 1870 || answer.year > 2200)) delete answer.year;
-    answers[n] = answer;
+    answers[n] = isMusic(items[n]!) ? asSong(answer) : answer;
   }
   return answers;
 }
@@ -241,7 +268,7 @@ export function readAnswers(output: unknown, items: QuestionItem[]): (Answer | n
 export function answerFromName(file: UnidentifiedFile): Answer {
   const episode = parseEpisode(file.path);
   return {
-    kind: episode ? "series" : "other",
+    kind: isAudioFile(file.path) ? "music-video" : episode ? "series" : "other",
     role: "main",
     title: episode?.group.split("|").at(-1) || nameFromPath(file.path),
     confidence: 0,

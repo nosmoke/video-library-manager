@@ -73,6 +73,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: {
           tmdb: { search: () => Promise.resolve([]) },
@@ -92,6 +93,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     askConcerts: () => Promise.resolve([]),
     setConcerts: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
+    saveNames: () => Promise.resolve(),
+    namesChecked: () => Promise.resolve(),
     webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
@@ -99,6 +102,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     },
     episodes: () => Promise.resolve([]),
     saveNumbers: () => Promise.resolve(),
+    saveRetried: (found) =>
+      Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
     saveStills: () => Promise.resolve(),
     noStill: { has: () => false, add: () => {} },
@@ -223,7 +228,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         country: "US",
         groupWebSeries: false,
         findCovers: false,
-        findConcerts: false,
+        findConcerts: false, findNames: false,
         youtube: null,
         sources: { tmdb: {
           search: (_: string, name: string) =>
@@ -296,6 +301,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources,
       }),
@@ -570,6 +576,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: { tmdb: { films } } as unknown as Sources,
       }),
@@ -612,6 +619,7 @@ test("titles that an older version saved are looked up once more for what is mis
         groupWebSeries: false,
         findCovers: false,
         findConcerts: false,
+        findNames: false,
         youtube: null,
         sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
       }),
@@ -898,6 +906,56 @@ test("concerts are found among the movies once, and only the certain ones are mo
   expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 
+test("series that were identified before get their English names once", async () => {
+  const saveNames = vi.fn<Backend["saveNames"]>(() => Promise.resolve());
+  const namesChecked = vi.fn<Backend["namesChecked"]>(() => Promise.resolve());
+  const ronja = { name: "Ronja the Robber's Daughter", originalName: "山賊", language: "ja" };
+  const details = vi.fn((ref: { id: number }) => Promise.resolve(ref.id === 1 ? ronja : null));
+  const { backend } = fakeBackend({ saveNames, namesChecked });
+  const settings = await backend.settings();
+  backend.settings = () =>
+    Promise.resolve({
+      ...settings,
+      findNames: true,
+      sources: { ...settings.sources, tmdb: { details } } as unknown as Sources,
+    });
+  const known = {
+    people: { directors: [], writers: [], actors: [] },
+    art: { path: null },
+    outline: [],
+  };
+  const series = (name: string, id: number | null, fields: object) =>
+    title(name, {
+      kind: "series", tvmaze: { id: 9 }, tmdb: id && { type: "tv", id, fetchedAt: 1 }, ...known, ...fields,
+    }); // prettier-ignore
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {},
+      {
+        ronja: series("Sanzoku no Musume Ronja", 1, { language: "ja", englishName: "Ronja" }),
+        red: series("Reina Roja", null, { language: "es", englishName: "Red Queen" }),
+        same: series("Dark", 3, { language: "de", englishName: "Dark" }),
+        lost: series("Lost", 4, { language: "en", englishName: "Lost!" }),
+        done: series("Red", 5, { language: "es", englishName: "Red!", listedName: "Rojo" }),
+      },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(details.mock.calls.map(([ref]) => ref.id)).toEqual([1]);
+  expect(saveNames.mock.calls).toEqual([
+    [
+      new Map([
+        ["ronja", ronja],
+        ["red", null],
+      ]),
+    ],
+  ]);
+  expect(namesChecked).toHaveBeenCalledTimes(1);
+});
+
 test("Claude hears the names of the web series, but none that only TMDB gave", async () => {
   const ask = vi.fn<Backend["ask"]>((items) => Promise.resolve(items.map(() => movie("A"))));
   const { backend } = fakeBackend({ ask });
@@ -911,6 +969,7 @@ test("Claude hears the names of the web series, but none that only TMDB gave", a
       {
         w: title("Told by Otters", web),
         both: title("Lantern Reviews", { ...web, tmdb, tvmaze: { id: 7 } }),
+        named: title("Name in TMDB", { ...web, tmdb, tvmaze: { id: 8 }, listedName: "Linterna" }),
         t: title("Only TMDB", { ...web, tmdb }),
         lost: title("Lost", { kind: "series" }),
       },
@@ -918,7 +977,7 @@ test("Claude hears the names of the web series, but none that only TMDB gave", a
     false,
   );
   await runner.start();
-  expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews"]);
+  expect(ask.mock.calls[0]![1]).toEqual(["Told by Otters", "Lantern Reviews", "Linterna"]);
 });
 
 const videosOf = (...names: string[]) =>
@@ -1115,4 +1174,99 @@ test("a missing cover is told apart from an archive that is out of reach", async
   await expect(find([other])).rejects.toMatchObject({ reason: "offline" }); // left alone for a while
   vi.advanceTimersByTime(3_600_000);
   expect(await find([other])).toEqual(other);
+});
+
+/** A library with a review list: a guess, two episodes of a corrected series, and a decided video. */
+const reviewList = () =>
+  library(
+    {
+      a: file("A.mkv", { titleId: "ta", type: "movie", needsReview: true, reviewReason: "unsure" }),
+      b: file("B.mkv", { titleId: "tb", type: "movie", needsReview: true, reviewReason: "unsure" }),
+      fixed: file("Show/Show.S01E01.mkv", { titleId: "right", type: "episode", season: 1, episode: 1 }),
+      late: file("Show/Show.S01E02.mkv", { titleId: "wrong", type: "episode", season: 1, episode: 2, needsReview: true }),
+      done: file("Done.mkv", { titleId: "td", type: "movie" }),
+      new: file("New.mkv"),
+    },
+    {
+      ta: title("A?"), tb: title("B?"), td: title("Done"),
+      right: title("Right", { kind: "series" }), wrong: title("Wrong", { kind: "series" }),
+    },
+  ); // prettier-ignore
+
+test("the review list is tried again, and only what is certain is changed", async () => {
+  const saveRetried = vi.fn<Backend["saveRetried"]>((found) =>
+    Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
+  );
+  const { backend, saved, asked } = fakeBackend({ saveRetried });
+  const ask: Backend["ask"] = (items) => {
+    asked.push(items.map((item) => item.files[0]!.path));
+    return Promise.resolve(
+      items.map((item): Answer => {
+        const isA = item.files[0]!.path === "A.mkv";
+        return { kind: "short", role: "main", title: "Found", confidence: isA ? 0.9 : 0.3 };
+      }),
+    );
+  };
+  const runner = new Runner();
+  runner.connect({ ...backend, ask });
+  runner.update(reviewList(), false);
+  await runner.retry(["b", "a", "late", "done", "gone"]);
+
+  // The series was corrected by a person for another episode, so nothing is asked about it.
+  expect(asked).toEqual([["A.mkv", "B.mkv"]]);
+  const links = saveRetried.mock.calls.flatMap(([found]) => found.flatMap((one) => one.links));
+  expect(links).toMatchObject([
+    { fileId: "late", from: "wrong", siblings: ["late"], link: { titleId: "right", episode: 2 } },
+    { fileId: "a", from: "ta", siblings: ["a"], link: { needsReview: false } },
+  ]);
+  // The new title came from either answer, and is there for the certain one.
+  expect(saveRetried.mock.calls[1]![0][0]!.newTitle).toMatchObject({ name: "Found" });
+  const { retry, working } = runner.getState();
+  expect(retry).toEqual({ waiting: new Set(), done: 5, settled: 2 });
+  // Identification is off, so the new video waits.
+  expect([working, saved]).toEqual([null, []]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(1);
+});
+
+test("a retry waits for Claude's limit, can be stopped, and takes more videos along", async () => {
+  let limited = true;
+  const { backend, asked } = fakeBackend();
+  const runner = new Runner();
+  const ask: Backend["ask"] = (items, webSeries) => {
+    if (limited) return Promise.reject(new IdentifyError("claude-limit", "Limit"));
+    // Chosen while the first one is asked about.
+    if (asked.length === 0) void runner.retry(["b"]);
+    return backend.ask(items, webSeries);
+  };
+  runner.connect({ ...backend, ask });
+  runner.update(reviewList(), false);
+  await runner.retry(["a"]);
+  expect(runner.getState()).toMatchObject({ problem: { reason: "claude-limit" } });
+  expect(runner.getState().retry!.waiting).toEqual(new Set(["a"]));
+  limited = false;
+  await vi.advanceTimersByTimeAsync(31 * 60_000);
+  await vi.waitFor(() => expect(runner.getState().working).toBeNull());
+  expect(asked).toEqual([["A.mkv"], ["B.mkv"]]);
+  expect(runner.getState()).toMatchObject({
+    problem: null,
+    retry: { done: 2, waiting: new Set() },
+  });
+
+  limited = true;
+  await runner.retry(["a"]);
+  await runner.stopRetry();
+  limited = false;
+  await vi.advanceTimersByTimeAsync(31 * 60_000);
+  expect(asked).toHaveLength(2);
+  expect(runner.getState()).toMatchObject({ problem: null, retry: { done: 0 } });
+});
+
+test("with identification on, the review list comes before new videos", async () => {
+  const { backend, asked } = fakeBackend();
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(reviewList(), true);
+  await runner.retry(["a"]);
+  expect(asked).toEqual([["A.mkv"], ["New.mkv"]]);
 });

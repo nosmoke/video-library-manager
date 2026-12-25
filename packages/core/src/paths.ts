@@ -21,6 +21,9 @@ export function toLocalPath(rootLocation: string, storedPath: string): string {
   return `${rootLocation.replace(/[\\/]+$/, "")}\\${inside.replaceAll("/", "\\")}`;
 }
 
+/** Music without a picture, which is shown as a music video. See isWanted in scan.ts. */
+export const isAudioFile = (path: string): boolean => /\.m4a$/i.test(path);
+
 /** Windows ignores case, so compare paths by this and never by the raw text. */
 export function pathKey(storedPath: string): string {
   return storedPath.toLowerCase();

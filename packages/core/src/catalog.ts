@@ -9,6 +9,7 @@ import { isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
+import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
 export interface CatalogFile extends FileEntry {
@@ -28,6 +29,8 @@ export interface Item {
   isWeb: boolean;
   /** A recorded concert, which is of the kind "movie". */
   isConcert: boolean;
+  /** Music without a picture: none of its files is a video. */
+  isAudioOnly: boolean;
   performer: string | null;
   /** The album of a song. */
   album: string | null;
@@ -119,6 +122,7 @@ function fileItem(file: CatalogFile): Item {
     kind: null,
     isWeb: false,
     isConcert: false,
+    isAudioOnly: isAudioFile(file.path),
     performer: null,
     album: null,
     albumYear: null,
@@ -148,6 +152,15 @@ function fileItem(file: CatalogFile): Item {
   };
 }
 
+/** Every name once. Two that differ only in signs or accents count as one. */
+function otherNamesOf({ name, originalName, listedName, englishName }: TitleEntry): string[] {
+  const keyOf = (one: string) => normalizeName(one) || one;
+  const names = new Map([[keyOf(name), name]]);
+  for (const other of [originalName, listedName, englishName])
+    if (other !== null && !names.has(keyOf(other))) names.set(keyOf(other), other);
+  return [...names.values()].slice(1);
+}
+
 function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
@@ -157,10 +170,11 @@ function titleItem(id: string, title: TitleEntry, files: CatalogFile[]): Item {
     target,
     key: targetKey(target),
     name: title.name,
-    otherNames: [title.originalName, title.englishName].filter((name) => name !== null),
+    otherNames: otherNamesOf(title),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
     isConcert: title.kind === "movie" && title.isConcert,
+    isAudioOnly: main.length > 0 && main.every(({ path }) => isAudioFile(path)),
     performer: title.performer,
     album: title.album || null,
     albumYear: title.albumYear,

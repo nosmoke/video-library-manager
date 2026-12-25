@@ -52,6 +52,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   make one title.
 - Each file is read in the transaction that saves its result, and is left alone if it has a title by
   then. A correction therefore always wins.
+- A person can send the review list to Claude again. `saveRetried` then changes only files that still
+  need a review, and removes a guessed title that has no files left.
 - `reviewReason` says why a file with `needsReview` is on the review list, and is null when only an
   older app or nothing knows why. The index stores its position in `REVIEW_REASONS`, so new reasons
   go at the end.
@@ -64,6 +66,11 @@ allowed account can read these counts, so the rules refuse any field that is not
   is in none. Without a `tmdbId`, Claude or a person named it, so group film series by name.
 - `people` is null when nobody looked, and the runner then does so once. A title without known people
   has empty lists. For a series, `writers` are its creators and `directors` is empty.
+- `name` of a series is the English one when there is one, by what TMDB calls it; `englishFirst` decides.
+  `listedName` is then what TVmaze lists it as. For a web series, Claude hears the listed name, because
+  the other can be TMDB's.
+- `namesCheckedAt` in `settings/shared` is null until the runner has looked for English names of the
+  series that were identified before 0.9.23. Only those that change are written.
 - `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
   own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
@@ -166,6 +173,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   version read the file. Each PC opens those once more, and writes only where it finds Atmos.
 - The index holds them in short: `"en 5.1"` or `"en 7.1 Atmos"` for each audio track, and the subtitle languages, with
   `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
+- `files/` also has music without a picture, as `.m4a`, but only with Dolby Atmos or more than two channels.
+  Nothing marks it but its path; see `isAudioFile`. A scan opens the others once, and only this PC
+  remembers them. Its `type` is always `music-video`, and no subtitle file belongs to it. Apps before
+  0.9.24 do not list these files, so a scan by one of them makes them `missing` until a newer app scans.
 - Several PCs may scan one folder at once. A scan plans its changes from the library as it was when it
   began, and `checkChange` compares each with the index again in the transaction that saves it. What
   another PC has done meanwhile is left alone.
