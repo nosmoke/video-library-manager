@@ -28,7 +28,7 @@ import { usePosterColors } from "./page-colors.ts";
 import { Poster, colorWithoutPoster, itemHref } from "./poster.tsx";
 import { followItems } from "./profiles.ts";
 import { currentStep, go, href, replace, type Route } from "./route.ts";
-import { Icon } from "./shell.tsx";
+import { Icon, useIsPhone } from "./shell.tsx";
 import { formatNumber } from "./text.ts";
 import { ItemActions } from "./watching-parts.tsx";
 import { isStarted, useWatching } from "./watching.ts";
@@ -141,13 +141,14 @@ export function PickPage({ route }: { route: Route }) {
   const item = items[drawn?.chosen ?? 0] ?? null;
   const shown = turn ? (before[turn.before?.chosen ?? 0] ?? null) : item;
 
+  const isPhone = useIsPhone();
   const spin = useCallback(() => {
     if (!pool) return;
     const [first, ...others] = draw(pool, REELS, recent);
     const next = first ? [...others.slice(0, 1), first, ...others.slice(1)] : [];
     const keys = next.map(({ key }) => key);
     recent = [...recent.filter((key) => !keys.includes(key)), ...keys].slice(-MOST_RECENT);
-    prepareArt(first ? [first, ...others] : []);
+    prepareArt(first ? [first, ...others] : [], isPhone);
     setDirection("up");
     setDrawn({ by, keys, chosen: Math.max(0, next.indexOf(first!)) });
     if (calm.matches || !first) {
@@ -167,7 +168,7 @@ export function PickPage({ route }: { route: Route }) {
           : Array.from({ length: count }, (_, i) => pictured[(i + reel * 5) % pictured.length]!),
       ),
     }));
-  }, [pool, by, drawn]);
+  }, [pool, by, drawn, isPhone]);
 
   // The first draw, and a new one when what was drawn no longer fits the choices.
   const isStale = pool !== null && (drawn?.by !== by || (!item && pool.length > 0));

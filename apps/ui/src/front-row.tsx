@@ -14,7 +14,7 @@ import {
   type PointerEvent,
 } from "react";
 import { isTyping, useOpenItem } from "./actions.ts";
-import { Art, hasArt, prepareArt } from "./art.tsx";
+import { Art, prepareArt, showsArt } from "./art.tsx";
 import { AUDIO_ONLY, Facts } from "./facts.tsx";
 import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -101,7 +101,10 @@ export function FrontRow({
     useMemo(() => [item], [item]),
     true,
   );
-  useEffect(() => prepareArt([items[at + 1], items[at - 1], items[at + 2]]), [items, at]);
+  useEffect(
+    () => prepareArt([items[at + 1], items[at - 1], items[at + 2]], isPhone),
+    [items, at, isPhone],
+  );
 
   const flick = useCallback(
     (by: number) => {
@@ -190,7 +193,7 @@ export function FrontRow({
   return (
     <section
       ref={stage.ref}
-      className={hasArt(item) ? "front-row" : "front-row without-art"}
+      className={showsArt(item, isPhone) ? "front-row" : "front-row without-art"}
       {...stage.touch}
     >
       <h1 className="unseen">{title}</h1>
