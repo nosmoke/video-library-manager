@@ -12,6 +12,7 @@ import {
   answerFromName,
   groupItems,
   episodeByTitle,
+  sharedEndings,
   episodesFor,
   fetchAgain,
   findYoutubeList,
@@ -785,9 +786,10 @@ export class Runner {
       this.#needRoom(writesFor(files.length, 0), files.length + 1);
       const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const episodes = await backend.episodes(titleId);
+      const endings = sharedEndings(files.map(([, { path }]) => path));
       const found = files.flatMap(([fileId, file]): Numbered[] => {
         const names = [name, originalName, englishName, listedName];
-        const number = episodeByTitle(file.path, names, episodes, file);
+        const number = episodeByTitle(file.path, names, episodes, file, endings);
         const isKnown = number?.season === file.season && number?.episode === file.episode;
         return number && !(isKnown && !file.needsReview) ? [{ fileId, titleId, ...number }] : [];
       });

@@ -644,6 +644,31 @@ test("titles that an older version saved are looked up once more for what is mis
   ]);
 });
 
+test("words that many files of a series have after the title are left out", async () => {
+  const names = ["The Big Day", "Rain", "Kite", "Harbor", "Snowfall", "Lantern"];
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({
+    episodes: () =>
+      Promise.resolve([{ season: 1, episode: 3, name: "The Big Day" }] as Awaited<
+        ReturnType<Backend["episodes"]>
+      >),
+    saveNumbers,
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  const files = Object.fromEntries(
+    names.map((name) => [
+      name,
+      file(`${name} in 9 Minutes, Told by Cats.mkv`, { titleId: "show", type: "episode" }),
+    ]),
+  );
+  runner.update(library(files, { show: title("Show", { kind: "series" }) }), false);
+  await runner.start();
+  expect(saveNumbers.mock.calls).toEqual([
+    [[{ fileId: "The Big Day", titleId: "show", season: 1, episode: 3 }]],
+  ]);
+});
+
 test("episodes that were identified before get their numbers from their titles, once", async () => {
   const episodes = vi.fn<Backend["episodes"]>(() =>
     Promise.resolve([

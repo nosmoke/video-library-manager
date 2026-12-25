@@ -116,7 +116,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   episodes. If nothing fits, Claude reads the path once more. That second answer needs a fitting
   length or episodes, or else a review.
 - An episode without numbers in its file name is found by its title in the show's list. Such a match wins
-  over numbers from Claude, never over the file name's or a person's, and equal titles go to review.
+  over numbers from Claude, never over the file name's or a person's, and equal titles go to review. Since
+  0.9.26, "Show in Title" is such a name too, and where seasons are years, the year that ends the file name
+  limits the choice to its season. An ending of three words or more that at least five files of the show
+  have after different titles is left out, unless a title in the list ends with it.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
