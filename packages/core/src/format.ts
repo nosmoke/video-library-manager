@@ -595,6 +595,8 @@ export const localSettingsSchema = z.looseObject({
       /** Empty means "find the preset where it is normally installed". */
       path: z.string().default(""),
       arguments: z.array(z.string()).default([]),
+      /** The full screen option was put in `arguments` once, so it is not added again. */
+      fullScreenAdded: z.boolean().optional(),
     })
     .default({ preset: "mpc", path: "", arguments: [] }),
   identification: z

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { reportFailure } from "./notices.tsx";
 import { native } from "./platform.ts";
+import { choosePreset, chooseProgram } from "./players.ts";
 import { changeSharedSettings } from "./shared-settings.ts";
 import { useWatching } from "./watching.ts";
 
@@ -26,8 +27,8 @@ export function PlayerSettings() {
   const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
   /** Undefined while it is still looking. */
   const found = search?.preset === player.preset ? search.path : undefined;
-  const change = (part: Partial<Player>) =>
-    updateLocalSettings((now) => ({ player: { ...now.player, ...part } }));
+  const change = (next: (now: Player) => Player) =>
+    updateLocalSettings((now) => ({ player: next(now.player) }));
 
   useEffect(() => {
     let current = true;
@@ -43,7 +44,7 @@ export function PlayerSettings() {
 
   async function pick() {
     const path = await native.pickProgram();
-    if (path) change({ path });
+    if (path) change((now) => chooseProgram(now, path));
   }
 
   return (
@@ -54,9 +55,8 @@ export function PlayerSettings() {
         Player
         <select
           value={player.preset}
-          // A path or an option of one player means nothing to another.
           onChange={(event) =>
-            change({ preset: event.target.value as Player["preset"], path: "", arguments: [] })
+            change((now) => choosePreset(now, event.target.value as Player["preset"]))
           }
         >
           {Object.entries(PRESETS).map(([preset, name]) => (
@@ -90,7 +90,9 @@ export function PlayerSettings() {
           Choose program…
         </button>
         {player.path && player.preset !== "custom" && (
-          <button onClick={() => change({ path: "" })}>Find it automatically</button>
+          <button onClick={() => change((now) => chooseProgram(now, ""))}>
+            Find it automatically
+          </button>
         )}
       </div>
       <details>
@@ -98,13 +100,17 @@ export function PlayerSettings() {
         <label className="field">
           One option on each line. The video goes last, or where you write {"{file}"}.
           <textarea
-            key={player.preset}
+            key={[player.preset, ...player.arguments].join("\n")}
             rows={3}
             spellCheck={false}
             defaultValue={player.arguments.join("\n")}
-            onBlur={(event) => change({ arguments: toLines(event.target.value) })}
+            onBlur={({ target }) => change((now) => ({ ...now, arguments: toLines(target.value) }))}
           />
         </label>
+        <p>
+          MPC, VLC, mpv and SMPlayer get their option for full screen here by themselves. Delete it
+          to start in a window.
+        </p>
       </details>
     </section>
   );

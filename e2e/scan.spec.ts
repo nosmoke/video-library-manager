@@ -141,17 +141,26 @@ test("the media player of this PC is chosen in Settings", async ({ page }) => {
   await expect(path).toHaveText("Found at C:\\mpc.exe");
   await page.getByText("Extra options for the player").click();
   const options = page.getByLabel(/^One option on each line/);
-  await options.fill("/fullscreen");
+  await expect(options).toHaveValue("/fullscreen");
+  await options.fill("/close");
   await options.blur();
   await page.reload();
   await openPage(page, "Settings");
   const player = page.getByRole("combobox", { name: "Player" });
   await expect(player).toHaveValue("mpc");
-  await expect(options).toHaveValue("/fullscreen");
+  await expect(options).toHaveValue("/close");
+  // Deleted for good.
+  await page.getByText("Extra options for the player").click();
+  await options.fill("");
+  await options.blur();
+  await page.reload();
+  await openPage(page, "Settings");
+  await expect(player).toHaveValue("mpc");
+  await expect(options).toHaveValue("");
 
   await player.selectOption("vlc");
   await expect(path).toHaveText("Found at C:\\vlc.exe");
-  await expect(options).toHaveValue("");
+  await expect(options).toHaveValue("--fullscreen");
 });
 
 test("the usage counts match what the database received", async ({ page }) => {
