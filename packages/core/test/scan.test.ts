@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   isUnchanged,
+  isWanted,
   newFileId,
   packFileEntry,
   placeKey,
@@ -236,6 +237,29 @@ test("a file is opened again only after its size or time changed", () => {
   expect(isUnchanged(listed, undefined)).toBe(false);
   expect(isUnchanged({ ...listed, modifiedAt: 6 }, facts("x"))).toBe(false);
   expect(isUnchanged({ ...listed, size: 2 }, facts("x"))).toBe(false);
+});
+
+test("music without a picture counts only with surround sound or Dolby Atmos", () => {
+  const track = { language: null, codec: null, title: null };
+  const wanted = (path: string, ...sounds: [channels: number | null, atmos?: boolean][]) =>
+    isWanted(path, {
+      ...facts("x"),
+      tracks: {
+        audio: sounds.map(([channels, atmos = false]) => ({ ...track, channels, atmos })),
+        subtitles: [],
+      },
+    });
+  expect(wanted("a.m4a", [6, true])).toBe(true);
+  expect(wanted("a.M4A", [null, true])).toBe(true);
+  expect(wanted("a.m4a", [6])).toBe(true);
+  expect(wanted("a.m4a", [2], [8])).toBe(true);
+  expect(wanted("a.m4a", [2])).toBe(false);
+  expect(wanted("a.m4a", [null])).toBe(false);
+  expect(wanted("a.m4a")).toBe(false);
+  expect(isWanted("a.m4a", { ...facts("x"), tracks: null })).toBe(false);
+  // It could not be opened, so a known one must not count as gone.
+  expect(isWanted("a.m4a", undefined)).toBe(true);
+  expect(wanted("a.mkv", [2])).toBe(true);
 });
 
 test("an index entry survives being changed by a scan", () => {

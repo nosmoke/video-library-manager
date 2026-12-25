@@ -180,6 +180,23 @@ describe("questions and answers", () => {
     ]);
   });
 
+  test("music without a picture is a music video, whatever Claude says", () => {
+    const items = groupItems([file("Ada Reed/01x02 Snow.m4a"), file("Ada Reed/01x03 Rain.m4a")]);
+    expect(items).toHaveLength(2);
+    const answer = {
+      kind: "series", web: true, role: "other-extra", title: "Snow", performer: "Ada Reed",
+      season: 1, episode: 2, label: "Snow", confidence: 0.9,
+    }; // prettier-ignore
+    expect(readAnswers({ items: [{ n: 0, ...answer }] }, items)).toEqual([
+      { kind: "music-video", role: "main", title: "Snow", performer: "Ada Reed", confidence: 0.9 },
+      null,
+    ]);
+    expect(answerFromName(items[1]!.files[0]!)).toMatchObject({
+      kind: "music-video",
+      title: "01x03 Rain",
+    });
+  });
+
   test("a malformed answer costs only its own item", () => {
     const items = groupItems([file("a.mkv"), file("b.mkv"), file("c.mkv")]);
     const good = { kind: "movie", role: "main", title: "A", confidence: 3, year: 3 };

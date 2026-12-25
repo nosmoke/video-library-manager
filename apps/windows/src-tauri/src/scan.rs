@@ -22,6 +22,8 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "mov", "mp4", "mpe", "mpeg", "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob",
     "webm", "wmv", "wtv",
 ];
+/// Music, which the interface leaves out unless it has more than stereo sound. That takes opening it.
+const AUDIO_EXTENSIONS: &[&str] = &["m4a"];
 const SUBTITLE_EXTENSIONS: &[&str] = &[
     "ass", "idx", "smi", "srt", "ssa", "sub", "sup", "ttml", "vtt",
 ];
@@ -109,6 +111,10 @@ fn is_video(name: &str) -> bool {
     has_extension(name, VIDEO_EXTENSIONS)
 }
 
+fn is_audio(name: &str) -> bool {
+    has_extension(name, AUDIO_EXTENSIONS)
+}
+
 fn is_subtitle(name: &str) -> bool {
     has_extension(name, SUBTITLE_EXTENSIONS)
 }
@@ -175,7 +181,7 @@ fn list_folder(
                 }
             }
             folders.push((entry.path(), path));
-        } else if kind.is_file() && is_video(name) && !is_part(name) {
+        } else if kind.is_file() && (is_video(name) || is_audio(name)) && !is_part(name) {
             let metadata = entry.metadata()?;
             if metadata.len() > 0 {
                 listing.files.push(ListedFile {
@@ -513,13 +519,15 @@ mod tests {
     }
 
     #[test]
-    fn lists_videos_in_any_language_and_nothing_else() {
+    fn lists_videos_and_music_in_any_language_and_nothing_else() {
         let root = tempfile::tempdir().unwrap();
         for name in [
             "Movies/Up (2009)/Up.MKV",
             "סרטים/הסרט שלי.mp4",
             "日本語/映画 🎬.avi",
             "Series/Café/S01E01.ts",
+            "Music/01 Song.M4A",
+            "Music/02 Song.mp3",
             "notes.txt",
             "Movies/._Up.mkv",
             "$RECYCLE.BIN/old.mkv",
@@ -533,6 +541,7 @@ mod tests {
             paths(&listing),
             [
                 "Movies/Up (2009)/Up.MKV",
+                "Music/01 Song.M4A",
                 "Series/Café/S01E01.ts",
                 "סרטים/הסרט שלי.mp4",
                 "日本語/映画 🎬.avi",
