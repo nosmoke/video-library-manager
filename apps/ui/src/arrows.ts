@@ -5,6 +5,7 @@
  */
 import { useEffect } from "react";
 import { isTyping } from "./actions.ts";
+import { clickFor } from "./move-sound.ts";
 
 type Direction = "up" | "down" | "left" | "right";
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
@@ -189,7 +190,9 @@ export function useArrowKeys(): void {
       if (!direction || isOwnKey(active, direction)) return;
       // Where there is nothing to move to, the key scrolls the page as usual. In a field it would
       // change the value.
-      if (move(direction) || active instanceof HTMLSelectElement || isTyping(active))
+      const hasMoved = move(direction);
+      if (hasMoved) clickFor(event);
+      if (hasMoved || active instanceof HTMLSelectElement || isTyping(active))
         event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
