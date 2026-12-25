@@ -25,7 +25,8 @@ import { can, native } from "../platform.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { findCover } from "./covers.ts";
-import { askClaude, askClaudeAgain, askConcerts, askWebSeries } from "./ask-claude.ts";
+import { askClaude, askClaudeAgain, askConcerts, askPages, askWebSeries } from "./ask-claude.ts";
+import { findInVideo, findOnWeb, isReachable } from "./pictures.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
 import {
@@ -38,6 +39,7 @@ import {
   saveNames,
   saveNewTitles,
   saveNumbers,
+  savePictures,
   saveRefreshed,
   saveRetried,
   saveSongs,
@@ -138,6 +140,12 @@ function backendFor(store: Store): Backend {
     },
     saveStills: (stills) => saveStills(store, stills),
     noStill: noStillList(),
+    isReachable,
+    // With an API key, each search would cost money. A Claude plan includes them.
+    findPages: async (titles) => ((await native.hasClaudeApiKey()) ? null : askPages(titles)),
+    webPictures: findOnWeb,
+    videoPictures: findInVideo,
+    savePictures: (found) => savePictures(store, found),
     async song(title) {
       try {
         const details = await wikipedia.song(title);

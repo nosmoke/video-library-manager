@@ -70,11 +70,18 @@ fn find_claude() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// No tools, no settings, no plugins and no saved conversation: file names come
-/// from anywhere, and the only thing an answer can do is be read by this app.
+/// No settings, no plugins and no saved conversation, and no tools except a
+/// search of the web where the question needs it: file names come from anywhere,
+/// and the only thing an answer can do is be read by this app.
 /// Keep this the same as in scripts/accuracy.ts.
-fn arguments<'a>(model: &'a str, instructions: &'a str, schema: &'a str) -> [&'a str; 18] {
-    [
+fn arguments<'a>(
+    model: &'a str,
+    instructions: &'a str,
+    schema: &'a str,
+    search: bool,
+) -> Vec<&'a str> {
+    let tools = if search { "WebSearch" } else { "" };
+    let mut arguments = vec![
         "-p",
         "--output-format",
         "json",
@@ -83,7 +90,7 @@ fn arguments<'a>(model: &'a str, instructions: &'a str, schema: &'a str) -> [&'a
         "--effort",
         "low",
         "--tools",
-        "",
+        tools,
         "--strict-mcp-config",
         "--setting-sources",
         "",
@@ -93,7 +100,12 @@ fn arguments<'a>(model: &'a str, instructions: &'a str, schema: &'a str) -> [&'a
         "--json-schema",
         schema,
         "--disable-slash-commands",
-    ]
+    ];
+    if search {
+        // Nobody is there to allow it.
+        arguments.extend(["--allowedTools", tools]);
+    }
+    arguments
 }
 
 /// Returns what Claude Code prints: one JSON object, also when it failed.
@@ -104,6 +116,7 @@ pub async fn ask_claude(
     instructions: String,
     schema: String,
     question: String,
+    search: bool,
 ) -> Result<String, String> {
     let program = find_claude().ok_or(NOT_INSTALLED)?;
     // An empty folder of its own, so that no project's files or settings apply.
@@ -117,7 +130,7 @@ pub async fn ask_claude(
     let mut command = Command::new(program);
     command
         .current_dir(folder)
-        .args(arguments(&model, &instructions, &schema))
+        .args(arguments(&model, &instructions, &schema, search))
         // Otherwise a key meant for other programs would be used, and billed,
         // in place of the person's plan.
         .env_remove("ANTHROPIC_API_KEY")
@@ -180,6 +193,20 @@ mod tests {
                 home.join(".local/bin").join(&name)
             ]
         );
+    }
+
+    #[test]
+    fn only_a_search_gets_a_tool_and_only_that_one() {
+        let tools = |search| {
+            let all = arguments("haiku", "", "{}", search);
+            let after = |name: &str| {
+                let at = all.iter().position(|one| *one == name)?;
+                Some(all[at + 1])
+            };
+            (after("--tools"), after("--allowedTools"))
+        };
+        assert_eq!(tools(false), (Some(""), None));
+        assert_eq!(tools(true), (Some("WebSearch"), Some("WebSearch")));
     }
 
     #[tokio::test]

@@ -379,7 +379,7 @@ export function restoreSteps(store: Store, plan: RestorePlan): Step[] {
         const changes = new Map<string, Record<string, unknown>>();
         for (const id of part) {
           if (used.has(id)) continue;
-          for (const kind of ["titles", "episodes", "youtube"])
+          for (const kind of ["titles", "episodes", "youtube", "pictures"])
             transaction.delete(at(store, kind, id));
           changes.set(shardOf(id), { ...changes.get(shardOf(id)), [id]: deleteField() });
         }

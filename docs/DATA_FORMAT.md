@@ -17,6 +17,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `index/{00–31}`                | The compact index of all titles and files                                                           |
 | `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
+| `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
 | `profiles/{id}/items/{target}` | Favorite, wishlist, rating, watched marks and stops for one title                                   |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
@@ -138,6 +139,15 @@ allowed account can read these counts, so the rules refuse any field that is not
   see the titles and years that TMDB found. `youtubeKey` is there for the same reason, and
   so is `tvdbKey`, which only the Windows app uses.
 - Only one file of a title without a poster gets a still image.
+- `picture` of a title is null until the runner has looked for a good picture in place of a poster, on the
+  web and in the video. The one that is shown is saved as the still image, `thumbnails/{fileId}`, so older
+  apps show it too. Which file that is follows from the paths; the catalog and `wantPictures` must agree.
+- With several pictures, `picture.state` is `review` and all of them are in `pictures/{titleId}`, up to
+  250 KB in one record. It is removed when a person chooses. `none` means that nothing was found or that
+  a person wants no picture. A person's choice is in `userFields` as `picture`.
+- Devices keep still images. `picture.changedAt`, also in the index, tells that the one they have is old,
+  so it changes with each new picture, by at least a second.
+- A title whose picture is gone, for example after a backup was restored, is looked up again.
 
 ## Ignored videos
 
@@ -270,7 +280,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Settings are in it only when `BACKUP_SETTINGS` lists them, so that a new key or password is never in a
   file by mistake. Think of that list when adding a setting, and of `backup-records.ts` when adding a
   collection.
-- Not in it: keys, the PIN, `youtube/` (which may be kept for only 30 days), `thumbnails/`, `devices/`,
+- Not in it: keys, the PIN, `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
   `usage/`, and the index, which is made again from the records.
 - `planRestore` compares the backup with the index, so that only what differs is written. Running it
   again after an interruption therefore does only the rest. Keep it that way.

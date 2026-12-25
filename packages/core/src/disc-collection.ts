@@ -145,6 +145,7 @@ export interface DiscGroup {
   year: number | null;
   posterPath: string | null;
   stillFrom: string | null;
+  stillChangedAt: number;
   /** Its page in the library, also when only a trailer or a mark is there. */
   item: Item | null;
   /** The video itself is in the library too. */
@@ -303,6 +304,7 @@ export function groupDiscs(
       year: item ? item.year : shown.year,
       posterPath: item?.posterPath ?? shown.posterPath,
       stillFrom: item?.stillFrom ?? null,
+      stillChangedAt: item?.stillChangedAt ?? 0,
       item,
       isVideo,
       tmdb: shown.tmdb,

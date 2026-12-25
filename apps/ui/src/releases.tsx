@@ -364,7 +364,7 @@ function OtherMovieCard({ movie, more }: { movie: OtherMovie; more: string }) {
       aria-label={`${name}, ${more}, opens TMDB`}
     >
       <span className="card-image">
-        <Poster item={{ key: `m${id}`, name, posterPath, stillFrom: null }} />
+        <Poster item={{ key: `m${id}`, name, posterPath, stillFrom: null, stillChangedAt: 0 }} />
         <span className="badge">Not in library</span>
       </span>
       <span className="card-name" dir="auto">

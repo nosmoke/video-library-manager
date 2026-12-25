@@ -20,6 +20,7 @@ import {
   targetKey,
   TITLE_CONFIDENCE,
   titleSchema,
+  unpackTitle,
   watchedAt,
   withoutDetails,
   withSong,
@@ -30,6 +31,7 @@ import {
   type EpisodeNumber,
   type FileLink,
   type FilmList,
+  type NewPicture,
   type ProfileItem,
   type Stop,
   type Rating,
@@ -771,6 +773,7 @@ export async function saveGrouped(
           .every((one) => from.get(one.fileId) !== id);
         if (!emptied.has(id) || kept.has(id) || !isLast) continue;
         transaction.delete(at(store, "titles", id));
+        transaction.delete(at(store, "pictures", id));
         index.title(id, null);
       }
       moveMarks(transaction, store, marks, moves, now);
@@ -861,6 +864,7 @@ export async function saveRetried(
         // Another video in this part may have got this very title.
         if (!isEmptied || newIds.includes(id)) continue;
         transaction.delete(at(store, "titles", id));
+        if (oldTitles.get(id)?.picture) transaction.delete(at(store, "pictures", id));
         if (oldTitles.get(id)?.kind === "series") {
           transaction.delete(at(store, "episodes", id));
           transaction.delete(at(store, "youtube", id));
@@ -911,6 +915,7 @@ export async function removeIfUnused(store: Store, titleId: string): Promise<voi
   if (isKept) return;
   await runTransaction(store.db, async (transaction) => {
     transaction.delete(at(store, "titles", titleId));
+    transaction.delete(at(store, "pictures", titleId));
     transaction.delete(at(store, "episodes", titleId));
     transaction.delete(at(store, "youtube", titleId));
     const index = new IndexChanges();
@@ -947,6 +952,155 @@ export async function saveStills(
       const change = { hasThumbnail: true, updatedAt: now };
       transaction.set(at(store, "files", fileId), change, { merge: true });
       index.file(fileId, { ...file, ...change });
+    }
+    index.write(transaction, store);
+  });
+}
+
+/** What was found for a title without a poster. */
+export interface FoundPictures {
+  titleId: string;
+  /** The file that has the still image of this title, or gets one. */
+  fileId: string;
+  pictures: NewPicture[];
+  /** The position of the one to show. Null when nothing was found. */
+  chosen: number | null;
+}
+
+/** Writes needed for one call of savePictures, at most. */
+export const writesForPictures = (titles: number): number => 4 * titles + 32;
+
+const hasPoster = (title: Title) => unpackTitle(packTitle(title)).posterPath !== null;
+
+/** Later than before, or the index, which has only whole seconds, would not show the change. */
+const nextChange = (title: Title, now: number) =>
+  Math.max(now, (title.picture?.changedAt ?? 0) + 1000);
+
+/** Shows the chosen picture of each title, and keeps the others until a person has looked. */
+export async function savePictures(
+  store: Store,
+  found: FoundPictures[],
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const [files, titles] = await Promise.all([
+      readFiles(
+        transaction,
+        store,
+        found.map(({ fileId }) => fileId),
+      ),
+      Promise.all(found.map(({ titleId }) => transaction.get(at(store, "titles", titleId)))),
+    ]);
+    const index = new IndexChanges();
+    let hasChanges = false;
+    for (const [i, { titleId, fileId, pictures, chosen }] of found.entries()) {
+      const title = titleSchema.safeParse(titles[i]!.data()).data;
+      const file = files.get(fileId);
+      // Corrected or removed meanwhile.
+      if (!title || file?.titleId !== titleId || hasPoster(title)) continue;
+      // Another PC was faster, and a person has chosen since.
+      if (title.userFields.includes("picture") && file.hasThumbnail) continue;
+      const changedAt = nextChange(title, now);
+      const picture = chosen === null ? undefined : pictures[chosen];
+      if (picture)
+        writeStill(transaction, store, index, fileId, file, {
+          ...picture,
+          image: Bytes.fromBase64String(picture.jpegBase64),
+          at: changedAt,
+        });
+      const isOpen = pictures.length > 1;
+      const state = isOpen ? "review" : picture || file.hasThumbnail ? "settled" : "none";
+      const change = {
+        picture: { state, changedAt } as const,
+        userFields: title.userFields.filter((field) => field !== "picture"),
+        updatedAt: now,
+      };
+      transaction.set(at(store, "titles", titleId), change, { merge: true });
+      index.title(titleId, { ...title, ...change });
+      if (isOpen)
+        transaction.set(at(store, "pictures", titleId), {
+          createdAt: now,
+          chosen,
+          options: pictures.map(({ from, page, seconds, width, height, jpegBase64 }) => ({
+            from, page, seconds, width, height, image: Bytes.fromBase64String(jpegBase64),
+          })), // prettier-ignore
+        });
+      hasChanges = true;
+    }
+    if (hasChanges) index.write(transaction, store);
+  });
+}
+
+function writeStill(
+  transaction: Transaction,
+  store: Store,
+  index: IndexChanges,
+  fileId: string,
+  file: VideoFile,
+  { width, height, image, at: now }: { width: number; height: number; image: Bytes; at: number },
+): void {
+  const meta = { mime: "image/jpeg", width, height, createdAt: now };
+  transaction.set(at(store, "thumbnails", fileId), { ...meta, image });
+  if (file.hasThumbnail) return;
+  const change = { hasThumbnail: true, updatedAt: now };
+  transaction.set(at(store, "files", fileId), change, { merge: true });
+  index.file(fileId, { ...file, ...change });
+}
+
+/** What a person chose for a title: a picture, or null for none. */
+export async function choosePicture(
+  store: Store,
+  titleId: string,
+  fileId: string,
+  picture: { width: number; height: number; image: Bytes } | null,
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const [files, record] = await Promise.all([
+      readFiles(transaction, store, [fileId]),
+      transaction.get(at(store, "titles", titleId)),
+    ]);
+    const title = titleSchema.safeParse(record.data()).data;
+    const file = files.get(fileId);
+    if (!title || file?.titleId !== titleId)
+      throw new Error("This video was changed on another device. Open this page again.");
+    const index = new IndexChanges();
+    const changedAt = nextChange(title, now);
+    if (picture) writeStill(transaction, store, index, fileId, file, { ...picture, at: changedAt });
+    const change = {
+      picture: { state: picture ? "settled" : "none", changedAt } as const,
+      userFields: [...new Set([...title.userFields, "picture"])],
+      updatedAt: now,
+    };
+    transaction.set(at(store, "titles", titleId), change, { merge: true });
+    index.title(titleId, { ...title, ...change });
+    transaction.delete(at(store, "pictures", titleId));
+    index.write(transaction, store);
+  });
+}
+
+/** A person agrees with the pictures that these titles have now. */
+export async function keepPictures(
+  store: Store,
+  titleIds: string[],
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      titleIds.map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const [i, id] of titleIds.entries()) {
+      const title = titleSchema.safeParse(records[i]!.data()).data;
+      if (title?.picture?.state !== "review") continue;
+      const change = {
+        picture: { ...title.picture, state: "settled" as const },
+        userFields: [...new Set([...title.userFields, "picture"])],
+        updatedAt: now,
+      };
+      transaction.set(at(store, "titles", id), change, { merge: true });
+      index.title(id, { ...title, ...change });
+      transaction.delete(at(store, "pictures", id));
     }
     index.write(transaction, store);
   });

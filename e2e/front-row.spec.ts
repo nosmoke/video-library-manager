@@ -93,6 +93,25 @@ test("a section opens in full screen, and the keys go through titles and rows", 
   await expect(now(page)).toHaveText("Dogwood");
 });
 
+test("a phone shows the poster of a title that also has a wide picture", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a wide window has room for the picture");
+  await page.goto("/#/movies");
+  await page.getByRole("tab", { name: "A to Z" }).tap();
+  await expect(now(page)).toHaveText("Alder");
+  const { keyboard } = page;
+  await keyboard.press("ArrowRight");
+  await expect(now(page)).toHaveText("Birch");
+  await expect(page.locator(".own-poster img").last()).toHaveAttribute("src", /\/poster1\.jpg$/);
+  await expect(page.locator('main img[src*="/art"]')).toHaveCount(0);
+  await page.getByRole("link", { name: "About" }).tap();
+  await expect(page.getByRole("heading", { name: "Birch", level: 1 })).toBeVisible();
+  await expect(page.locator(".title-page > header .poster")).toBeVisible();
+  await expect(page.locator('main img[src*="/art"]')).toHaveCount(0);
+});
+
 test("a phone shows the whole poster between the top bar and the name", async ({
   page,
   isMobile,
@@ -267,9 +286,13 @@ test.describe("with motion", () => {
   });
 });
 
-test("the page of a title with artwork can be used, also after scrolling", async ({ page }) => {
+test("the page of a title with artwork can be used, also after scrolling", async ({
+  page,
+  isMobile,
+}) => {
   await page.goto("/#/title/birch");
-  await expect(page.locator(".with-art")).toBeVisible();
+  await expect(page.locator(".item-actions")).toBeVisible();
+  await expect(page.locator(".with-art")).toHaveCount(isMobile ? 0 : 1);
   const favorite = page.locator(".item-actions").getByRole("button", { name: "Favorite" });
   await favorite.click();
   await expect(favorite).toHaveAttribute("aria-pressed", "true");

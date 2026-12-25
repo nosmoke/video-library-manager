@@ -21,6 +21,8 @@ export function startApp(from: "VLM_WINDOWS_APP" | "VLM_WINDOWS_TEST_APP" = "VLM
     const app = process.env[from];
     if (!app) throw new Error(`Set ${from} to the path of the built app`);
     isClosing = false;
+    // The first web view on a new machine often takes 15 seconds, and on a slow one more than 25.
+    test.setTimeout(90_000);
     running = spawn(app, {
       env: {
         ...process.env,
@@ -48,7 +50,7 @@ export function startApp(from: "VLM_WINDOWS_APP" | "VLM_WINDOWS_TEST_APP" = "VLM
         throw new Error("The app has no page yet");
       }
       page = first;
-    }).toPass({ timeout: 25_000 });
+    }).toPass({ timeout: 60_000 });
     browser.once("disconnected", () => tell("The web view was disconnected"));
     page.once("crash", () => tell("The page crashed"));
     // The page exists before its content does.

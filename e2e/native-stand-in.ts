@@ -70,6 +70,9 @@ export async function standInForNative(
   };
   const commands: Record<string, (args: Arguments) => unknown> = {
     computer_name: () => name,
+    read_frames: () => [],
+    pictures_at: () => [],
+    web_pictures: () => [],
     pick_folder: nextFolder,
     async list_videos({ folder }) {
       const entries = await readdir(folder, { recursive: true, withFileTypes: true });

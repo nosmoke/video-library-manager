@@ -5,6 +5,8 @@ import {
   type ListedFile,
   type LocalSettings,
   type PlaybackReport,
+  type TextLine,
+  type VideoMoment,
 } from "@vlm/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,6 +44,8 @@ export const native = {
     instructions: string;
     schema: string;
     question: string;
+    /** Whether Claude may search the web for the answer. */
+    search: boolean;
   }) => invoke<string>("ask_claude", question),
   hasClaudeApiKey: () => invoke<boolean>("has_claude_api_key"),
   /** Kept in Windows Credential Manager. Null removes it. */
@@ -49,6 +53,20 @@ export const native = {
   /** A JPEG as base64. Null when Windows cannot show this video; fails when it is out of reach. */
   stillImage: (path: string) =>
     invoke<{ width: number; height: number; image: string } | null>("still_image", { path }),
+  /**
+   * What can be read in a video at several moments. Empty when Windows cannot decode it; fails when it
+   * is out of reach.
+   */
+  readFrames: (path: string) => invoke<VideoMoment[]>("read_frames", { path }),
+  /** Pictures at those moments, in the same order, or none at all. */
+  picturesAt: (path: string, seconds: number[]) =>
+    invoke<{ width: number; height: number; image: string }[]>("pictures_at", { path, seconds }),
+  /** The main picture of each web page that has one, or of an address that is a picture itself. */
+  webPictures: (pages: string[]) =>
+    invoke<{ page: string; width: number; height: number; image: string; lines: TextLine[] }[]>(
+      "web_pictures",
+      { pages },
+    ),
   /** Opens a web page in the person's own browser. */
   openLink: (url: string) => invoke<void>("open_link", { url }),
   /** Colors the title bar. */

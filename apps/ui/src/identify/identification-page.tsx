@@ -36,6 +36,7 @@ const WORKING = {
   grouping: "Looking for web series and concerts",
   completing: "Looking for missing episode lists in TheTVDB",
   stills: "Making still images",
+  picturing: "Looking for posters",
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
 };

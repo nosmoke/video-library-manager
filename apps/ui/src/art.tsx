@@ -42,22 +42,34 @@ const sizesOf = (path: string) =>
       }
     : { src: artAddress(path, "large")! };
 
+/**
+ * Whether a title is shown with its wide picture. A phone is so narrow that only a slice of one
+ * would fit, often without a face, so there a title keeps its poster if it has one.
+ */
+export const showsArt = (item: WithArt, isPhone: boolean): boolean =>
+  item.artPath !== null && !(isPhone && item.posterPath !== null);
+
 /** Has the next pictures ready before they are needed. */
-export function prepareArt(items: readonly (WithArt | undefined)[]): void {
+export function prepareArt(items: readonly (WithArt | undefined)[], isPhone: boolean): void {
   for (const item of items) {
-    if (!item?.artPath) continue;
+    if (!item) continue;
+    if (!showsArt(item, isPhone)) {
+      const poster = posterAddress(item.posterPath, "large");
+      if (poster) new Image().src = poster;
+      continue;
+    }
+    if (!item.artPath) continue;
     const { src, srcSet, sizes } = { srcSet: "", sizes: "", ...sizesOf(item.artPath) };
     Object.assign(new Image(), { sizes, srcset: srcSet, src });
     void look(small(item.artPath)!);
   }
 }
 
-export const hasArt = (item: WithArt): boolean => item.artPath !== null;
-
 /** `isMain` for the one that becomes a poster on the way to another page. See zoom.ts. */
 export function Art({ item, isMain = true }: { item: WithArt; isMain?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const path = item.artPath === failed ? null : item.artPath;
+  const isPhone = useIsPhone();
+  const path = showsArt(item, isPhone) && item.artPath !== failed ? item.artPath : null;
   return path ? (
     <WideArt
       key={path}
