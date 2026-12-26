@@ -13,6 +13,7 @@ import {
   type NamedProfile,
 } from "./profiles.ts";
 import { showOverlay } from "./overlay.ts";
+import { listNames } from "./text.ts";
 import { useWatching } from "./watching.ts";
 
 export const openProfiles = (): void => showOverlay("profiles");
@@ -26,18 +27,26 @@ export const Avatar = ({ profile }: { profile: Pick<NamedProfile, "name" | "colo
 
 /** Shows who is using the app, for the top bar. */
 export function ProfileButton() {
-  const { profile } = useWatching();
+  const { profile, partners } = useWatching();
   if (!profile) return null;
+  const others = partners.map(({ name }) => name);
   return (
     <button
       className="profile-button"
-      aria-label={`Switch profile, now ${profile.name}`}
+      aria-label={
+        `Switch profile, now ${profile.name}` +
+        (others.length > 0 ? `, together with ${listNames(others)}` : "")
+      }
       title="Switch profile (U)"
       onClick={openProfiles}
     >
-      <Avatar profile={profile} />
+      <span className="avatars">
+        {[profile, ...partners].map((each) => (
+          <Avatar key={each.id} profile={each} />
+        ))}
+      </span>
       <span className="profile-name" dir="auto">
-        {profile.name}
+        {[profile.name, ...others].join(" + ")}
       </span>
     </button>
   );
@@ -50,7 +59,8 @@ type View =
 
 export function ProfileDialog({ library, onClose }: { library: Library; onClose: () => void }) {
   const [view, setView] = useState<View>({ name: "choose" });
-  const { profile: current, profiles, choose } = useWatching();
+  const { profile: current, profiles, choose, partners, setPartners } = useWatching();
+  const together = partners.map(({ id }) => id);
   const editing = useEditing();
   const limited =
     view.name === "limits" ? profiles.find(({ id }) => id === view.profileId) : undefined;
@@ -74,6 +84,22 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
                   <Avatar profile={profile} />
                   <span dir="auto">{profile.name}</span>
                 </button>
+                {current && profile.id !== current.id && (
+                  <button
+                    className="together"
+                    aria-label={`Watch together with ${profile.name}`}
+                    aria-pressed={together.includes(profile.id)}
+                    onClick={() =>
+                      setPartners(
+                        together.includes(profile.id)
+                          ? together.filter((id) => id !== profile.id)
+                          : [...together, profile.id],
+                      )
+                    }
+                  >
+                    Together
+                  </button>
+                )}
                 {editing && (
                   <button
                     aria-label={`Edit ${profile.name}`}
@@ -85,6 +111,19 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
               </li>
             ))}
           </ul>
+          {current && profiles.length > 1 && (
+            <p className="together-note">
+              {partners.length > 0 ? (
+                <>
+                  What you watch now is saved to{" "}
+                  <bdi>{listNames([current, ...partners].map(({ name }) => name))}</bdi>. This ends
+                  when you switch profile, or after 12 hours.
+                </>
+              ) : (
+                "Press Together next to whoever is watching with you, and what you watch is saved to both."
+              )}
+            </p>
+          )}
           <div className="row">
             {editing && (
               <button onClick={() => setView({ name: "edit", profile: null })}>

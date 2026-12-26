@@ -11,7 +11,6 @@ import {
   limitLibrary,
   profileLimitsSchema,
   type Item,
-  type ProfileItems,
 } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useOpenItem } from "./actions.ts";
@@ -22,11 +21,10 @@ import { Backdrop, BigName, factsOf, type Direction } from "./front-row.tsx";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
-import { reportFailure } from "./notices.tsx";
+import { useMarksOf } from "./marks-of.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { posterAddress } from "./picture-address.ts";
 import { Poster, colorWithoutPoster, itemHref } from "./poster.tsx";
-import { followItems } from "./profiles.ts";
 import { currentStep, go, href, replace, type Route } from "./route.ts";
 import { Icon, useIsPhone } from "./shell.tsx";
 import { formatNumber } from "./text.ts";
@@ -59,41 +57,20 @@ const steps = new Map<string, Drawn>();
 let recent: string[] = [];
 const MOST_RECENT = 300;
 
-/** The marks of other profiles, by profile. Null until all are loaded. */
-function useMarksOf(ids: readonly string[]): ProfileItems[] | null {
-  const { profile } = useWatching();
-  const { db, uid } = profile?.ref ?? {};
-  const [marks, setMarks] = useState<ReadonlyMap<string, ProfileItems>>(new Map());
-  const list = ids.join(" ");
-  useEffect(() => {
-    if (!db || !uid || !list) return;
-    const stops = list
-      .split(" ")
-      .map((profileId) =>
-        followItems(
-          { db, uid, profileId },
-          (items) => setMarks((all) => new Map(all).set(profileId, items)),
-          reportFailure("What the others have watched could not be loaded. Try again in a moment."),
-        ),
-      );
-    return () => stops.forEach((stop) => stop());
-  }, [db, uid, list]);
-  return useMemo(() => {
-    const found = ids.flatMap((id) => marks.get(id) ?? []);
-    return found.length === ids.length ? found : null;
-  }, [ids, marks]);
-}
-
 /** What everyone who is watching may see, and none of them has started. Null while it loads. */
 function useUnseen(company: readonly string[]): Item[] | null {
   const library = useLibrary();
   const catalog = useCatalog();
-  const { items: own, ready, profiles } = useWatching();
+  const { items: own, ready, profile, profiles } = useWatching();
   const others = useMemo(
     () => profiles.filter(({ id }) => company.includes(id)),
     [profiles, company],
   );
-  const marks = useMarksOf(useMemo(() => others.map(({ id }) => id), [others]));
+  const marks = useMarksOf(
+    profile?.ref.db,
+    profile?.ref.uid,
+    useMemo(() => others.map(({ id }) => id), [others]),
+  );
   const withKids = company.includes(KIDS);
   return useMemo(() => {
     if (!library.ready || !ready || !marks) return null;

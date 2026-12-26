@@ -119,3 +119,36 @@ test("a video that was stopped is resumed, and Home has it apart from the next e
   await expect(page.getByRole("button", { name: "Resume S1 E2 from 43:10" })).toBeVisible();
   expect(await list(`${library}/profiles/first/history`)).toHaveLength(6);
 });
+
+test("a video that is watched together is in both histories, and both can resume it", async ({
+  page,
+}) => {
+  const library = await openLibrary(page);
+  await write({
+    [`${library}/index/00`]: {
+      titles: { movie: JSON.stringify([0, "Example Movie"]) },
+      files: { m: video("m.mkv", "movie", 0) },
+      updatedAt: new Date(),
+    },
+    [`${library}/profiles/ben`]: {
+      name: "Ben", color: "#e0678f", createdAt: Date.now() + 1000, updatedAt: 1,
+    },
+  }); // prettier-ignore
+  await go(page, "title/movie");
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Watch together with Ben" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByText("in your player for you and Ben")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume from 43:10" })).toBeVisible();
+
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Ben", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resume from 43:10" })).toBeVisible();
+  const seconds = async (profile: string) =>
+    (await list(`${library}/profiles/${profile}/history`)).map(
+      ({ fields }) => fields.watchedSeconds,
+    );
+  await expect.poll(() => seconds("ben")).toEqual([{ integerValue: "800" }]);
+  expect(await seconds("first")).toEqual([{ integerValue: "800" }]);
+});

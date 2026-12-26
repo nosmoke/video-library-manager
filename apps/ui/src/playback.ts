@@ -82,15 +82,15 @@ const SAVING_MS = 5_000;
  * watched it.
  */
 export async function play(input: {
-  /** Null for a look at a video that is not known for certain, which leaves no trace. */
-  profile: ProfileRef | null;
+  /** Everyone who is watching. Null for a look at a video that is not known for certain, which leaves no trace. */
+  viewers: readonly [ProfileRef, ...ProfileRef[]] | null;
   file: FileEntry & { id: string };
   local: LocalSettings;
   shared?: SharedSettings;
   /** In seconds. Null leaves it to the player. */
   start?: number | null;
 }): Promise<{ ended: Promise<ViewingResult> }> {
-  const { profile, file, local } = input;
+  const { viewers, file, local } = input;
   const { watchedThreshold } = input.shared ?? sharedSettingsSchema.parse({});
   const folder = local.rootLocations[file.rootId];
   if (!folder) throw new PlayFailure("folder-unknown");
@@ -101,19 +101,19 @@ export async function play(input: {
       throw asFailure(error);
     });
   open++;
-  const viewing = profile && startViewing(profile, file, local.deviceId);
+  const viewing = viewers && startViewing(viewers, file, local.deviceId);
   viewing?.saved.catch((error: unknown) => console.error("The history was not saved", error));
 
   const follow = async (): Promise<ViewingResult> => {
     try {
       const report = await native.playbackReport(playing).finally(() => open--);
-      if (!profile || !viewing) return "partly";
+      if (!viewers || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
       const place =
         isDisc(file.path) || isExtra(file.role)
           ? null
           : placeToResume(report, file.durationSeconds);
-      const saved = endViewing(profile, viewing.id, file, report, result === "watched", place);
+      const saved = endViewing(viewers, viewing.id, file, report, result === "watched", place);
       await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
       return result;
     } finally {

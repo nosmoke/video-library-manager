@@ -1973,6 +1973,20 @@ textarea {
   padding: 0 0.75rem 0 0.4rem;
   border-radius: 999px;
 }
+.avatars {
+  display: inline-flex;
+  flex: none;
+}
+.avatars .avatar + .avatar {
+  margin-inline-start: -10px;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.together {
+  flex: none;
+}
+.together-note {
+  margin: 0 0 1rem;
+}
 .profile-name {
   overflow: hidden;
   text-overflow: ellipsis;

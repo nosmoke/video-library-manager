@@ -236,19 +236,29 @@ const byHandId = (target: string, key: string) => `hand_${target}_${key}`;
 const handKey = (file: ViewableFile) =>
   hasOwnVideo(file) ? marksOf(file).keys[0]! : copyKey(file);
 
+export interface WatchedSave {
+  profile: ProfileRef;
+  change: WatchedChange;
+  /** What to add to the history, or to take out of it. */
+  byHand?: readonly ViewableFile[];
+}
+
 /**
- * Saves what changeWatched found. What was marked by hand, such as a movie, is also added to the
+ * Saves what changeWatched found, for everyone who is watching in one batch. What was marked by hand, such as a movie, is also added to the
  * history, or the entry that marking it had added is removed; real viewings stay. Marking many
  * parts of a title, such as a season, leaves the history alone, where it would only push out what
  * was really watched.
  */
-export function saveWatched(
-  profile: ProfileRef,
-  change: WatchedChange,
-  byHand: readonly ViewableFile[] = [],
-): Promise<void> {
-  if (change.size === 0) return Promise.resolve();
-  const batch = writeBatch(profile.db);
+export function saveWatched(saves: readonly WatchedSave[]): Promise<void> {
+  const [first] = saves;
+  if (!first || saves.every(({ change }) => change.size === 0)) return Promise.resolve();
+  const batch = writeBatch(first.profile.db);
+  for (const save of saves) addWatched(batch, save);
+  return batch.commit();
+}
+
+function addWatched(batch: WriteBatch, { profile, change, byHand = [] }: WatchedSave): void {
+  if (change.size === 0) return;
   for (const [target, times] of change) mark(batch, profile, target, orDeleted(times));
   const removed = new Set<string>();
   for (const file of byHand) {
@@ -270,7 +280,6 @@ export function saveWatched(
       } satisfies HistoryEntry);
   }
   for (const id of removed) batch.delete(doc(historyOf(profile), id));
-  return batch.commit();
 }
 
 /** The most that one query may ask for. */
@@ -317,13 +326,17 @@ export async function settleCopies(
 }
 const WRITES_AT_ONCE = 200;
 
-/** Notes that a video was started, so that it is in the history whatever happens next. */
+/**
+ * Notes that a video was started, so that it is in the history whatever happens next. Everyone who
+ * watches together gets an entry with the same ID, in one batch.
+ */
 export function startViewing(
-  profile: ProfileRef,
+  viewers: readonly [ProfileRef, ...ProfileRef[]],
   file: ViewableFile,
   deviceId: string,
 ): { id: string; saved: Promise<void> } {
-  const ref = doc(historyOf(profile));
+  const { id } = doc(historyOf(viewers[0]));
+  const batch = writeBatch(viewers[0].db);
   const entry: HistoryEntry = {
     fileId: file.id,
     titleId: file.titleId,
@@ -333,7 +346,8 @@ export function startViewing(
     completed: false,
     deviceId,
   };
-  return { id: ref.id, saved: setDoc(ref, entry) };
+  for (const viewer of viewers) batch.set(doc(historyOf(viewer), id), entry);
+  return { id, saved: batch.commit() };
 }
 
 /** Forgets where a video was stopped, or says so again. */
@@ -357,35 +371,35 @@ export function setStop(
 }
 
 /**
- * Completes the entry when the player closes. `place` is where to go on another time; without one,
+ * Completes the entry of each viewer when the player closes. All get the same time, by which marks
+ * that were made together are known. `place` is where to go on another time; without one,
  * an earlier place stays, because a short look from the beginning should not lose it.
  */
 export function endViewing(
-  profile: ProfileRef,
+  viewers: readonly [ProfileRef, ...ProfileRef[]],
   id: string,
   file: ViewableFile,
   report: PlaybackReport,
   completed: boolean,
   place: Pick<Stop, "seconds" | "durationSeconds"> | null = null,
 ): Promise<void> {
-  const batch = writeBatch(profile.db);
+  const batch = writeBatch(viewers[0].db);
   const watchedSeconds = Math.round(report.playedSeconds ?? report.openSeconds);
-  batch.set(doc(historyOf(profile), id), { watchedSeconds, completed }, { merge: true });
   const { target, keys } = marksOf(file);
   const now = Date.now();
-  if (completed)
-    mark(batch, profile, target, {
-      ...orDeleted(
-        Object.fromEntries(
-          [...keys, ...(hasOwnVideo(file) ? [] : [copyKey(file)])].map((key) => [key, now]),
-        ),
-      ),
-      stopped: { [stopKey(file)]: deleteField() },
-    });
-  else if (place)
-    mark(batch, profile, target, {
-      stopped: { [stopKey(file)]: { ...place, fileId: file.id, at: now } satisfies Stop },
-    });
+  const watched = [...keys, ...(hasOwnVideo(file) ? [] : [copyKey(file)])];
+  for (const viewer of viewers) {
+    batch.set(doc(historyOf(viewer), id), { watchedSeconds, completed }, { merge: true });
+    if (completed)
+      mark(batch, viewer, target, {
+        ...orDeleted(Object.fromEntries(watched.map((key) => [key, now]))),
+        stopped: { [stopKey(file)]: deleteField() },
+      });
+    else if (place)
+      mark(batch, viewer, target, {
+        stopped: { [stopKey(file)]: { ...place, fileId: file.id, at: now } satisfies Stop },
+      });
+  }
   return batch.commit();
 }
 
