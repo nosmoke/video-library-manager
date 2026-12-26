@@ -107,23 +107,6 @@ difference from "More accounts" in 1.1, where each account gets a separate libra
 - To decide: how a person is invited, whether hidden titles must be impossible to read or only not shown, and
   whether they may rate titles.
 
-### Watching together
-
-A quick way to say that two or more profiles are watching together. From then on, everything that playing a video
-records goes to each of them: the history, the watched mark, where the video was stopped, and so the
-statistics, Resume watching and Continue watching.
-
-- Only who watched is shared. Favorites, the wishlist and ratings stay with the profile that is chosen.
-- It would be switched on beside the choice of profile. While it is on, the names of all who watch are
-  always in sight, or it stays on by mistake and fills the history of someone who is not there.
-- It should end by itself, such as when the app closes or the profile is changed.
-- Pick for me already asks who is watching, so both should use the same choice. A title that any of them may
-  not see should then stay hidden, as it does there.
-- Each viewing is written once for each profile, which takes a little more of the daily limits.
-- With a shared library, a person could add only the profiles they are connected to.
-- To decide: whether marking by hand counts for all of them too, where to resume when they stopped at
-  different places, and whether someone can be added to a viewing afterwards.
-
 ## Open question: more sources for series
 
 TVmaze lacks many web series, and TMDB often has only their older seasons. Since 0.8.11, YouTube
