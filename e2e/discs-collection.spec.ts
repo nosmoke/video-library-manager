@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   discShardOf,
+  episodeListSchema,
   fileSchema,
   packDisc,
   titleSchema,
@@ -82,6 +83,15 @@ test.beforeEach(async ({ page }) => {
   }
   await write(shards);
 });
+
+/** Two seasons of The Harbor, of which the second is on disc. The last episode is not out yet. */
+const harbor = episodeListSchema.parse({
+  updatedAt: 1,
+  episodes: [
+    [1, 1, "1980-01-01"], [1, 2, "1980-01-08"],
+    [2, 1, "1981-01-01"], [2, 2, "1981-01-08"], [2, 3, "2999-01-01"],
+  ].map(([season, episode, airDate]) => ({ season, episode, airDate, name: `Part ${season}.${episode}` })),
+}); // prettier-ignore
 
 const names = (page: Page) => page.locator("main .grid .card-name");
 const show = (page: Page, name: RegExp) =>
@@ -224,4 +234,53 @@ test("a profile with limits sees only the discs of what it may see", async ({ pa
   await expect(names(page)).toHaveText(["Lantern"]);
   await page.goto("/#/disc/004");
   await expect(page.getByRole("heading", { name: "No disc here" })).toBeVisible();
+});
+
+test("episodes and seasons on disc are marked as watched, beside those with a video", async ({
+  page,
+}) => {
+  const episodes = new Map([["harbor", harbor]]);
+  await fill(library, { titles, files, episodes }, titles.keys());
+  await page.goto("/#/title/harbor");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const season = (name: string) =>
+    page.getByRole("group", { name: "Seasons" }).getByRole("button", { name });
+  const isOn = (name: string, on: boolean) =>
+    expect(button(name)).toHaveAttribute("aria-pressed", String(on));
+
+  // Only what is here can be marked in the first season, and it is all that the button needs.
+  await expect(page.getByText("Part 1.2")).toBeVisible();
+  await expect(button("Watched Part 1.2")).toHaveCount(0);
+  await button("Watched all of Season 1").click();
+  await expect(page.getByText("Marked 1 episode of The Harbor, Season 1 as watched")).toBeVisible();
+  await isOn("Watched Part 1.1", true);
+  await isOn("Watched all of Season 1", true);
+
+  await season("Season 2").click();
+  await isOn("Watched all of Season 2", false);
+  await expect(button("Watched Part 2.3")).toHaveCount(0);
+  await button("Watched Part 2.1").click();
+  await isOn("Watched Part 2.1", true);
+  await isOn("Watched all of Season 2", false);
+  await button("Watched Part 2.2").click();
+  await isOn("Watched all of Season 2", true);
+  await page.reload();
+  await isOn("Watched all of Season 2", true);
+  await button("Watched all of Season 2").click();
+  await isOn("Watched Part 2.1", false);
+  await button("Undo").click();
+  await isOn("Watched Part 2.1", true);
+});
+
+test("each season of a series that is only on disc can be marked", async ({ page }) => {
+  const episodes = new Map([["harbor", harbor]]);
+  const others = new Map([...files].filter(([id]) => id !== "e1"));
+  await fill(library, { titles, files: others, episodes }, titles.keys());
+  await page.goto("/#/title/harbor");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Watched Part 1.1").click();
+  await expect(page.getByText("Next is S1 E2, which is not in your library.")).toBeVisible();
+  await button("Watched all of Season 1").click();
+  await expect(button("Watched Part 1.2")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Next is S2 E1, which is on disc.")).toBeVisible();
 });

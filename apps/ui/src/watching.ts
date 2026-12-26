@@ -325,6 +325,27 @@ export function isWatched(library: LibraryIndex, items: ProfileItems, target: It
   return episodes.length > 0 && episodes.every((key) => marks[key] !== undefined);
 }
 
+/** A part of a series, such as one season. */
+export interface SeriesPart {
+  target: ItemTarget;
+  /** "Season 2" */
+  name: string;
+  /** The videos that are here, without extras. */
+  files: readonly LibraryFile[];
+  /** The marks of its episodes without a video, such as those on a disc. */
+  keys: readonly string[];
+}
+
+/** Whether all of a part is watched. An empty part is not. */
+export function isPartWatched(items: ProfileItems, { target, files, keys }: SeriesPart): boolean {
+  const marks = items.get(targetKey(target))?.watched ?? {};
+  return (
+    files.length + keys.length > 0 &&
+    files.every((file) => videoWatchedAt(items, file) !== null) &&
+    keys.every((key) => marks[key] !== undefined)
+  );
+}
+
 /** Whether any of it is watched, or was stopped in the middle. Counts episodes that are no longer here, but not its extras. */
 export function isStarted(library: LibraryIndex, items: ProfileItems, target: ItemTarget): boolean {
   const marks = Object.keys(items.get(targetKey(target))?.watched ?? {});
@@ -438,19 +459,27 @@ export function commands(library: LibraryIndex, watching: Watching) {
     };
   }
 
-  const unmarkFiles = (files: readonly LibraryFile[], byHand: boolean): (() => void) =>
-    forEveryone((viewer) =>
-      changeFiles(
-        viewer,
-        files.filter((file) => isShared(viewer, (marks) => watchedAt(marks, file))),
-        null,
-        byHand,
-      ),
-    );
+  /** Two changes for one viewer, to save them in one batch. */
+  function joined(one: Change | null, other: Change | null): Change | null {
+    if (!one || !other) return one ?? other;
+    const join = (a: WatchedSave, b: WatchedSave): WatchedSave => {
+      const change: WatchedChange = new Map(a.change);
+      for (const [target, times] of b.change)
+        change.set(target, { ...change.get(target), ...times });
+      return { ...a, change };
+    };
+    return { now: join(one.now, other.now), before: join(one.before, other.before) };
+  }
+
+  const sharedFiles = (viewer: Viewer, files: readonly LibraryFile[]): LibraryFile[] =>
+    files.filter((file) => isShared(viewer, (marks) => watchedAt(marks, file)));
+
+  const unmarkFiles = (files: readonly LibraryFile[]): (() => void) =>
+    forEveryone((viewer) => changeFiles(viewer, sharedFiles(viewer, files), null, true));
 
   /** Marks one file, and leaves other copies of the same video alone. */
   function setWatchedByHand(file: LibraryFile, watched: boolean): void {
-    if (!watched) return void unmarkFiles([file], true);
+    if (!watched) return void unmarkFiles([file]);
     const at = Date.now();
     forEveryone((viewer) => {
       const isNew = viewer.ref === profile || watchedAt(viewer.items, file) === null;
@@ -458,40 +487,40 @@ export function commands(library: LibraryIndex, watching: Watching) {
     });
   }
 
-  /** Marks the first copy of each video that a viewer has not watched. */
-  function markFirstCopies(files: readonly LibraryFile[], byHand: boolean): () => void {
-    const at = Date.now();
-    return forEveryone((viewer) =>
-      changeFiles(viewer, firstCopies(viewer.items, files), at, byHand),
-    );
-  }
-
   /** Marks the first copy of a video, or takes the marks of all of them away. */
   function setVideoWatched(copies: readonly LibraryFile[], watched: boolean): () => void {
-    if (watched) return markFirstCopies(copies, true);
-    return unmarkFiles(
-      copies.filter((file) => watchedAt(items, file) !== null),
-      true,
+    if (!watched) return unmarkFiles(copies.filter((file) => watchedAt(items, file) !== null));
+    const at = Date.now();
+    return forEveryone((viewer) =>
+      changeFiles(viewer, firstCopies(viewer.items, copies), at, true),
     );
   }
 
-  /** Marks parts of a title that has no videos here. Those that are marked already stay as they are. */
-  function changeKeys(target: string, keys: readonly string[], watched: boolean): () => void {
-    const at = Date.now();
-    return forEveryone((viewer) => {
-      const old = viewer.items.get(target)?.watched ?? {};
-      const changed = keys.filter((key) =>
-        watched
-          ? old[key] === undefined
-          : isShared(viewer, (marks) => marks.get(target)?.watched[key] ?? null),
-      );
-      if (changed.length === 0) return null;
-      const to = (timeOf: (key: string) => number | null): WatchedSave => ({
-        profile: viewer.ref,
-        change: new Map([[target, Object.fromEntries(changed.map((key) => [key, timeOf(key)]))]]),
-      });
-      return { now: to(() => (watched ? at : null)), before: to((key) => old[key] ?? null) };
+  /** To mark parts of a title that have no video here. Those that are marked already stay as they are. */
+  function changeKeys(
+    viewer: Viewer,
+    target: string,
+    keys: readonly string[],
+    at: number | null,
+  ): Change | null {
+    const old = viewer.items.get(target)?.watched ?? {};
+    const changed = keys.filter((key) =>
+      at !== null
+        ? old[key] === undefined
+        : isShared(viewer, (marks) => marks.get(target)?.watched[key] ?? null),
+    );
+    if (changed.length === 0) return null;
+    const to = (timeOf: (key: string) => number | null): WatchedSave => ({
+      profile: viewer.ref,
+      change: new Map([[target, Object.fromEntries(changed.map((key) => [key, timeOf(key)]))]]),
     });
+    return { now: to(() => at), before: to((key) => old[key] ?? null) };
+  }
+
+  /** Marks a movie or an episode that has no video here. */
+  function setKeyWatched(target: ItemTarget, key: string, watched: boolean): () => void {
+    const at = watched ? Date.now() : null;
+    return forEveryone((viewer) => changeKeys(viewer, targetKey(target), [key], at));
   }
 
   function toggleWatched(target: ItemTarget): void {
@@ -503,9 +532,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     if (!isSeries(library, target)) {
       // A movie that is no longer in the library has only its own mark.
       const undo =
-        files.length > 0
-          ? setVideoWatched(files, watched)
-          : changeKeys(targetKey(target), ["main"], watched);
+        files.length > 0 ? setVideoWatched(files, watched) : setKeyWatched(target, "main", watched);
       notify({
         text: `Marked ${name} as ${watched ? "watched" : "unwatched"}${watched ? forAll : ""}`,
         actions: [{ label: "Undo", run: undo }],
@@ -513,42 +540,43 @@ export function commands(library: LibraryIndex, watching: Watching) {
       return;
     }
 
-    if (files.length === 0) {
-      markWithoutFiles(target, watched);
-      return;
-    }
-    const before = watchedEpisodes(items, targetKey(target), files);
-    const keys = new Set(
-      files
-        .flatMap((file) => marksOf(file).keys)
-        .filter((k) => watched === (before[k] === undefined)),
-    );
-    if (keys.size === 0) {
-      notify({ text: `${name} has no episodes to mark` });
-      return;
-    }
-    const undo = watched ? markFirstCopies(files, false) : unmarkFiles(files, false);
-    const amount = keys.size === 1 ? "1 episode" : `${keys.size} episodes`;
-    notify({
-      text: `Marked ${amount} of ${name} as ${watched ? "watched" : "unwatched"}${watched ? forAll : ""}`,
-      actions: [{ label: "Undo", run: undo }],
-    });
+    const keys = files.length === 0 ? episodesWithoutFiles(library, target) : [];
+    setPartWatched({ target, name, files, keys }, watched);
   }
 
-  /** All episodes of a series that has no videos here. */
-  function markWithoutFiles(target: ItemTarget, watched: boolean): void {
-    const name = nameOf(target);
-    const old = itemOf(target)?.watched ?? {};
-    const keys = episodesWithoutFiles(library, target).filter(
-      (key) => watched === (old[key] === undefined),
+  function toggleSeason(season: SeriesPart): void {
+    if (!profile) return;
+    const name = `${nameOf(season.target)}, ${season.name}`;
+    setPartWatched({ ...season, name }, !isPartWatched(items, season));
+  }
+
+  /** Marks many episodes at once, those that are here and those that are not. */
+  function setPartWatched({ target, name, files, keys }: SeriesPart, watched: boolean): void {
+    const before = watchedEpisodes(items, targetKey(target), files);
+    const changed = new Set(
+      [...files.flatMap((file) => marksOf(file).keys), ...keys].filter(
+        (key) => watched === (before[key] === undefined),
+      ),
     );
-    if (keys.length === 0) {
+    if (changed.size === 0) {
       notify({ text: `${name} has no episodes to mark` });
       return;
     }
-    const undo = changeKeys(targetKey(target), keys, watched);
+    const at = watched ? Date.now() : null;
+    const undo = forEveryone((viewer) =>
+      joined(
+        changeFiles(
+          viewer,
+          watched ? firstCopies(viewer.items, files) : sharedFiles(viewer, files),
+          at,
+          false,
+        ),
+        changeKeys(viewer, targetKey(target), keys, at),
+      ),
+    );
+    const amount = changed.size === 1 ? "1 episode" : `${changed.size} episodes`;
     notify({
-      text: `Marked ${keys.length === 1 ? "1 episode" : `${keys.length} episodes`} of ${name} as ${watched ? "watched" : "unwatched"}${watched ? forAll : ""}`,
+      text: `Marked ${amount} of ${name} as ${watched ? "watched" : "unwatched"}${watched ? forAll : ""}`,
       actions: [{ label: "Undo", run: undo }],
     });
   }
@@ -673,6 +701,8 @@ export function commands(library: LibraryIndex, watching: Watching) {
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
     toggleNotFollowing,
     toggleWatched,
+    toggleSeason,
+    setKeyWatched,
     setWatchedByHand,
     setVideoWatched,
     playFile,
