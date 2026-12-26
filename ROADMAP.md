@@ -18,9 +18,72 @@ Each change updates this file and the notes in `release-notes/`.
 | 1.0 Polish               | First-run guide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Upgrade from every earlier version; full run on a clean Windows machine                                                                                                                                                                                             | Planned  |
 | 1.1 More accounts        | Other Google addresses can be let in, each with its own separate library                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | No account can read or change another's library                                                                                                                                                                                                                     | Planned  |
 
-Ideas for later: albums and
-dates of songs that Wikipedia lacks (from MusicBrainz), subtitles, resuming in a DVD
-or Blu-ray folder, and streaming to the website.
+Ideas for later: albums and dates of songs that Wikipedia lacks (from MusicBrainz), resuming in a DVD or
+Blu-ray folder, and those under "Optional ideas".
+
+## Optional ideas
+
+Separate ideas, looked at in December 2026. None is planned for a version, and none is to be built until it
+is asked for.
+
+### Controlling a PC from the website
+
+Play on a phone starts the video on a chosen PC, such as the one at
+the TV, and the phone then has pause, skip and stop.
+
+- The player on the PC still plays the file itself, so picture and sound stay as they are now.
+- The Windows app must be open on that PC. The command could go through the database, so nothing on the home
+  network has to be opened. Such messages count toward the daily limits, so the position cannot be sent
+  every second.
+- The app already talks to MPC to learn its position, and could send it commands the same way. Other players
+  could perhaps only be started and closed.
+- To decide: how to choose the PC, and which profile the viewing counts for.
+
+### Streaming to the website
+
+The video plays on the phone or in the browser itself. Jellyfin, Plex or Emby
+would do that on a PC that is on and reaches the files; building a video server here is too much. The simplest
+form is a button that opens the title there.
+
+- Browsers cannot play every format, so the server converts many files while they are watched.
+  [No common browser plays DTS](https://jellyfin.org/docs/general/clients/codec-support/), for example. Atmos and
+  HDR may be lost, and 4K needs a PC with a suitable graphics card.
+- **Jellyfin** looks best so far: it is free, and
+  [converts with the graphics card](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration)
+  on Windows.
+- **Plex** needs a [paid pass](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/)
+  to watch away from home.
+- **Emby** plays in a browser for free, but
+  [needs Premiere](https://emby.media/support/articles/Premiere-Feature-Matrix.html) to convert with the graphics
+  card, and for more than a minute in its phone apps.
+- Away from home, a private network such as Tailscale is safer than opening the router. Jellyfin also
+  [advises against](https://jellyfin.org/docs/general/post-install/networking/) forwarding a port to it.
+- To find out: how to match titles here with those on the server, whether a link can start a video and not
+  only open its page, and how what was watched there gets into the history here.
+
+### Finding subtitles
+
+A "Find subtitles" button on each video finds and downloads missing subtitles, and saves the file next to the
+video, where a player should pick it up and the next scan finds it.
+
+- The likely source is OpenSubtitles. It
+  [allows](https://opensubtitles.tawk.help/article/about-the-api) 5 downloads a day without an account and 20
+  with a free one, so a button for one video suits it better than filling in the whole library.
+- The app now writes only its marker file into library folders. Subtitles would be a second kind of file, only
+  from a PC that may write there, and never over a file that exists.
+- To decide: which languages to look for.
+
+### Mood search
+
+Pick for me is for when you don't know what you want: it has fixed moods, which are really genres, and draws
+three random titles. Mood search is for when you half know. You describe it in your own words, such as "a funny
+movie under two hours that I haven't seen", "a murder mystery, but a light one" or "that movie where the
+same day repeats", and Claude answers with a short list from the library and a reason for each.
+
+- It would be a "Describe what you feel like" box inside Pick for me, not another page.
+- Each search uses a little of the Claude plan.
+- To find out: how it could work on the website, how to give Claude a large library without using much of the
+  plan, and how to keep titles that a profile hides out of the answers.
 
 ## Open question: more sources for series
 
