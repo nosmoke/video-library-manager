@@ -1,7 +1,9 @@
 /** Finds pictures for titles without a poster, on the web and in the videos. */
 import {
   chooseMoments,
+  chooseMore,
   isUsableShape,
+  partsToLookAt,
   readWikipediaPicture,
   showsName,
   toLocalPath,
@@ -9,6 +11,7 @@ import {
   type FileEntry,
   type NewPicture,
   type TitleEntry,
+  type VideoMoment,
 } from "@vlm/core";
 import { getLocalSettings } from "../local-settings.ts";
 import { native } from "../platform.ts";
@@ -59,24 +62,57 @@ export async function findOnWeb(pages: string[], title: TitleEntry): Promise<New
   }));
 }
 
-/** Moments that show the title, the picture that Windows shows for the video, and another one. */
-export async function findInVideo(file: FileEntry, title: TitleEntry): Promise<NewPicture[]> {
-  const path = toLocalPath(locationOf(file), file.path);
-  const moments = chooseMoments(await native.readFrames(path), title);
-  const pictures =
-    moments.length === 0
-      ? []
-      : await native.picturesAt(
-          path,
-          moments.map(({ seconds }) => seconds),
-        );
-  const found = pictures.map(({ width, height, image }, i): NewPicture => ({
+type Moment = Pick<NewPicture, "from" | "showsName"> & { seconds: number };
+
+async function takePictures(path: string, moments: Moment[]): Promise<NewPicture[]> {
+  if (moments.length === 0) return [];
+  const pictures = await native.picturesAt(
+    path,
+    moments.map(({ seconds }) => seconds),
+  );
+  return pictures.map(({ width, height, image }, i) => ({
     ...moments[i]!,
     page: null,
     width,
     height,
     jpegBase64: image,
   }));
+}
+
+/**
+ * Pictures of other moments than the ones `shown`, for a person who likes none of those. Each `round`
+ * looks at other places in the video. Fails with a reason to show when there are none.
+ */
+export async function findMoreInVideo(
+  file: FileEntry,
+  title: TitleEntry,
+  shown: number[],
+  round: number,
+  start: number,
+): Promise<NewPicture[]> {
+  let path: string;
+  let moments: VideoMoment[];
+  try {
+    path = toLocalPath(locationOf(file), file.path);
+    moments = await native.readFrames(path, partsToLookAt(round, start));
+  } catch {
+    throw new Error("This PC cannot reach the video now.");
+  }
+  if (moments.length === 0) throw new Error("Windows cannot take more pictures from this video.");
+  const chosen = chooseMore(moments, title, shown);
+  const found = await takePictures(
+    path,
+    chosen.map((one) => ({ ...one, showsName: one.from === "title" })),
+  );
+  if (found.length === 0) throw new Error("No other clear pictures were found this time.");
+  return found;
+}
+
+/** Moments that show the title, the picture that Windows shows for the video, and another one. */
+export async function findInVideo(file: FileEntry, title: TitleEntry): Promise<NewPicture[]> {
+  const path = toLocalPath(locationOf(file), file.path);
+  const moments = chooseMoments(await native.readFrames(path), title);
+  const found = await takePictures(path, moments);
   const still = await native.stillImage(path);
   if (!still) return found;
   const usual: NewPicture = {

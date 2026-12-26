@@ -1383,6 +1383,31 @@ kbd {
   gap: 0.9rem;
   margin: 0.75rem 0 0;
 }
+.more-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+.more-pictures:empty {
+  display: none;
+}
+.change-picture {
+  width: min(60rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.5rem;
+  border-radius: 16px;
+}
+.change-picture h2 {
+  margin-top: 0;
+}
+.change-picture .dialog-buttons {
+  justify-content: space-between;
+}
+.change-picture .dialog-buttons .primary {
+  flex: none;
+}
 .picture-options li {
   display: grid;
   gap: 0.3rem;

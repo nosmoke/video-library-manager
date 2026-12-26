@@ -54,10 +54,11 @@ export const native = {
   stillImage: (path: string) =>
     invoke<{ width: number; height: number; image: string } | null>("still_image", { path }),
   /**
-   * What can be read in a video at several moments. Empty when Windows cannot decode it; fails when it
-   * is out of reach.
+   * What can be read in a video at several moments: at these parts of it, from 0 to 1, or else where a
+   * title is likely. Empty when Windows cannot decode it; fails when it is out of reach.
    */
-  readFrames: (path: string) => invoke<VideoMoment[]>("read_frames", { path }),
+  readFrames: (path: string, parts?: number[]) =>
+    invoke<VideoMoment[]>("read_frames", { path, parts }),
   /** Pictures at those moments, in the same order, or none at all. */
   picturesAt: (path: string, seconds: number[]) =>
     invoke<{ width: number; height: number; image: string }[]>("pictures_at", { path, seconds }),
