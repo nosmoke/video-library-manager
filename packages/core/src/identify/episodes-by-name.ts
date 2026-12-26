@@ -39,13 +39,16 @@ export interface NamedVideo {
   /** The numbers that it has now. They are a hint where several episodes have one name. */
   season: number | null;
   episode: number | null;
+  /** Tells whether it has one chapter of a story or all of them. */
+  durationSeconds?: number | null;
 }
 
 export interface NamedPlace extends EpisodeNumber {
   episodeEnd: number | null;
   /**
    * Null when the name and the numbers agree, or when there are no numbers in the file name.
-   * "unsure" when only the beginning of the listed name is in the file name.
+   * "unsure" when only the beginning of the listed name is in the file name, or when that is the
+   * name of a whole story and the length does not tell whether all of its chapters are there.
    */
   reason: Extract<ReviewReason, "other-number" | "other-name" | "unsure"> | null;
 }
@@ -429,6 +432,65 @@ export function reviewByName(
 /** Several episodes in a row. */
 type Run = EpisodeNumber & { episodeEnd: number };
 
+/** A story in several episodes: "The Mill: Chapter One", "The Mill: Chapter Two" and so on. */
+interface Story extends Run {
+  /** Minutes of the longest chapter and of all together, or null when one is not known. */
+  longest: number | null;
+  total: number | null;
+}
+
+/** "The Mill: Chapter One", "The Mill, Part 1", "The Mill (1)". */
+const CHAPTER = /^(.+?)[\s:,;(–—-]+(?:(?:part|pt|chapter|episode)\b[\s.:]*|(?<=\())(\w+)\)?$/i;
+
+/** The stories whose chapters follow each other from the first, by name. A name can have several. */
+function storiesOf(episodes: readonly EpisodeInfo[], shows: string[]): Map<string, Story[]> {
+  const chapters = new Map(
+    episodes.flatMap((one) => {
+      const [, name = "", part = ""] = CHAPTER.exec(one.name?.trim() ?? "") ?? [];
+      const plain = withoutShow(name, shows);
+      const number = Number(wordsOf(`part ${normalizeName(part)}`).numbers[0]);
+      return number > 0 && isTellingName(plain) ? [[episodeKey(one), { one, plain, number }]] : [];
+    }),
+  );
+  const found = new Map<string, Story[]>();
+  for (const { one, plain, number } of chapters.values()) {
+    if (number !== 1) continue;
+    const story = [one];
+    for (;;) {
+      const next = chapters.get(
+        episodeKey({ season: one.season, episode: one.episode + story.length }),
+      );
+      if (next?.plain !== plain || next.number !== story.length + 1) break;
+      story.push(next.one);
+    }
+    if (story.length < 2) continue;
+    const minutes = story.map(({ runtimeMinutes }) => runtimeMinutes || null);
+    const isKnown = minutes.every((each) => each !== null);
+    found.set(plain, [
+      ...(found.get(plain) ?? []),
+      {
+        season: one.season,
+        episode: one.episode,
+        episodeEnd: one.episode + story.length - 1,
+        longest: isKnown ? Math.max(...minutes) : null,
+        total: isKnown ? minutes.reduce((sum, each) => sum + each, 0) : null,
+      },
+    ]);
+  }
+  return found;
+}
+
+/** Sources round the minutes of short episodes, so a story can be a good deal shorter or longer. */
+const LONGEST_STORY = 1.5;
+
+/** Whether a video is as long as a whole story or as one chapter. Null when that is not clear. */
+function lengthOf(video: NamedVideo, { longest, total }: Story): "story" | "chapter" | null {
+  if (!video.durationSeconds || longest === null || total === null) return null;
+  const minutes = video.durationSeconds / 60;
+  if (minutes < (longest + total) / 2) return "chapter";
+  return minutes <= total * LONGEST_STORY ? "story" : null;
+}
+
 type Verdict =
   | { is: "place"; place: NamedPlace }
   /** Several episodes fit equally well. */
@@ -704,8 +766,32 @@ export function placesByName(
   const oddName = oddNames(episodes, paths, shows);
   const titled = (path: string, title: string) =>
     closest(matchesOf(title).filter((one) => one.isTitle && one.isLater === saysLater(path)));
+  const stories = storiesOf(episodes, shows);
+  /** The story that has the name of the file, where a number in front can count the files. */
+  const storyIn = (path: string): { name: string; story: Story } | null => {
+    const title = withoutRemarks(` ${splitPath(path).stem}`.replace(RELEASE, ""));
+    const plain = withoutShow(title, shows);
+    for (const name of [plain, plain.replace(LEADING_NUMBER, "")]) {
+      const [story, ...others] = stories.get(name) ?? [];
+      if (story) return others.length === 0 ? { name, story } : null;
+    }
+    return null;
+  };
+  const told = new Map(unnumbered.map((video) => [video.id, storyIn(video.path)]));
   const left: { id: string; path: string; plain: string }[] = [];
   for (const video of unnumbered) {
+    const story = told.get(video.id);
+    if (story) {
+      const length = lengthOf(video, story.story);
+      // Several files with the name of one story can be its chapters.
+      const isOnly = [...told.values()].filter((one) => one?.name === story.name).length === 1;
+      if (length === "story" || (length === null && isOnly)) {
+        const { season, episode, episodeEnd } = story.story;
+        const reason = length === null ? "unsure" : null;
+        places.set(video.id, { season, episode, episodeEnd, reason });
+        continue;
+      }
+    }
     const exact = episodeByTitle(video.path, [...names], episodes, video, endings);
     if (exact) {
       places.set(video.id, { ...exact, episodeEnd: null, reason: null });

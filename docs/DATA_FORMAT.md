@@ -64,7 +64,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   `other-number`. It is `other-name` when the number stays, but the list has another name for it.
 - When many names of a season differ, but the others fit their numbers, it is another translation. The
   numbers then count and no reason is set.
-- A file with one number can name several episodes in a row. `episodeEnd` is then the last of them.
+- A file with one number can name several episodes in a row. `episodeEnd` is then the last of them. A file
+  without numbers can also have all chapters of a story; its name and its length decide.
 - Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
   list or its files have changed, or after 30 days. This reads only `episodes/`.
 - When a file gets other numbers, its marks in `watched` and `stopped` move along; see `marksAfterMove`.
