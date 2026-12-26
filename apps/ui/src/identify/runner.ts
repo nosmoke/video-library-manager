@@ -74,6 +74,11 @@ import {
   OmdbLimit,
   omdbSource,
   omdbDue,
+  albumsDue,
+  folderAlbums,
+  albumStamp,
+  type AlbumCheck,
+  type FolderAlbum,
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
@@ -183,6 +188,10 @@ export interface Backend {
   saveCovers(covers: ReadonlyMap<string, Cover>): Promise<void>;
   /** Remembers, for every device, that all songs were searched for covers. */
   coversChecked(): Promise<void>;
+  /** Whether the songs of a folder are on its album. Fails when that cannot be asked now. */
+  checkAlbum(folder: FolderAlbum): Promise<AlbumCheck>;
+  /** Up to 32 writes for any number of folders. */
+  saveAlbums(found: ReadonlyMap<string, AlbumCheck | null>): Promise<void>;
   toRefresh(): Promise<RefreshDue[]>;
   saveRefreshed(fresh: Refreshed[]): Promise<void>;
   /** Uses the list from TheTVDB when it is better, or remembers that there is none. */
@@ -214,7 +223,8 @@ export interface RunnerState {
     | "picturing"
     | "refreshing"
     | "listing"
-    | "scoring";
+    | "scoring"
+    | "albums";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -255,6 +265,10 @@ const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
 const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
+/** Each takes a few seconds, and saving costs up to 32 writes for any number of them. */
+const ALBUMS_AT_ONCE = 40;
+/** When MusicBrainz is out of reach, everything else goes on without it. */
+const ALBUMS_AGAIN = 60 * MINUTE;
 /** Saved together, because that costs up to 32 writes for any number of titles. */
 const OMDB_AT_ONCE = 200;
 /** Lookups at the same time, so that a day's worth takes a few minutes. */
@@ -540,6 +554,9 @@ export class Runner {
   readonly #sung = new Set<string>();
   /** When covers were out of reach. */
   #noCovers = 0;
+  /** The same for the songs of albums, and what was checked in each folder. */
+  #noAlbums = 0;
+  readonly #checkedAlbums = new Map<string, string>();
   /** And for web series in YouTube, with how many videos they had. */
   readonly #sought = new Map<string, number>();
   #lastYoutube = 0;
@@ -600,6 +617,8 @@ export class Runner {
     this.#fromDiscs.clear();
     this.#sung.clear();
     this.#noCovers = 0;
+    this.#noAlbums = 0;
+    this.#checkedAlbums.clear();
     this.#sought.clear();
     this.#lastYoutube = 0;
     this.#completed.clear();
@@ -685,6 +704,7 @@ export class Runner {
       this.#wantedFromDiscs(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      this.#wantedAlbums(library).fetch.length > 0 ||
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
@@ -846,6 +866,8 @@ export class Runner {
     if (active()) await this.#identify(backend, settings, active);
     // Those that could not be looked up meanwhile. A song with a cover needs no still image.
     await update(() => this.#findSongs(backend, active));
+    // It compares the folders with the albums that Wikipedia names.
+    await update(() => this.#checkAlbums(backend, active));
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     // For the series that were just identified.
@@ -1587,6 +1609,52 @@ export class Runner {
         if (one) this.#askedOmdb.set(askedKey(id, library.titles.get(id)!), Date.now());
       if (problem) throw problem;
       if (!state.isOver && active()) this.#set({ omdbProblem: null, omdbLimit: false });
+    }
+  }
+
+  #wantedAlbums({ titles, files, ignored, albums }: LibraryIndex) {
+    if (Date.now() - this.#noAlbums < ALBUMS_AGAIN) return { fetch: [], remove: [] };
+    const { fetch, remove } = albumsDue(folderAlbums(titles, files, ignored), albums, Date.now());
+    return {
+      // The library shows what was saved only a moment later.
+      fetch: fetch.filter((folder) => this.#checkedAlbums.get(folder.key) !== albumStamp(folder)),
+      remove,
+    };
+  }
+
+  /** Asks whether the songs of each album folder are on that album. */
+  async #checkAlbums(backend: Backend, active: () => boolean): Promise<void> {
+    const { fetch: wanted, remove } = this.#wantedAlbums(this.#library!);
+    if (wanted.length === 0) return;
+    this.#set({ working: "albums", done: 0, total: wanted.length });
+    let isAway = false;
+    for (let i = 0; i < wanted.length && active() && !isAway; i += ALBUMS_AT_ONCE) {
+      this.#needRoom(32, 0);
+      const found = new Map<string, AlbumCheck | null>(
+        i === 0 ? remove.map((key) => [key, null]) : [],
+      );
+      for (const folder of wanted.slice(i, i + ALBUMS_AT_ONCE)) {
+        if (!active()) break;
+        try {
+          const check = await backend.checkAlbum(folder);
+          found.set(folder.key, check);
+        } catch (error) {
+          if (!(error instanceof LookupError)) throw error;
+          console.warn("The songs of an album could not be checked", error);
+          // One odd answer must not keep the others waiting.
+          if (error.reason === "failed") this.#checkedAlbums.set(folder.key, albumStamp(folder));
+          else {
+            this.#noAlbums = Date.now();
+            isAway = true;
+            break;
+          }
+        }
+        this.#set({ done: this.#state.done + 1 });
+      }
+      // Also after a stop, because each takes a while.
+      if (this.#backend !== backend) return;
+      if (found.size > 0) await backend.saveAlbums(found);
+      for (const [key, check] of found) if (check) this.#checkedAlbums.set(key, check.of);
     }
   }
 

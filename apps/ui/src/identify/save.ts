@@ -14,8 +14,10 @@ import {
   notInList,
   packFile,
   packFilms,
+  packAlbumCheck,
   packOmdb,
   omdbFacts,
+  type AlbumCheck,
   type OmdbFacts,
   type OmdbFound,
   packTitle,
@@ -85,11 +87,17 @@ const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath
 class IndexChanges {
   readonly #shards = new Map<
     string,
-    Record<"titles" | "files" | "films" | "omdb", Record<string, string | FieldValue>>
+    Record<"titles" | "files" | "films" | "omdb" | "albums", Record<string, string | FieldValue>>
   >();
 
   #in(id: string) {
-    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {}, films: {}, omdb: {} };
+    const shard = this.#shards.get(shardOf(id)) ?? {
+      titles: {},
+      files: {},
+      films: {},
+      omdb: {},
+      albums: {},
+    };
     this.#shards.set(shardOf(id), shard);
     return shard;
   }
@@ -105,8 +113,11 @@ class IndexChanges {
   omdb(titleId: string, facts: OmdbFacts | null): void {
     this.#in(titleId).omdb[titleId] = facts ? packOmdb(facts) : deleteField();
   }
+  album(key: string, check: AlbumCheck | null): void {
+    this.#in(key).albums[key] = check ? packAlbumCheck(check) : deleteField();
+  }
   write(transaction: Transaction, store: Store): void {
-    for (const [shard, { titles, files, films, omdb }] of this.#shards)
+    for (const [shard, { titles, files, films, omdb, albums }] of this.#shards)
       transaction.set(
         at(store, "index", shard),
         {
@@ -114,6 +125,7 @@ class IndexChanges {
           ...(Object.keys(files).length > 0 ? { files } : {}),
           ...(Object.keys(films).length > 0 ? { films } : {}),
           ...(Object.keys(omdb).length > 0 ? { omdb } : {}),
+          ...(Object.keys(albums).length > 0 ? { albums } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -1194,6 +1206,19 @@ export async function saveOmdb(
       }),
     );
     index.write(transaction, store);
+  });
+}
+
+/** Saves whether songs are on the albums of their folders, and removes what is null. Up to 32 writes. */
+export async function saveAlbums(
+  store: Store,
+  found: ReadonlyMap<string, AlbumCheck | null>,
+): Promise<void> {
+  await runTransaction(store.db, (transaction) => {
+    const index = new IndexChanges();
+    for (const [key, check] of found) index.album(key, check);
+    index.write(transaction, store);
+    return Promise.resolve();
   });
 }
 

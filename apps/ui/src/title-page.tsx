@@ -343,7 +343,10 @@ function MoveButton({ item }: { item: Item }) {
 }
 
 /** When a song came out, and on which album. */
-function SongFacts({ item, song: { released, album } }: { item: Item; song: Song }) {
+function SongFacts({ item, song }: { item: Item; song: Song | null | undefined }) {
+  const released = song?.released;
+  // The folder of a music file can name another album than Wikipedia, or the only one.
+  const album = item.album ?? song?.album?.name;
   const page = musicOf(useCatalog()).albumOf.get(item.key);
   return (
     <>
@@ -359,12 +362,10 @@ function SongFacts({ item, song: { released, album } }: { item: Item; song: Song
           <dd>
             <a
               href={
-                page
-                  ? musicHref(page)
-                  : href("search", null, new URLSearchParams({ q: album.name }))
+                page ? musicHref(page) : href("search", null, new URLSearchParams({ q: album }))
               }
             >
-              <bdi>{album.name}</bdi>
+              <bdi>{album}</bdi>
             </a>
           </dd>
         </>
@@ -422,10 +423,10 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
   ] as const;
   const isEmpty = roles.every(([, names]) => names.length === 0);
   const hasSuccess = item.omdb?.awards != null || item.omdb?.boxOffice != null;
-  if (isEmpty && !hasSuccess && !song?.released && !song?.album) return null;
+  if (isEmpty && !hasSuccess && !song?.released && !song?.album && !item.album) return null;
   return (
     <dl className="people">
-      {song && <SongFacts item={item} song={song} />}
+      <SongFacts item={item} song={song} />
       {roles.map(
         ([role, names]) =>
           names.length > 0 && (
