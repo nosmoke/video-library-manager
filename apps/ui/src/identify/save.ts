@@ -64,6 +64,7 @@ import {
   type VideoFile,
   type YoutubeContent,
 } from "@vlm/core";
+import { expectOwnChange } from "../library-index.ts";
 import {
   Bytes,
   collection,
@@ -84,6 +85,8 @@ import {
 export interface Store {
   db: Firestore;
   uid: string;
+  /** Nobody waits to see what is saved; see expectOwnChange. */
+  isBackground?: boolean;
 }
 
 const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath(uid, name, id));
@@ -129,6 +132,7 @@ class IndexChanges {
     this.#in(titleId).trailers[titleId] = facts ? packTrailers(facts) : deleteField();
   }
   write(transaction: Transaction, store: Store): void {
+    if (!store.isBackground && this.#shards.size > 0) expectOwnChange();
     for (const [shard, { titles, files, films, omdb, albums, trailers }] of this.#shards)
       transaction.set(
         at(store, "index", shard),

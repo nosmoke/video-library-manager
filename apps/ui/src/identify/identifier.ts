@@ -21,7 +21,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { isScanNext } from "../automatic-scans.ts";
 import { isBackupBusy } from "../backup.ts";
 import { services } from "../firebase.ts";
-import type { LibraryIndex } from "../library-index.ts";
+import { catchUp, type LibraryIndex } from "../library-index.ts";
 import { getLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { collection, getDocs } from "../metered.ts";
 import { can, native } from "../platform.ts";
@@ -61,6 +61,14 @@ import {
 import { changeSharedSettings, readSharedSettings } from "../shared-settings.ts";
 
 export const identifier = new Runner(() => isBackupBusy() || isScanNext());
+
+let lastStep = identifier.getState().working;
+identifier.subscribe(() => {
+  const { working } = identifier.getState();
+  // The next step needs what this one saved.
+  if (lastStep !== null && working !== lastStep) catchUp();
+  lastStep = working;
+});
 
 /** The archive is a free service, and slow. */
 const COVERS_TOGETHER = 4;
@@ -253,7 +261,7 @@ function backendFor(store: Store): Backend {
     saveFilms: (lists) => saveFilms(store, lists),
     youtubeDue: () => youtubeToRefresh(store, 50),
     saveYoutube: (titleId, result) => saveYoutube(store, titleId, result, "app"),
-    room: () => usageMeter.room(),
+    room: () => usageMeter.backgroundRoom(),
   };
 }
 
@@ -262,7 +270,7 @@ export function useIdentifier(library: LibraryIndex, uid: string | null): void {
   const { on } = useLocalSettings().identification;
   useEffect(() => {
     if (!can("identify") || !services || !uid) return;
-    identifier.connect(backendFor({ db: services.db, uid }));
+    identifier.connect(backendFor({ db: services.db, uid, isBackground: true }));
     return () => identifier.connect(null);
   }, [uid]);
   useEffect(() => {

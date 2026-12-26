@@ -136,7 +136,10 @@ export function UsagePage() {
         />
       </div>
       <h2>This month</h2>
-      <p>{reset(monthly)}.</p>
+      <p>
+        {reset(monthly)}. Scans and identification also pause at {percent(BACKGROUND_SHARE)} of the
+        database downloads.
+      </p>
       <div className="limits">
         <Limit
           {...shared}

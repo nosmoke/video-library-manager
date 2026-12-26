@@ -128,3 +128,25 @@ test("a listener is charged again only after 30 minutes without a connection", (
   answer(false);
   expect(all).toHaveBeenCalledTimes(2);
 });
+
+test("background work leaves the last tenth of the month's downloads, until the month resets", () => {
+  const { meter, report } = setUp();
+  const other = (gigabytes: number) =>
+    report([usage("2026-12-02", "other", { downloadedBytes: gigabytes * 2 ** 30 })]);
+  meter.watchMonth();
+  other(8.9);
+  expect(meter.backgroundRoom()).toMatchObject({ writes: 18_000, isMonthly: false });
+  other(9);
+  expect(meter.backgroundRoom()).toEqual({
+    reads: 0,
+    writes: 0,
+    deletes: 0,
+    resetsAt: new Date("2027-01-01T08:00:00Z"),
+    isMonthly: true,
+  });
+  // What a person does goes on.
+  expect(meter.room().writes).toBe(18_000);
+  vi.setSystemTime(new Date("2027-01-01T08:00:00Z"));
+  meter.record({ reads: 1 });
+  expect(meter.backgroundRoom()).toMatchObject({ writes: 18_000, isMonthly: false });
+});

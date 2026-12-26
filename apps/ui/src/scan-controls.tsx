@@ -41,7 +41,7 @@ function describe(status: ScanStatus): string {
       return `Removing from the library: ${progress}`;
     case "paused":
       return (
-        `Paused to stay within today’s free Firebase limit. ` +
+        `Paused to stay within ${status.isMonthly ? "this month’s free Firebase downloads" : "today’s free Firebase limit"}. ` +
         `${status.left === null ? "" : `${plural(status.left, "video is", "videos are")} left. `}` +
         `It continues by itself ${formatMoment(new Date(status.until))}, or when you next open the app.`
       );

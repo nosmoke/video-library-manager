@@ -70,7 +70,7 @@ export async function updateWhenDue(
   const { dvdProfiler } = getLocalSettings();
   if (!mayUpdateAlone(dvdProfiler, now) || Math.abs(now - lookedAt) < LOOK_EVERY) return null;
   if (!latest() || isUpdating() || isPlaying()) return null;
-  if (usageMeter.room().writes < DISC_SHARDS) return null;
+  if (usageMeter.backgroundRoom().writes < DISC_SHARDS) return null;
   if (!(await native.isUnused(UNUSED_SECONDS))) return null;
   const { isInstalled, isOpen, collections } = await native.findDvdProfiler();
   const source = chosenCollection(collections, dvdProfiler.folder);

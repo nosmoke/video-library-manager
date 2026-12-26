@@ -91,7 +91,7 @@ function useFolderMarks(db: Firestore | null, uid: string | null, library: Libra
     if (!can("scan") || !db || !uid || !ready) return;
     if (unmarkedFiles(files, ignoredMarks).length === 0) return;
     const timer = setTimeout(() => {
-      if (usageMeter.room().writes === 0) return;
+      if (usageMeter.backgroundRoom().writes === 0) return;
       // Reads the marks again, because another device may just have changed them.
       runTransaction(db, async (transaction) => {
         const record = recordOf(db, uid);

@@ -113,6 +113,29 @@ interface Progress {
   records: number;
 }
 
+/**
+ * Until the free downloads of December 2026 reset, at midnight Pacific time, an open app takes changes
+ * at most every half hour. Each change to a record makes the server send all of it again to every open
+ * app, and the first identification of a library changes nearly all records many times an hour. After
+ * this moment nothing waits any more, and SLOW_UNTIL with all that uses it can go.
+ */
+export const SLOW_UNTIL = Date.parse("2027-01-01T08:00:00Z");
+export const SLOW_WAIT = 30 * 60_000;
+/** How long changes arrive at once after a person changed something here. */
+const OWN_CHANGE = 60_000;
+
+const followers = new Set<(isOwn: boolean) => void>();
+
+/** Takes all changes now, for example when a step of the background work has ended. */
+export function catchUp(): void {
+  for (const follower of followers) follower(false);
+}
+
+/** Called when a person changes the index here, because they want to see it at once. */
+export function expectOwnChange(): void {
+  for (const follower of followers) follower(true);
+}
+
 const progressKey = (uid: string) => `vlm.index.${uid}`;
 
 function readProgress(uid: string): Progress | null {
@@ -132,12 +155,19 @@ export function openLibraryIndex(
   db: Firestore,
   uid: string,
   onChange: (index: LibraryIndex) => void,
+  // The end-to-end tests compare two apps.
+  slowUntil: number = __EMULATORS__ ? 0 : SLOW_UNTIL,
 ): () => void {
   const records = collection(db, libraryPath(uid, "index"));
   const shards = new Map<string, Shard>();
   let current: LibraryIndex = { ...EMPTY_INDEX, uid };
   let stop: (() => void) | null = null;
   let closed = false;
+  /** How far this app is. Another tab may be further, and shares what is in localStorage. */
+  let reached: Progress | null = null;
+  let isOpening = true;
+  let nextLook: ReturnType<typeof setTimeout> | null = null;
+  let ownChangeUntil = 0;
 
   const publish = (change: Partial<LibraryIndex>) => {
     current = { ...current, ...change };
@@ -160,27 +190,38 @@ export function openLibraryIndex(
 
   async function start() {
     const progress = readProgress(uid);
-    let newerOnly = false;
     if (progress) {
       const saved = await getDocsFromCache(records).catch(() => null);
       if (closed) return;
       // The device may have dropped some records to save space. Then read all of them again.
       if (saved && saved.size > 0 && saved.size >= progress.records) {
         for (const record of saved.docs) shards.set(record.id, unpackShard(record.data()));
-        newerOnly = true;
+        reached = progress;
         publish({ ready: true, ...merged() });
       }
     }
 
     // Progress is remembered here and not worked out from the saved records:
     // another part of the app may have saved one newer record but not the others.
-    const wanted =
-      newerOnly && progress
-        ? query(
-            records,
-            where("updatedAt", ">", new Timestamp(progress.seconds, progress.nanoseconds)),
-          )
-        : records;
+    follow();
+  }
+
+  /** Stops listening for a while, unless that time is over or a person waits for a change. */
+  function rest() {
+    const now = Date.now();
+    if (now >= slowUntil || now < ownChangeUntil) return;
+    stop?.();
+    stop = null;
+    nextLook = setTimeout(follow, Math.min(SLOW_WAIT, slowUntil - now));
+  }
+
+  function follow() {
+    if (nextLook) clearTimeout(nextLook);
+    nextLook = null;
+    let hasChanged = false;
+    const wanted = reached
+      ? query(records, where("updatedAt", ">", new Timestamp(reached.seconds, reached.nanoseconds)))
+      : records;
 
     stop = onSnapshot(
       wanted,
@@ -200,12 +241,20 @@ export function openLibraryIndex(
           const { seconds, nanoseconds } = newest;
           const next: Progress = { seconds, nanoseconds, records: shards.size };
           localStorage.setItem(progressKey(uid), JSON.stringify(next));
+          reached = next;
         }
         const offline = fromCache && !navigator.onLine;
         const problem = offline ? "offline" : null;
         if (changes.length > 0 || !current.ready) {
           publish({ ready: current.ready || !fromCache || shards.size > 0, problem, ...merged() });
         } else if (problem !== current.problem) publish({ problem });
+        hasChanged ||= changes.length > 0;
+        if (!fromCache && !hasPendingWrites) {
+          // What came while the app was closed does not count, so the next change still comes at once.
+          if (hasChanged && !isOpening) rest();
+          isOpening = false;
+          hasChanged = false;
+        }
       },
       (error) => {
         console.warn("The library is no longer updated", error);
@@ -214,12 +263,20 @@ export function openLibraryIndex(
     );
   }
 
+  const follower = (isOwn: boolean) => {
+    if (isOwn) ownChangeUntil = Date.now() + OWN_CHANGE;
+    if (nextLook) follow();
+  };
+  followers.add(follower);
+
   start().catch((error: unknown) => {
     console.warn("The library could not be read", error);
     publish({ problem: "failed" });
   });
   return () => {
     closed = true;
+    followers.delete(follower);
+    if (nextLook) clearTimeout(nextLook);
     stop?.();
   };
 }

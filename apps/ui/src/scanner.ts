@@ -34,7 +34,7 @@ import {
 } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { fileWriter, type FileWriter } from "./library-files.ts";
-import type { LibraryIndex } from "./library-index.ts";
+import { catchUp, type LibraryIndex } from "./library-index.ts";
 import { forgetLocation, getLocalSettings } from "./local-settings.ts";
 import type { Firestore } from "./metered.ts";
 import { can, native, type FolderAccess } from "./platform.ts";
@@ -91,11 +91,14 @@ export type ScanStatus =
   | { state: "saving"; done: number; total: number; stalled: boolean }
   | { state: "tracks"; done: number; total: number; stalled: boolean }
   | { state: "removing"; done: number; total: number; stalled: boolean }
-  /** The daily limit is near. How many videos are left is not known after a restart. */
-  | { state: "paused"; until: number; left: number | null }
+  /** A limit is near. How many videos are left is not known after a restart. */
+  | { state: "paused"; until: number; left: number | null; isMonthly?: boolean }
   | { state: "failed"; message: string };
 
-type Room = Pick<ReturnType<typeof usageMeter.room>, "reads" | "writes" | "deletes" | "resetsAt">;
+type Room = Pick<
+  ReturnType<typeof usageMeter.room>,
+  "reads" | "writes" | "deletes" | "resetsAt"
+> & { isMonthly?: boolean };
 
 export interface ScannerParts {
   folders: FolderAccess;
@@ -222,7 +225,8 @@ export class Scanner {
     const at = this.continuesAt;
     if (at === 0 || this.busy) return;
     if (Date.now() >= at) void this.scan();
-    else if (this.status.state === "idle") this.show({ state: "paused", until: at, left: null });
+    else if (this.status.state === "idle")
+      this.show({ state: "paused", until: at, left: null, ...this.whichLimit() });
   }
 
   /**
@@ -275,10 +279,14 @@ export class Scanner {
     return Math.min(writes, reads);
   }
 
+  private whichLimit(): { isMonthly?: true } {
+    return this.parts.room().isMonthly ? { isMonthly: true } : {};
+  }
+
   private pause(left: number | null): void {
     const until = this.parts.room().resetsAt.getTime() + AFTER_RESET;
     this.parts.storage.setItem(CONTINUE_KEY, String(until));
-    this.show({ state: "paused", until, left });
+    this.show({ state: "paused", until, left, ...this.whichLimit() });
   }
 
   /** Runs one job at a time. False when it could not start. */
@@ -755,7 +763,7 @@ export class Scanner {
       const done = await this.remove(writer, ids, library);
       if (done < ids.length)
         throw new Error(
-          `Today’s free limit is nearly used up. ${ids.length - done} videos are left; ` +
+          `${this.parts.room().isMonthly ? "This month’s" : "Today’s"} free limit is nearly used up. ${ids.length - done} videos are left; ` +
             `remove the folder again after ${this.parts.room().resetsAt.toLocaleString()}.`,
         );
       complete = true;
@@ -791,8 +799,16 @@ export const scanner = new Scanner({
   store: scanStore,
   locations: () => getLocalSettings().rootLocations,
   forget: forgetLocation,
-  room: () => usageMeter.room(),
+  room: () => usageMeter.backgroundRoom(),
   storage: localStorage,
+});
+
+let wasScanning = false;
+scanner.subscribe(() => {
+  const isScanning = !/^(idle|paused|failed)$/.test(scanner.get().state);
+  // The person looks for the result, and identification needs it.
+  if (wasScanning && !isScanning) catchUp();
+  wasScanning = isScanning;
 });
 
 export const useScanStatus = (): ScanStatus => useSyncExternalStore(scanner.subscribe, scanner.get);

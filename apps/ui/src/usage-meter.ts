@@ -3,7 +3,9 @@ import {
   addCounts,
   backgroundRoom,
   dailyPeriod,
+  isMonthNearlyUsed,
   monthStart,
+  monthlyPeriod,
   pacificDay,
   usageId,
   usageSchema,
@@ -13,7 +15,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { deviceId } from "./device.ts";
 import { sendUsage, watchUsage, type Firestore } from "./metered.ts";
-import { platform } from "./platform.ts";
+import { can, platform } from "./platform.ts";
 
 const KEY = "vlm.usage";
 const SEND_AFTER = 5 * 60_000;
@@ -188,6 +190,17 @@ export class UsageMeter {
     return { ...backgroundRoom(this.get().today), resetsAt: dailyPeriod(this.now()).end };
   }
 
+  /**
+   * The same for work that nobody waits for, which also leaves a part of the month's downloads. Those
+   * of other devices count only while something has asked for the month.
+   */
+  backgroundRoom(): ReturnType<UsageMeter["room"]> & { isMonthly: boolean } {
+    const isMonthly = isMonthNearlyUsed(this.get().month);
+    if (!isMonthly) return { ...this.room(), isMonthly };
+    const resetsAt = monthlyPeriod(this.now()).end;
+    return { reads: 0, writes: 0, deletes: 0, resetsAt, isMonthly };
+  }
+
   private changed(): void {
     this.snapshot = null;
     for (const listener of this.listeners) listener();
@@ -217,6 +230,7 @@ function siteBytes(): number {
 }
 
 let siteCounted = false;
+let needsMonth = can("scan") || can("identify");
 
 /** Starts sharing counts for the signed-in account. */
 export function startUsageMeter(db: Firestore, uid: string): void {
@@ -224,6 +238,9 @@ export function startUsageMeter(db: Firestore, uid: string): void {
     siteCounted = true;
     usageMeter.record({ siteBytes: siteBytes() });
   }
+  // For backgroundRoom. It costs a read for each device and day of the month.
+  if (needsMonth) usageMeter.watchMonth();
+  needsMonth = false;
   usageMeter.connect(uid, {
     send: (usage) => sendUsage(db, usageId(usage.day, usage.deviceId), usage),
     watch: (fromDay, changed) =>
