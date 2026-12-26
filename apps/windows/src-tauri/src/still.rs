@@ -183,8 +183,15 @@ unsafe fn pixels(bitmap: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<RgbIm
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    /// The color in the middle of a picture.
+    pub fn middle(still: &Still) -> [u8; 3] {
+        let jpeg = STANDARD.decode(&still.image).unwrap();
+        let decoded = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        decoded.get_pixel(still.width / 2, still.height / 2).0
+    }
 
     #[test]
     fn a_large_and_noisy_frame_becomes_small_enough() {
@@ -220,9 +227,7 @@ mod tests {
         for name in ["h264.mp4", "h264.mkv", "mpeg4.avi", "wmv2.wmv"] {
             let still = still_image(sample(name)).await.unwrap();
             let still = still.unwrap_or_else(|| panic!("no still from {name}"));
-            let jpeg = STANDARD.decode(still.image).unwrap();
-            let decoded = image::load_from_memory(&jpeg).unwrap().to_rgb8();
-            let [red, green, blue] = decoded.get_pixel(still.width / 2, still.height / 2).0;
+            let [red, green, blue] = middle(&still);
             assert!(
                 red > 150 && green < 90 && blue < 90,
                 "{name}: {red} {green} {blue}"

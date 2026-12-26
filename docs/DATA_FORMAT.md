@@ -312,6 +312,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   the one of the video, `main` or `s1e2`. The video is watched while one of its files is, so write both
   with `changeWatched`. A mark of a file counts only together with that of its video, because older
   apps remove only the latter.
+- An episode without a video, such as one on a disc, has only the mark of the episode, `s1e2`. The numbers in a
+  web series by year are places in a list from YouTube, so never write a mark for them.
 - Older marks do not say which file was watched. `markCopies` chooses the first one, and
   `settleCopies` looks in the history once and saves the answer. Files that differ only in the number
   of a part, such as "cd1" and "cd2", are one version and are marked together.

@@ -28,8 +28,15 @@ vi.mock("../src/notices.tsx", () => ({
   reportFailure: () => vi.fn(),
 }));
 const { updateLocalSettings } = await import("../src/local-settings.ts");
-const { commands, continueWatching, isStarted, isWatched, resumeWatching, stoppedIn } =
-  await import("../src/watching.ts");
+const {
+  commands,
+  continueWatching,
+  isPartWatched,
+  isStarted,
+  isWatched,
+  resumeWatching,
+  stoppedIn,
+} = await import("../src/watching.ts");
 
 const title = (kind: "series" | "movie", name: string): TitleEntry =>
   unpackTitle(
@@ -388,6 +395,52 @@ test("the wishlist and favorites stay with the profile that chose them", () => {
   act(new Map(), new Map()).toggleFavorite(film);
   expect(store.setMark).toHaveBeenCalledTimes(1);
   expect(store.setMark.mock.lastCall![0]).toEqual(ref);
+});
+
+test("one season is marked, with what is on disc, in one change that can be undone", () => {
+  const e1 = { ...library.files.get("e1")!, id: "e1" };
+  const season = { target: show, name: "Season 1", files: [e1], keys: ["s1e3", "s1e4"] };
+  const marks = items({ title_show: { s1e3: 5 } });
+  expect(isPartWatched(marks, season)).toBe(false);
+  act(marks).toggleSeason(season);
+  expect(store.saveWatched).toHaveBeenCalledTimes(1);
+  expect(saved()).toEqual({ title_show: { s1e1: now, "f:e1": now, s1e4: now } });
+  // Many at once do not go into the history.
+  expect(lastSaves()[0]!.byHand).toEqual([]);
+  expect(lastNotice().text).toBe("Marked 2 episodes of Show, Season 1 as watched");
+  lastNotice().actions![0]!.run();
+  expect(saved()).toEqual({ title_show: { s1e1: null, "f:e1": null, s1e4: null } });
+
+  // The episode of another season, or without a video that can be marked, stays as it is.
+  const all = items({ title_show: { s1e1: 6, "f:e1": 6, s1e2: 6, s1e3: 5, s1e4: 6 } });
+  expect(isPartWatched(all, season)).toBe(true);
+  act(all).toggleSeason(season);
+  expect(saved()).toEqual({ title_show: { s1e1: null, "f:e1": null, s1e3: null, s1e4: null } });
+  lastNotice().actions![0]!.run();
+  expect(saved()).toEqual({ title_show: { s1e1: 6, "f:e1": 6, s1e3: 5, s1e4: 6 } });
+});
+
+test("a season that is watched together keeps what the other had watched before", () => {
+  const season = { target: show, name: "Season 2", files: [], keys: ["s2e1", "s2e2"] };
+  expect(isPartWatched(new Map(), { ...season, keys: [] })).toBe(false);
+  act(new Map(), items({ title_show: { s2e1: 3 } })).toggleSeason(season);
+  expect(savedToEach()).toEqual({
+    p: { title_show: { s2e1: now, s2e2: now } },
+    q: { title_show: { s2e2: now } },
+  });
+  const mine = items({ title_show: { s2e1: 9, s2e2: 9 } });
+  act(mine, items({ title_show: { s2e1: 3, s2e2: 9 } })).toggleSeason(season);
+  expect(savedToEach()).toEqual({
+    p: { title_show: { s2e1: null, s2e2: null } },
+    q: { title_show: { s2e2: null } },
+  });
+});
+
+test("an episode without a video is marked alone", () => {
+  act(items({ title_show: { s2e1: 5 } })).setKeyWatched(show, "s2e2", true);
+  expect(saved()).toEqual({ title_show: { s2e2: now } });
+  act(items({ title_show: { s2e1: 5, s2e2: 6 } })).setKeyWatched(show, "s2e2", false);
+  expect(saved()).toEqual({ title_show: { s2e2: null } });
 });
 
 test("only a series can be marked as not followed, and it can be undone", () => {

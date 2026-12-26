@@ -95,7 +95,7 @@ test("a search for an episode lists each that has the name, and leads to it", as
   await found(page).first().click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Harbor" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Season 3" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Season 3", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
