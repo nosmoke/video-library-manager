@@ -103,6 +103,9 @@ jobs:
           test -n "$GOOGLE_DESKTOP_CLIENT" || { echo "::error::The secret GOOGLE_DESKTOP_CLIENT is missing"; exit 1; }
       - name: Build the installer
         run: npm run build:windows
+      # The app uses it for videos that Windows cannot decode.
+      - name: Install ffmpeg
+        run: choco install ffmpeg --yes --no-progress
       - name: Check and test the native code
         working-directory: apps/windows/src-tauri
         run: |

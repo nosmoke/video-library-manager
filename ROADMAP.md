@@ -334,6 +334,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   because such pictures come and go. It asks only public servers, and not YouTube or IMDb.
 - Of the video, it looks at every 4 seconds of the first 8 minutes. The text recognition of Windows reads
   what is on the screen, on the PC itself, and finds the title among it.
+- Since 0.9.49, ffmpeg reads the videos that Windows cannot decode, such as Indeo and Cinepak in AVI files from
+  the 1990s, when it is installed on the PC. The app does not bring it along, because few videos need it and it is
+  larger than the app.
 - Since 0.9.43, "More from the video" on the Review page offers six other moments with each click, from
   anywhere in the video. They are saved only when one is chosen, because each title has room for few pictures.
 - Since 0.9.43, "Change picture" in the edit mode of a title without a poster offers the same choice again. The

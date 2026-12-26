@@ -59,6 +59,8 @@ export const native = {
    */
   readFrames: (path: string, parts?: number[]) =>
     invoke<VideoMoment[]>("read_frames", { path, parts }),
+  /** Whether this PC has ffmpeg, which reads videos that Windows cannot decode. */
+  hasFfmpeg: () => invoke<boolean>("has_ffmpeg"),
   /** Pictures at those moments, in the same order, or none at all. */
   picturesAt: (path: string, seconds: number[]) =>
     invoke<{ width: number; height: number; image: string }[]>("pictures_at", { path, seconds }),

@@ -1,8 +1,10 @@
 //! Looks at several moments of a video, to find the one that shows its title.
-//! Windows decodes the video, with the same codecs as for its own player. What
-//! it cannot decode still has the one picture from still.rs.
+//! Windows decodes the video, with the same codecs as for its own player, or
+//! else ffmpeg does where it is installed. What neither can decode still has the
+//! one picture from still.rs.
 
 use crate::{
+    ffmpeg,
     ocr::Line,
     still::{self, Still, FRAME},
 };
@@ -71,7 +73,7 @@ fn moments_at(parts: &[f64], duration: f64) -> Vec<f64> {
 }
 
 /// What can be seen at several moments: at these parts of the video, or else
-/// where a title is likely. Empty when Windows cannot decode this video, and an
+/// where a title is likely. Empty when this video cannot be decoded, and an
 /// error when the file is out of reach.
 #[tauri::command]
 pub async fn read_frames(path: PathBuf, parts: Option<Vec<f64>>) -> Result<Vec<Frame>, String> {
@@ -83,7 +85,7 @@ pub async fn read_frames(path: PathBuf, parts: Option<Vec<f64>>) -> Result<Vec<F
             Some(parts) => moments_at(parts, duration),
             None => moments(duration),
         };
-        decode::each(path, wanted, |seconds, picture| {
+        each(path, wanted, |seconds, picture| {
             // Several moments can lead to the same picture.
             if seconds != last {
                 last = seconds;
@@ -114,7 +116,7 @@ pub async fn read_frames(path: PathBuf, parts: Option<Vec<f64>>) -> Result<Vec<F
 pub async fn pictures_at(path: PathBuf, seconds: Vec<f64>) -> Result<Vec<Still>, String> {
     on_video(path, move |path| {
         let mut stills = Vec::new();
-        decode::each(
+        each(
             path,
             // A little later, or rounding could lead to the picture before it.
             |_| seconds.iter().map(|at| at + 0.001).collect(),
@@ -134,6 +136,23 @@ pub async fn pictures_at(path: PathBuf, seconds: Vec<f64>) -> Result<Vec<Still>,
         }
     })
     .await
+}
+
+/// Calls `show` with the picture at each of the moments and its time, until it
+/// returns false.
+fn each(
+    path: &Path,
+    moments: impl Fn(f64) -> Vec<f64>,
+    mut show: impl FnMut(f64, RgbImage) -> bool,
+) {
+    let mut has_any = false;
+    decode::each(path, &moments, |seconds, picture| {
+        has_any = true;
+        show(seconds, picture)
+    });
+    if !has_any {
+        ffmpeg::each(path, moments, show);
+    }
 }
 
 fn to_read(picture: RgbImage) -> RgbImage {
@@ -350,7 +369,24 @@ mod tests {
         assert!(read_frames("no such file.mp4".into(), None).await.is_err());
     }
 
-    #[cfg(windows)]
+    /// Windows has no decoder for Cinepak. This needs ffmpeg; see docs/SETUP.md.
+    #[tokio::test]
+    async fn ffmpeg_reads_what_windows_cannot() {
+        assert!(ffmpeg::has_ffmpeg().await, "ffmpeg is not installed");
+        let path = sample("cinepak.avi");
+        let frames = read_frames(path.clone(), Some(vec![0.1, 0.7]))
+            .await
+            .unwrap();
+        let seconds: Vec<_> = frames.iter().map(|frame| frame.seconds.round()).collect();
+        assert_eq!(seconds, [1.0, 8.0]);
+        let stills = pictures_at(path, seconds).await.unwrap();
+        let colors = stills.iter().map(still::tests::middle).collect::<Vec<_>>();
+        let [[red, _, _], [_, _, blue]] = colors[..] else {
+            panic!("{colors:?}")
+        };
+        assert!(red > 150 && blue > 150, "{colors:?}");
+    }
+
     fn sample(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/videos")

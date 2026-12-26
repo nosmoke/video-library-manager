@@ -72,6 +72,7 @@ export async function standInForNative(
     computer_name: () => name,
     read_frames: () => [],
     pictures_at: () => [],
+    has_ffmpeg: () => false,
     web_pictures: () => [],
     pick_folder: nextFolder,
     async list_videos({ folder }) {
