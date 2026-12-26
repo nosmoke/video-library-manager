@@ -134,6 +134,29 @@ const seasonSchema = z.object({
   ),
 });
 
+const videoSchema = z.object({
+  key: z.string(),
+  site: maybeText,
+  type: maybeText,
+  official: z.boolean().nullish(),
+  iso_639_1: maybeText,
+});
+const withVideosSchema = z.object({
+  production_companies: list(z.object({ name: maybeText })),
+  /** Of a series, such as HBO. */
+  networks: list(z.object({ name: maybeText })),
+  videos: z.object({ results: list(z.unknown()) }).nullish(),
+});
+
+export interface TrailerCandidate {
+  /** In YouTube. */
+  id: string;
+  /** TMDB says that it was published by whoever made or released the title. */
+  isOfficial: boolean;
+  isTeaser: boolean;
+  isEnglish: boolean;
+}
+
 /** What a source knows about a title. */
 export type TitleDetails = Pick<
   Title,
@@ -319,6 +342,38 @@ export function createTmdb(
     return z.object({ imdb_id: maybeText }).safeParse(found).data?.imdb_id ?? null;
   }
 
+  /** Its trailers and teasers in YouTube, and the companies whose own channel would have them. */
+  async function trailers(
+    { type, id }: TmdbRef,
+    language: string | null,
+  ): Promise<{ videos: TrailerCandidate[]; companies: string[] }> {
+    const languages = [...new Set(["en", language, "null"])].filter((one) => one !== null);
+    const found = withVideosSchema.parse(
+      (await request(`${type}/${id}`, {
+        append_to_response: "videos",
+        include_video_language: languages.join(","),
+      })) ?? {},
+    );
+    return {
+      companies: [...found.production_companies, ...found.networks].flatMap(
+        ({ name }) => name ?? [],
+      ),
+      videos: (found.videos?.results ?? []).flatMap((raw): TrailerCandidate[] => {
+        const video = videoSchema.safeParse(raw).data;
+        if (video?.site !== "YouTube" || !/^[\w-]{11}$/.test(video.key)) return [];
+        if (video.type !== "Trailer" && video.type !== "Teaser") return [];
+        return [
+          {
+            id: video.key,
+            isOfficial: video.official ?? false,
+            isTeaser: video.type === "Teaser",
+            isEnglish: video.iso_639_1 === "en",
+          },
+        ];
+      }),
+    };
+  }
+
   /** The series that another database knows by these IDs. */
   async function findSeries({ imdb, tvdb }: ExternalIds): Promise<TmdbRef | null> {
     for (const [source, id] of [
@@ -381,6 +436,7 @@ export function createTmdb(
       once(`details ${tmdbKeyOf(ref)} ${country}`, () => details(ref, country)),
     findSeries: (ids: ExternalIds) => once(`find ${ids.tvdb} ${ids.imdb}`, () => findSeries(ids)),
     imdbId,
+    trailers,
     films: (id: number) => once(`films ${id}`, () => films(id)),
     episodes,
   };
