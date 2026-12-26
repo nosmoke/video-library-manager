@@ -1,5 +1,6 @@
 /** What OMDb says about a title: scores, awards and box office. */
 import { hasScore, OMDB_ADDRESS, type Item } from "@vlm/core";
+import { ScoreLogo } from "./score-logos.tsx";
 
 const short = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
 const dollars = new Intl.NumberFormat("en-US", {
@@ -16,19 +17,19 @@ export function ScoreList({ item: { omdb } }: { item: Item }) {
       {imdb !== null && (
         <li>
           <a href={`https://www.imdb.com/title/${imdbId}/`} target="_blank" rel="noreferrer">
-            IMDb <strong>{imdb.toFixed(1)}</strong>
+            <ScoreLogo of="IMDb" /> <strong>{imdb.toFixed(1)}</strong>
           </a>
           {votes !== null && <small>{short.format(votes)} votes</small>}
         </li>
       )}
       {rottenTomatoes !== null && (
         <li>
-          Rotten Tomatoes <strong>{rottenTomatoes}%</strong>
+          <ScoreLogo of="Rotten Tomatoes" /> <strong>{rottenTomatoes}%</strong>
         </li>
       )}
       {metacritic !== null && (
         <li>
-          Metacritic <strong>{metacritic}</strong>
+          <ScoreLogo of="Metacritic" /> <strong>{metacritic}</strong>
         </li>
       )}
     </ul>

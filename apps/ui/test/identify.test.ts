@@ -1850,6 +1850,30 @@ describe("OMDb", () => {
     expect(omdb).toHaveBeenCalledTimes(5);
   });
 
+  test("a limit that another step reaches does not hold them up", async () => {
+    const saveOmdb = vi.fn<Backend["saveOmdb"]>(() => Promise.resolve());
+    const backend = groupingBackend(0.9, { saveOmdb });
+    backend.askWebSeries.mockRejectedValue(new IdentifyError("claude-limit", "wait"));
+    const { settings } = backend;
+    const ours = await settingsWith(() => Promise.resolve(answer)).settings();
+    backend.settings = async () => ({
+      ...(await settings()),
+      omdb: ours.omdb,
+      sources: ours.sources,
+    });
+    const now = mixed();
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(
+      { ...now, titles: new Map([...now.titles, ...library({}, { m: inTmdb(1) }).titles]) },
+      false,
+    );
+    await runner.start();
+    expect(runner.getState().problem).toMatchObject({ reason: "claude-limit" });
+    expect([...saveOmdb.mock.calls[0]![0].keys()]).toEqual(["m"]);
+    runner.stop();
+  });
+
   test("at the limit of the day, what was found is saved, and new videos are still identified", async () => {
     let left = 5;
     const omdb = vi.fn(() =>

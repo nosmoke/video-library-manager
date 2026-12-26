@@ -87,7 +87,7 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               sources lack, by way of <Outside href="https://www.omdbapi.com">OMDb</Outside>,
               licensed under{" "}
               <Outside href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</Outside>
-              . None of them endorses this app.
+              . The logos are trademarks of their owners, and none of them endorses this app.
             </span>
           </Credit>
           <Credit role="More episode lists">

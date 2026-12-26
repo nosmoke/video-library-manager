@@ -85,6 +85,9 @@ test("the page of a title shows its scores, awards and box office, and fills wha
     "Rotten Tomatoes 89%",
     "Metacritic 82",
   ]);
+  // The names are those of the logos.
+  for (const name of ["IMDb", "Rotten Tomatoes", "Metacritic"])
+    await expect(scores.getByRole("img", { name })).toBeVisible();
   await expect(scores.getByRole("link")).toHaveAttribute(
     "href",
     "https://www.imdb.com/title/tt0000001/",

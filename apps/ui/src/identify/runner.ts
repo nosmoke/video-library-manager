@@ -827,7 +827,10 @@ export class Runner {
     }
     if (!this.#on) return;
 
-    // First what new features need from the videos that are identified already.
+    // Before all that asks Claude or writes much, because reaching a limit there ends the whole run,
+    // day after day in a large library. This needs neither, only a few writes.
+    await update(() => this.#askOmdb(backend, settings, active));
+    // Then what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
     await update(() => this.#completeLists(backend, settings, active));
     if (settings.groupWebSeries)
@@ -839,8 +842,6 @@ export class Runner {
     await update(() => this.#renew(backend, settings, active));
     await update(() => this.#addDiscTitles(backend, settings, active));
     await update(() => this.#listFilms(backend, settings, active));
-    // Before new videos, because they can take days, and this needs so few writes.
-    await update(() => this.#askOmdb(backend, settings, active));
 
     if (active()) await this.#identify(backend, settings, active);
     // Those that could not be looked up meanwhile. A song with a cover needs no still image.
