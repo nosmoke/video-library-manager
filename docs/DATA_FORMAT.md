@@ -141,6 +141,12 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `of` in such an entry is what was looked up. When it is not `omdbSource` of the title any more, the title
   was corrected: nothing of the entry is shown, and the runner looks again. Entries of titles that are gone
   are removed at the next lookup.
+- `trailers` in the index is a map from the ID of a title to its trailers in YouTube; see `trailers.ts`. Only
+  the index has it. `of` works as in `omdb`. Show them with `trailersFor`, which leaves out what is of another
+  title, and what came from a search in YouTube more than 30 days ago, because its rules ask for that.
+- A title with a trailer file has no entry, and loses the one it had at the next lookup.
+- `broken` in such an entry holds the videos that did not play on some device. When none is left, `checkedAt`
+  is 0, and the runner then looks for others soon.
 - `isUnrated` in the index says that a person gave a title no age rating, so that OMDb fills none in.
 - `tmdb.refreshAt` says when a title is fetched again, `tvmaze.refreshAt` when it is not in TMDB, or
   `tvdb.refreshAt` when it is in neither. The
@@ -321,7 +327,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Settings are in it only when `BACKUP_SETTINGS` lists them, so that a new key or password is never in a
   file by mistake. Think of that list when adding a setting, and of `backup-records.ts` when adding a
   collection.
-- Not in it: keys, the PIN, what is from OMDb (which is looked up again), `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
+- Not in it: keys, the PIN, what is from OMDb and the trailers in YouTube (which are looked up again), `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
   `usage/`, and the index, which is made again from the records.
 - `planRestore` compares the backup with the index, so that only what differs is written. Running it
   again after an interruption therefore does only the rest. Keep it that way.

@@ -74,6 +74,14 @@ import {
   OmdbLimit,
   omdbSource,
   omdbDue,
+  bestTrailers,
+  findTrailers,
+  isTooOld,
+  maySearchAgain,
+  trailersDue,
+  trailerSource,
+  type TrailerFacts,
+  type TrailersDue,
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
@@ -118,7 +126,7 @@ export interface Backend {
     /** Whether series that were identified before may have a better English name. */
     findNames: boolean;
     /** Null without a key. */
-    youtube: Pick<Youtube, "search" | "load"> | null;
+    youtube: Pick<Youtube, "search" | "load" | "searchVideos" | "playable"> | null;
     /** Null without a key. */
     tvdb: Pick<Tvdb, "search" | "episodes"> | null;
     /** Null without a key. */
@@ -193,6 +201,10 @@ export interface Backend {
   ): Promise<void>;
   /** Up to 32 writes for any number of titles, and a read for each. */
   saveOmdb(found: ReadonlyMap<string, OmdbFound | null>): Promise<void>;
+  /** Up to 32 writes for any number of titles. */
+  saveTrailers(found: ReadonlyMap<string, TrailerFacts | null>): Promise<void>;
+  /** How often YouTube may still be searched for trailers today, on this PC. */
+  trailerSearches: { left(): number; use(): void };
   saveFilms(lists: ReadonlyMap<number, FilmList | null>): Promise<void>;
   /** The web series whose videos in YouTube have to be fetched again. */
   youtubeDue(): Promise<YoutubeDue[]>;
@@ -214,7 +226,8 @@ export interface RunnerState {
     | "picturing"
     | "refreshing"
     | "listing"
-    | "scoring";
+    | "scoring"
+    | "trailers";
   done: number;
   total: number;
   problem: IdentifyError | null;
@@ -257,6 +270,11 @@ const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
 /** Saved together, because that costs up to 32 writes for any number of titles. */
 const OMDB_AT_ONCE = 200;
+/** Saved together, because that costs up to 32 writes for any number of titles. */
+const TRAILERS_AT_ONCE = 100;
+/** A search is slow and rare, so few of them wait to be saved. */
+const TRAILER_SEARCHES_AT_ONCE = 20;
+const TRAILERS_TOGETHER = 8;
 /** Lookups at the same time, so that a day's worth takes a few minutes. */
 const OMDB_TOGETHER = 4;
 /** A few titles always fail in OMDb. When this many do in a row, it is OMDb itself. */
@@ -553,6 +571,8 @@ export class Runner {
   /** Until then, OMDb is left alone. */
   #noOmdbUntil = 0;
   #omdbTimer: ReturnType<typeof setTimeout> | null = null;
+  /** And for trailers, with whether nothing is left to be done; see askedTrailerKey. */
+  readonly #askedTrailers = new Map<string, { at: number; isDone: boolean }>();
   /** When it saved each list of the movies of a film series. */
   readonly #listed = new Map<number, number>();
   readonly #listeners = new Set<() => void>();
@@ -605,6 +625,7 @@ export class Runner {
     this.#completed.clear();
     this.#set({ tvdbProblem: null });
     this.#allowOmdb();
+    this.#askedTrailers.clear();
     this.#listed.clear();
     this.#library = null;
     this.#backend = backend;
@@ -637,6 +658,7 @@ export class Runner {
   /** After the person entered another key for YouTube. */
   youtubeChanged(): void {
     this.#sought.clear();
+    this.#askedTrailers.clear();
     this.#lastYoutube = 0;
     this.#set({ youtubeProblem: null });
     this.refreshSoon();
@@ -686,6 +708,7 @@ export class Runner {
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
+      this.#wantedTrailers(library, backend).fetch.length > 0 ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
@@ -830,6 +853,7 @@ export class Runner {
     // Before all that asks Claude or writes much, because reaching a limit there ends the whole run,
     // day after day in a large library. This needs neither, only a few writes.
     await update(() => this.#askOmdb(backend, settings, active));
+    await update(() => this.#findTrailers(backend, settings, active));
     // Then what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
     await update(() => this.#completeLists(backend, settings, active));
@@ -846,6 +870,7 @@ export class Runner {
     if (active()) await this.#identify(backend, settings, active);
     // Those that could not be looked up meanwhile. A song with a cover needs no still image.
     await update(() => this.#findSongs(backend, active));
+    await update(() => this.#findTrailers(backend, settings, active));
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     // For the series that were just identified.
@@ -1517,6 +1542,148 @@ export class Runner {
     return { fetch: fetch.filter((id) => !isDone(id)), remove };
   }
 
+  #wantedTrailers(library: LibraryIndex, backend: Backend): TrailersDue {
+    const { titles, files, trailers, ignored } = library;
+    const now = Date.now();
+    const [withTrailer, owned] = [new Set<string>(), new Set<string>()];
+    for (const [id, { titleId, role, missing }] of files) {
+      if (!titleId || missing || ignored.has(id)) continue;
+      if (role === "trailer") withTrailer.add(titleId);
+      if (role === "main") owned.add(titleId);
+    }
+    const canSearch = this.#canSearchTrailers(backend);
+    const { fetch, remove } = trailersDue(titles, trailers, { withTrailer, owned }, canSearch, now);
+    return {
+      // The library shows what was saved only a moment later.
+      fetch: fetch.filter(({ id }) => {
+        const key = askedTrailerKey(id, titles.get(id)!, trailers.get(id));
+        const asked = this.#askedTrailers.get(key);
+        const isRecent = asked !== undefined && now - asked.at < 24 * 60 * MINUTE;
+        return !isRecent || (canSearch && !asked.isDone);
+      }),
+      remove,
+    };
+  }
+
+  #canSearchTrailers = (backend: Backend): boolean =>
+    this.#hasYoutube && !this.#state.youtubeProblem && backend.trailerSearches.left() > 0;
+
+  /**
+   * Finds a trailer in YouTube for each title without a trailer file, and looks again after a while,
+   * because videos disappear and new ones come. TMDB knows most of them. YouTube is asked which of
+   * these still play, and is searched for the rest, a few each day.
+   */
+  async #findTrailers(
+    backend: Backend,
+    { sources, youtube }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const { fetch: wanted, remove } = this.#wantedTrailers(library, backend);
+    if (wanted.length === 0) return;
+    this.#set({ working: "trailers", done: 0, total: wanted.length });
+    const work = [
+      ...inParts(wanted.filter(({ searchOnly }) => !searchOnly), TRAILERS_AT_ONCE),
+      ...inParts(wanted.filter(({ searchOnly }) => searchOnly), TRAILER_SEARCHES_AT_ONCE),
+    ]; // prettier-ignore
+    let done = 0;
+    for (const [n, part] of work.entries()) {
+      if (!active()) return;
+      this.#needRoom(32, 32);
+      const now = Date.now();
+      const inTmdb = new Map<string, Awaited<ReturnType<Sources["tmdb"]["trailers"]>>>();
+      const toAsk = part.filter(({ id }) => library.titles.get(id)!.tmdb);
+      for (const some of inParts(toAsk, TRAILERS_TOGETHER)) {
+        if (!active()) return;
+        await Promise.all(
+          some.map(async ({ id }) => {
+            const { tmdb, language } = library.titles.get(id)!;
+            const ref = {
+              type: tmdb!.startsWith("m") ? ("movie" as const) : ("tv" as const),
+              id: Number(tmdb!.slice(1)),
+            };
+            inTmdb.set(id, await sources.tmdb.trailers(ref, language));
+          }),
+        );
+      }
+
+      const plans = part.map(({ id }) => {
+        const title = library.titles.get(id)!;
+        const before = library.trailers.get(id);
+        const known = before?.of === trailerSource(title) ? before : null;
+        const fromSearch = known?.isFromSearch ? known.ids : [];
+        return { id, title, known, fromTmdb: inTmdb.get(id) ?? NO_TRAILERS, fromSearch };
+      });
+      const all = plans.flatMap(({ fromTmdb, fromSearch }) => [
+        ...fromTmdb.videos.map(({ id }) => id),
+        ...fromSearch,
+      ]);
+      const playable =
+        youtube && !this.#state.youtubeProblem && all.length > 0
+          ? await this.#fromYoutube(() => youtube.playable(all))
+          : undefined;
+
+      const found = new Map<string, TrailerFacts | null>(
+        n === 0 ? remove.map((id) => [id, null]) : [],
+      );
+      for (const { id, title, known, fromTmdb, fromSearch } of plans) {
+        // Also after a stop, because each search counts for the day.
+        if (this.#backend !== backend || !active()) break;
+        const key = askedTrailerKey(id, title, library.trailers.get(id));
+        // What did not play here gets another chance at a regular look, when YouTube says that it plays
+        // everywhere.
+        const broken = (known?.broken ?? []).filter(
+          (one) => known!.checkedAt === 0 || (playable?.get(one)?.isLimited ?? true),
+        );
+        const { videos, companies } = fromTmdb;
+        const rest = videos.filter((video) => !broken.includes(video.id));
+        let ids = bestTrailers(rest, companies, playable);
+        let isFromSearch = false;
+        let searchedAt = known?.searchedAt ?? 0;
+        let isDone = true;
+        if (ids.length === 0 && fromSearch.length > 0) {
+          // Without an answer from YouTube, they stay as long as its rules allow.
+          if (!playable && !isTooOld(known!, now + 2 * 24 * 60 * MINUTE)) {
+            this.#askedTrailers.set(key, { at: Date.now(), isDone: true });
+            this.#set({ done: ++done });
+            continue;
+          }
+          ids = playable ? fromSearch.filter((one) => playable.has(one)) : [];
+          isFromSearch = ids.length > 0;
+        }
+        const mayAgain =
+          maySearchAgain(title, searchedAt, now) || broken.length > 0 || fromSearch.length > 0;
+        if (ids.length === 0 && mayAgain) {
+          isDone = false;
+          if (youtube && this.#canSearchTrailers(backend)) {
+            backend.trailerSearches.use();
+            const result = await this.#fromYoutube(() =>
+              findTrailers(youtube, title, fromTmdb.companies, broken),
+            );
+            if (result) {
+              ids = result;
+              isFromSearch = ids.length > 0;
+              searchedAt = now;
+              isDone = true;
+            }
+          }
+        }
+        found.set(id, {
+          of: trailerSource(title),
+          checkedAt: now,
+          ids,
+          isFromSearch,
+          searchedAt: isDone ? searchedAt : 0,
+          broken,
+        });
+        this.#askedTrailers.set(key, { at: Date.now(), isDone });
+        this.#set({ done: ++done });
+      }
+      if (this.#backend !== backend) return;
+      if (found.size > 0) await backend.saveTrailers(found);
+    }
+  }
+
   /** Looks up scores, awards and what titles lack, until all is there or the lookups of the day are used. */
   async #askOmdb(
     backend: Backend,
@@ -1927,6 +2094,18 @@ const listOf = async (sources: Sources, id: number): Promise<FilmList> => ({
 
 /** A title that is corrected is looked up again. */
 const askedKey = (id: string, title: TitleEntry) => `${id} ${omdbSource(title)}`;
+
+const NO_TRAILERS = { videos: [], companies: [] };
+
+/** A title is looked up again when it is corrected, and when its trailers did not play. */
+const askedTrailerKey = (id: string, title: TitleEntry, facts: TrailerFacts | undefined) =>
+  `${id} ${trailerSource(title)} ${facts?.checkedAt === 0 ? facts.broken.join() : ""}`;
+
+function inParts<T>(all: readonly T[], size: number): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < all.length; i += size) parts.push(all.slice(i, i + size));
+  return parts;
+}
 
 /** The names and the episodes of series, by title. */
 type Lists = Map<string, { names: (string | null | undefined)[]; episodes: EpisodeInfo[] }>;

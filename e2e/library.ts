@@ -1,6 +1,14 @@
 /** Fills the test database with a sample library. */
 import { expect, type Page } from "@playwright/test";
-import { packFilms, packOmdb, shardOf, type FilmList, type OmdbFacts } from "@vlm/core";
+import {
+  packFilms,
+  packOmdb,
+  packTrailers,
+  shardOf,
+  type FilmList,
+  type OmdbFacts,
+  type TrailerFacts,
+} from "@vlm/core";
 import { sampleIndex, type SampleLibrary } from "../packages/core/src/sample.ts";
 import { DOCUMENTS, OWNER, PROJECT, asAdmin, ownerId, signIn } from "./emulator.ts";
 
@@ -58,6 +66,7 @@ export async function fill(
   opened: Iterable<string> = [],
   films: ReadonlyMap<number, FilmList> = new Map(),
   omdb: ReadonlyMap<string, OmdbFacts> = new Map(),
+  trailers: ReadonlyMap<string, TrailerFacts> = new Map(),
 ): Promise<void> {
   const updatedAt = new Date();
   const records: Record<string, object> = {};
@@ -70,6 +79,10 @@ export async function fill(
   for (const [id, facts] of omdb) {
     const shard = records[`${library}/index/${shardOf(id)}`] as { omdb?: object };
     shard.omdb = { ...shard.omdb, [id]: packOmdb(facts) };
+  }
+  for (const [id, facts] of trailers) {
+    const shard = records[`${library}/index/${shardOf(id)}`] as { trailers?: object };
+    shard.trailers = { ...shard.trailers, [id]: packTrailers(facts) };
   }
   for (const id of opened) {
     const [title, episodes] = [sample.titles.get(id), sample.episodes.get(id)];
