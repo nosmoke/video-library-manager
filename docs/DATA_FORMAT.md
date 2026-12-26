@@ -67,7 +67,10 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A file with one number can name several episodes in a row. `episodeEnd` is then the last of them. A file
   without numbers can also have all chapters of a story; its name and its length decide.
 - The list can have another name for one of the episodes in such a file. The file still has all of them
-  when they are all that came out on that day, and no other video is one of them.
+  when they are all that came out on that day, and no other video is one of them, or when that name is
+  only spelled in another way.
+- Files with the parts of an episode that the list has as one, such as "4x23 The Mill, Part 1" and "4x24
+  The Mill, Part 2", all get that episode. They are then parts of one copy, and not two copies.
 - Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
   list or its files have changed, or after 30 days. This reads only `episodes/`.
 - When a file gets other numbers, its marks in `watched` and `stopped` move along; see `marksAfterMove`.
@@ -85,9 +88,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   the other can be TMDB's.
 - `namesCheckedAt` in `settings/shared` is null until the runner has looked for English names of the
   series that were identified before 0.9.23. Only those that change are written.
-- `pairsCheckedAt` in `settings/shared` is null until the runner has looked for videos that a person
-  confirmed with one episode before 0.9.54, although they name several. They keep `identifiedBy: "user"`
-  and get the other episodes. This happens once, so what a person decides later stays.
+- `allPairsCheckedAt` in `settings/shared` is null until the runner has looked for videos that a person
+  confirmed with one episode before 0.9.55, although they name several. They keep `identifiedBy: "user"`
+  and get the other episodes. This happens once, so what a person decides later stays. Version 0.9.54
+  found fewer of them, and wrote `pairsCheckedAt`, which nothing reads now.
 - `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
   own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.

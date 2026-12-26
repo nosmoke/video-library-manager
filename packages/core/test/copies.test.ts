@@ -123,6 +123,12 @@ test("the parts of one version are watched together, and other versions are not"
   ];
   expect(after(new Map(), files, { "2": 5 }).marked).toEqual(["1", "2"]);
   expect(after(new Map(), files, { "2": 5, x: 6 }, { "1": null }).marked).toEqual(["x"]);
+  // Two episode numbers for the parts of one episode.
+  const parts = [
+    { ...episode("p1", 7), path: "m/Show 4x23 Mill, Part 1.mkv" },
+    { ...episode("p2", 7), path: "m/Show 4x24 Mill, Part 2.mkv" },
+  ];
+  expect(after(new Map(), parts, { p1: 5 }).marked).toEqual(["p1", "p2"]);
   // Playing it only marks the part that was played.
   expect(after(items({ title_t: { main: 5, "f:2": 5 } }), files).marked).toEqual(["1", "2"]);
   const old = markCopies(items({ title_t: { main: 5 } }), () => files.slice(0, 2));

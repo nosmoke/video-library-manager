@@ -427,7 +427,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 3;
+const NAME_RULES = 4;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -1211,7 +1211,7 @@ export class Runner {
   }
 
   /**
-   * Videos that a person confirmed before 0.9.54 could only have one episode, also when they name
+   * Videos that a person confirmed before 0.9.55 could only have one episode, also when they name
    * several. Those get the others too, once. What a person decides after that stays.
    */
   async #findPairs(backend: Backend, active: () => boolean): Promise<void> {

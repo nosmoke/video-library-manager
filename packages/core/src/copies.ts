@@ -7,6 +7,7 @@ import type { FileEntry } from "./compact-index.ts";
 import type { ProfileItem, Stop } from "./format.ts";
 import { targetKey, watchKey } from "./ids.ts";
 import { alphabetical } from "./catalog.ts";
+import { withoutEpisodeNumbers } from "./identify/names.ts";
 import {
   copyKey,
   hasOwnVideo,
@@ -31,7 +32,9 @@ function versionOf(path: string): string | null {
   const start = path.lastIndexOf("/") + 1;
   const name = path.slice(start);
   const whole = name.replace(PART, "$1$2#");
-  return whole === name ? null : (path.slice(0, start) + whole).toLowerCase();
+  return whole === name
+    ? null
+    : (path.slice(0, start) + withoutEpisodeNumbers(whole)).toLowerCase();
 }
 
 /** The file with the other parts of the same version, which are only watched together. */

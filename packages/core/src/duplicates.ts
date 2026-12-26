@@ -5,7 +5,7 @@
 import { alphabetical } from "./catalog.ts";
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
-import { normalizeName } from "./identify/names.ts";
+import { normalizeName, withoutEpisodeNumbers } from "./identify/names.ts";
 import { isAudioFile } from "./paths.ts";
 import { hasOwnVideo, marksOf } from "./viewing.ts";
 
@@ -51,7 +51,7 @@ function copyOf({ id, rootId, path }: DuplicateFile): string {
   const start = named.lastIndexOf("/", named.lastIndexOf("/") - 1) + 1;
   const whole = named.slice(start).replace(PART, (_, before?: string) => `${before ?? ""}#`);
   if (whole === named.slice(start)) return id;
-  return `${rootId}/${named.slice(0, start)}${whole}`.toLowerCase();
+  return `${rootId}/${named.slice(0, start)}${withoutEpisodeNumbers(whole)}`.toLowerCase();
 }
 
 const sum = (values: (number | null)[]): number | null =>
