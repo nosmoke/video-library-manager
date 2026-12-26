@@ -129,6 +129,36 @@ test("Home and the pages of the series and film series say it too", async ({ pag
   await expect(page.getByRole("link", { name: "Lantern Forever, No date yet" })).toBeVisible();
 });
 
+test("a series that is not followed stays out of the row on Home only", async ({ page }) => {
+  const announced = page.getByText(`S3 E3 · On ${short(SOON)}`);
+  const row = page.getByRole("tab", { name: "Just out and coming up" });
+  await page.goto("/#/home");
+  await expect(announced).toBeVisible();
+  await page.goto("/#/title/lantern");
+  const button = page.getByRole("button", { name: "Not following", exact: true });
+  await expect(page.getByRole("button", { name: "Wishlist", exact: true })).toBeVisible();
+  await expect(button).toBeHidden();
+
+  await page.goto("/#/title/harbor");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".coming-up")).toContainText("S3 E3");
+  await expect(page.locator(".missing-here")).toContainText("4 episodes");
+  await page.goto("/#/home");
+  await expect(page.getByRole("link", { name: "About" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(announced).toBeHidden();
+  await page.goto("/#/missing");
+  await expect(line(page, shown(SOON))).toContainText("The Harbor");
+
+  await page.goto("/#/title/harbor");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.goto("/#/home");
+  await row.click(); // Home opens at the row where it was left.
+  await expect(announced).toBeVisible();
+});
+
 test("an ignored episode is not missing", async ({ page }) => {
   await write({
     [`${library}/settings/ignored`]: { files: { e4: true }, folders: [] },

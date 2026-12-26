@@ -1,6 +1,6 @@
 /**
  * The current profile and what it can do with a title: play, mark as watched,
- * star and put on the wishlist. WatchingProvider makes it available, and
+ * star, put on the wishlist and stop following. WatchingProvider makes it available, and
  * components use it through useWatching.
  */
 import {
@@ -361,6 +361,28 @@ export function commands(library: LibraryIndex, watching: Watching) {
     notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
   }
 
+  /** Only a series has new episodes to follow. */
+  function toggleNotFollowing(target: ItemTarget): void {
+    if (!profile) return;
+    const name = nameOf(target);
+    if (target.type !== "title" || library.titles.get(target.id)?.kind !== "series") {
+      notify({ text: `${name} is not a series` });
+      return;
+    }
+    const on = itemOf(target)?.notFollowingAt == null;
+    const save = (next: boolean) =>
+      void setMark(profile, targetKey(target), "notFollowingAt", next).catch(
+        reportFailure(NOT_SAVED),
+      );
+    save(on);
+    notify({
+      text: on
+        ? `Home no longer shows new episodes of ${name}`
+        : `Home shows new episodes of ${name} again`,
+      actions: [{ label: "Undo", run: () => save(!on) }],
+    });
+  }
+
   /** All files of the title that this file belongs to. */
   const besides = (file: LibraryFile): readonly LibraryFile[] =>
     file.titleId === null ? [file] : filesOf(library, { type: "title", id: file.titleId });
@@ -649,6 +671,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     forgetStop,
     toggleFavorite: (target: ItemTarget) => toggleMark(target, "favoriteAt"),
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
+    toggleNotFollowing,
     toggleWatched,
     setWatchedByHand,
     setVideoWatched,
