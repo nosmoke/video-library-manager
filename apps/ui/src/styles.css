@@ -1383,6 +1383,13 @@ kbd {
   gap: 0.9rem;
   margin: 0.75rem 0 0;
 }
+.poster-review .more-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
 .picture-options li {
   display: grid;
   gap: 0.3rem;

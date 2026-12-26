@@ -7,16 +7,17 @@ import {
   type PictureOption,
   type TitleEntry,
 } from "@vlm/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCatalog } from "../catalog.ts";
 import { services } from "../firebase.ts";
 import { useLibrary, type LibraryIndex } from "../library-index.ts";
-import { doc, getDoc, type Bytes } from "../metered.ts";
+import { Bytes, doc, getDoc } from "../metered.ts";
 import { can, openLink } from "../platform.ts";
 import { href } from "../route.ts";
 import { formatDuration, formatNumber, plural } from "../text.ts";
 import { KIND_NAMES } from "./correct-dialog.tsx";
 import { identifier, useRunnerState } from "./identifier.ts";
+import { findMoreInVideo } from "./pictures.ts";
 import { asIdentifyError } from "./problem.ts";
 import { wantPictures } from "./runner.ts";
 import { choosePicture, keepPictures, type Store } from "./save.ts";
@@ -147,9 +148,14 @@ function PosterChoice({
   isSaving: boolean;
   decide: (save: (store: Store) => Promise<void>) => Promise<boolean>;
 }) {
-  const { uid } = useLibrary();
+  const { uid, files: entries } = useLibrary();
   const { filesOf } = useCatalog();
   const [found, setFound] = useState<Found | "failed" | null>(null);
+  const [isLooking, setLooking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Where in the video the first look for more pictures begins, and how many there were. */
+  const [start] = useState(() => Math.random());
+  const looks = useRef(0);
   useEffect(() => {
     if (!services || !uid) return;
     let addresses: string[] = [];
@@ -183,7 +189,32 @@ function PosterChoice({
     if (!found || found === "failed" || !fileId) return;
     const picture = position === null ? null : found.options[position]!;
     if (await decide((store) => choosePicture(store, titleId, fileId, picture)))
-      setFound({ ...found, chosen: position });
+      setFound((now) => (now && now !== "failed" ? { ...now, chosen: position } : now));
+  };
+
+  /** The new pictures are only on this page. One that is chosen is saved like any other. */
+  const lookForMore = async () => {
+    const file = fileId && entries.get(fileId);
+    if (!found || found === "failed" || !file) return;
+    setLooking(true);
+    setProblem(null);
+    try {
+      const shown = found.options.flatMap(({ seconds }) => seconds ?? []);
+      const more = await findMoreInVideo(file, title, shown, looks.current++, start);
+      const options = more.map(({ from, page, seconds, width, height, jpegBase64 }): Option => ({
+        from, page, seconds, width, height,
+        image: Bytes.fromBase64String(jpegBase64),
+        address: `data:image/jpeg;base64,${jpegBase64}`,
+      })); // prettier-ignore
+      // Another picture may have been chosen in the meantime.
+      setFound((now) =>
+        now && now !== "failed" ? { ...now, options: [...now.options, ...options] } : now,
+      );
+    } catch (failure) {
+      setProblem(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setLooking(false);
+    }
   };
 
   const about = [
@@ -232,7 +263,7 @@ function PosterChoice({
       {found && found !== "failed" && (
         <ul className="picture-options" aria-label={`Pictures for ${title.name}`}>
           {found.options.map((option, i) => (
-            <li key={option.address}>
+            <li key={`${i}`}>
               <button
                 className="picture-option"
                 aria-pressed={i === chosen}
@@ -254,6 +285,14 @@ function PosterChoice({
             </li>
           ))}
         </ul>
+      )}
+      {can("identify") && found && found !== "failed" && (
+        <p className="more-pictures">
+          <button disabled={isLooking} onClick={() => void lookForMore()}>
+            {isLooking ? "Looking in the video…" : "More from the video"}
+          </button>
+          {problem && <span role="alert">{problem}</span>}
+        </p>
       )}
     </li>
   );

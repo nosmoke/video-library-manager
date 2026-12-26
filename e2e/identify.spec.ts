@@ -132,7 +132,12 @@ test.beforeEach(async ({ page }) => {
       expect(question.search).toBe(question.schema.includes('"pages"'));
       return claude(question);
     },
-    read_frames: () => (hasFrames ? FRAMES : []),
+    read_frames: ({ parts }: { parts?: number[] }) => {
+      if (!hasFrames || !parts) return hasFrames ? FRAMES : [];
+      return parts.map((part) => ({
+        seconds: Math.round(part * 6000), lines: [], brightness: 0.5, contrast: 0.2,
+      })); // prettier-ignore
+    },
     pictures_at: ({ seconds }: { seconds: number[] }) => {
       pictured.push(seconds);
       return seconds.map(() => ({ width: 320, height: 180, image: PIXEL }));
@@ -618,6 +623,20 @@ test("a title without a poster gets one from the web, and the review has the oth
   // A home video is private.
   expect(searched).toHaveLength(1);
   expect(pictured).toEqual([[64]]);
-  await page.getByRole("button", { name: "Keep", exact: true }).click();
+
+  // Each click offers other moments, below the ones that are there.
+  const more = page.getByRole("button", { name: "More from the video" });
+  await more.click();
+  await expect(options).toHaveCount(9);
+  await more.click();
+  await expect(options).toHaveCount(15);
+  const moments = pictured.flat();
+  expect(new Set(moments).size).toBe(moments.length);
+  hasFrames = false;
+  await more.click();
+  await expect(page.getByText("Windows cannot take more pictures from this video.")).toBeVisible();
+  await expect(options).toHaveCount(15);
+  await options.last().getByRole("button").click();
   await expect(page.getByText("Saved")).toBeVisible();
+  await expect(options.last().getByRole("button")).toHaveAttribute("aria-pressed", "true");
 });

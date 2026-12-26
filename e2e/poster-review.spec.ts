@@ -135,6 +135,7 @@ test("all pictures on the page are kept at once, and the page fits the screen", 
   await expect(page.getByRole("list", { name: "Pictures for Silent Harbor" })).toBeVisible();
   const width = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  await expect(page.getByRole("button", { name: "More from the video" })).toHaveCount(0);
   await page.getByRole("button", { name: "Keep all 2 on this page" }).click();
   await expect(page.getByText("Saved")).toHaveCount(2);
   await expect.poll(async () => (await list(`${library}/pictures`)).length).toBe(0);
