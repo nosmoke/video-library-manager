@@ -48,6 +48,7 @@ const title = (change: Partial<TitleEntry>): TitleEntry => ({
   albumYear: null,
   isWeb: false,
   isConcert: false,
+  isMusical: false,
   youtube: null,
   tvdb: null,
   picture: null,

@@ -74,6 +74,11 @@ import {
   OmdbLimit,
   omdbSource,
   omdbDue,
+  albumsDue,
+  folderAlbums,
+  albumStamp,
+  type AlbumCheck,
+  type FolderAlbum,
   bestTrailers,
   findTrailers,
   isTooOld,
@@ -104,6 +109,7 @@ import {
   type TmdbNames,
   type YoutubeDue,
   type YoutubeResult,
+  type MoviePlace,
 } from "./save.ts";
 
 export interface NewTitle {
@@ -121,7 +127,7 @@ export interface Backend {
     groupWebSeries: boolean;
     /** Whether songs that were looked up before may have covers. */
     findCovers: boolean;
-    /** Whether movies that were identified before may be concerts. */
+    /** Whether movies that were identified before may be concerts or staged musicals. */
     findConcerts: boolean;
     /** Whether series that were identified before may have a better English name. */
     findNames: boolean;
@@ -144,10 +150,12 @@ export interface Backend {
   saveGrouped(group: Grouped): Promise<void>;
   /** Remembers, for every device, that the whole library was looked through. */
   webSeriesChecked(): Promise<void>;
-  /** Which of these movies are concerts, by their paths. */
+  /** Which of these movies are concerts or staged musicals, by their paths. */
   askConcerts(paths: string[]): Promise<FoundConcert[]>;
-  /** Moves movies to the concerts, by title with the performer. */
-  setConcerts(concerts: ReadonlyMap<string, string | null>): Promise<void>;
+  /** Moves movies to the concerts or the staged musicals, by title with the performer. */
+  placeMovies(
+    movies: ReadonlyMap<string, { place: MoviePlace; performer: string | null }>,
+  ): Promise<void>;
   /** Remembers, for every device, that all movies were looked through. */
   concertsChecked(): Promise<void>;
   /** Gives series that are in the library their English names, by what TMDB calls them. */
@@ -191,6 +199,10 @@ export interface Backend {
   saveCovers(covers: ReadonlyMap<string, Cover>): Promise<void>;
   /** Remembers, for every device, that all songs were searched for covers. */
   coversChecked(): Promise<void>;
+  /** Whether the songs of a folder are on its album. Fails when that cannot be asked now. */
+  checkAlbum(folder: FolderAlbum): Promise<AlbumCheck>;
+  /** Up to 32 writes for any number of folders. */
+  saveAlbums(found: ReadonlyMap<string, AlbumCheck | null>): Promise<void>;
   toRefresh(): Promise<RefreshDue[]>;
   saveRefreshed(fresh: Refreshed[]): Promise<void>;
   /** Uses the list from TheTVDB when it is better, or remembers that there is none. */
@@ -227,6 +239,7 @@ export interface RunnerState {
     | "refreshing"
     | "listing"
     | "scoring"
+    | "albums"
     | "trailers";
   done: number;
   total: number;
@@ -268,6 +281,10 @@ const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
 const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
+/** Each takes a few seconds, and saving costs up to 32 writes for any number of them. */
+const ALBUMS_AT_ONCE = 40;
+/** When MusicBrainz is out of reach, everything else goes on without it. */
+const ALBUMS_AGAIN = 60 * MINUTE;
 /** Saved together, because that costs up to 32 writes for any number of titles. */
 const OMDB_AT_ONCE = 200;
 /** Saved together, because that costs up to 32 writes for any number of titles. */
@@ -521,7 +538,10 @@ export const namesWanted = ({ titles }: Pick<LibraryIndex, "titles">): [string, 
     return [[id, tmdb ? Number(tmdb.slice(1)) : null]];
   });
 
-/** The movies that could be concerts, with the first video of each. */
+/**
+ * The movies that could be concerts or staged musicals, with the first video of each. The concerts are
+ * among them, because staged musicals were concerts before 0.9.45.
+ */
 export function concertCandidates(library: LibraryIndex): [string, FileEntry][] {
   const found = new Map<string, FileEntry>();
   for (const [id, file] of library.files) {
@@ -529,7 +549,7 @@ export function concertCandidates(library: LibraryIndex): [string, FileEntry][] 
     if (titleId === null || file.role !== "main" || file.missing || library.ignored.has(id))
       continue;
     const title = library.titles.get(titleId);
-    if (title?.kind !== "movie" || title.isConcert) continue;
+    if (title?.kind !== "movie" || title.isMusical) continue;
     const known = found.get(titleId);
     if (!known || file.path < known.path) found.set(titleId, file);
   }
@@ -566,6 +586,9 @@ export class Runner {
   readonly #sung = new Set<string>();
   /** When covers were out of reach. */
   #noCovers = 0;
+  /** The same for the songs of albums, and what was checked in each folder. */
+  #noAlbums = 0;
+  readonly #checkedAlbums = new Map<string, string>();
   /** And for web series in YouTube, with how many videos they had. */
   readonly #sought = new Map<string, number>();
   #lastYoutube = 0;
@@ -628,6 +651,8 @@ export class Runner {
     this.#fromDiscs.clear();
     this.#sung.clear();
     this.#noCovers = 0;
+    this.#noAlbums = 0;
+    this.#checkedAlbums.clear();
     this.#sought.clear();
     this.#lastYoutube = 0;
     this.#completed.clear();
@@ -715,6 +740,7 @@ export class Runner {
       this.#wantedFromDiscs(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      this.#wantedAlbums(library).fetch.length > 0 ||
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       this.#wantedTrailers(library, backend).fetch.length > 0 ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
@@ -878,6 +904,8 @@ export class Runner {
     if (active()) await this.#identify(backend, settings, active);
     // Those that could not be looked up meanwhile. A song with a cover needs no still image.
     await update(() => this.#findSongs(backend, active));
+    // It compares the folders with the albums that Wikipedia names.
+    await update(() => this.#checkAlbums(backend, active));
     await update(() => this.#findTrailers(backend, settings, active));
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
@@ -1020,8 +1048,8 @@ export class Runner {
   }
 
   /**
-   * Finds the concerts among the movies that were identified before the app told them apart, once,
-   * and once more when what counts as a concert has changed.
+   * Finds the concerts and staged musicals among the movies that were identified before the app told
+   * them apart, once, and once more when what counts as either has changed.
    * Only those are written. A doubtful one stays in Movies, where nothing about it is wrong.
    */
   async #findConcerts(backend: Backend, active: () => boolean): Promise<void> {
@@ -1039,11 +1067,14 @@ export class Runner {
         ),
       );
       if (this.#backend !== backend || !active()) return;
-      await backend.setConcerts(
+      await backend.placeMovies(
         new Map(
-          found.flatMap(({ n, performer, confidence }): [string, string | null][] =>
-            confidence >= REVIEW_BELOW ? [[part[n]![0], performer]] : [],
-          ),
+          found
+            .filter(({ confidence }) => confidence >= REVIEW_BELOW)
+            .map(({ n, isMusical, performer }) => [
+              part[n]![0],
+              { place: isMusical ? "musicals" : "concerts", performer },
+            ]),
         ),
       );
       this.#set({ done: i + part.length });
@@ -1763,6 +1794,52 @@ export class Runner {
         if (one) this.#askedOmdb.set(askedKey(id, library.titles.get(id)!), Date.now());
       if (problem) throw problem;
       if (!state.isOver && active()) this.#set({ omdbProblem: null, omdbLimit: false });
+    }
+  }
+
+  #wantedAlbums({ titles, files, ignored, albums }: LibraryIndex) {
+    if (Date.now() - this.#noAlbums < ALBUMS_AGAIN) return { fetch: [], remove: [] };
+    const { fetch, remove } = albumsDue(folderAlbums(titles, files, ignored), albums, Date.now());
+    return {
+      // The library shows what was saved only a moment later.
+      fetch: fetch.filter((folder) => this.#checkedAlbums.get(folder.key) !== albumStamp(folder)),
+      remove,
+    };
+  }
+
+  /** Asks whether the songs of each album folder are on that album. */
+  async #checkAlbums(backend: Backend, active: () => boolean): Promise<void> {
+    const { fetch: wanted, remove } = this.#wantedAlbums(this.#library!);
+    if (wanted.length === 0) return;
+    this.#set({ working: "albums", done: 0, total: wanted.length });
+    let isAway = false;
+    for (let i = 0; i < wanted.length && active() && !isAway; i += ALBUMS_AT_ONCE) {
+      this.#needRoom(32, 0);
+      const found = new Map<string, AlbumCheck | null>(
+        i === 0 ? remove.map((key) => [key, null]) : [],
+      );
+      for (const folder of wanted.slice(i, i + ALBUMS_AT_ONCE)) {
+        if (!active()) break;
+        try {
+          const check = await backend.checkAlbum(folder);
+          found.set(folder.key, check);
+        } catch (error) {
+          if (!(error instanceof LookupError)) throw error;
+          console.warn("The songs of an album could not be checked", error);
+          // One odd answer must not keep the others waiting.
+          if (error.reason === "failed") this.#checkedAlbums.set(folder.key, albumStamp(folder));
+          else {
+            this.#noAlbums = Date.now();
+            isAway = true;
+            break;
+          }
+        }
+        this.#set({ done: this.#state.done + 1 });
+      }
+      // Also after a stop, because each takes a while.
+      if (this.#backend !== backend) return;
+      if (found.size > 0) await backend.saveAlbums(found);
+      for (const [key, check] of found) if (check) this.#checkedAlbums.set(key, check.of);
     }
   }
 

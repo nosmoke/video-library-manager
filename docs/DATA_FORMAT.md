@@ -19,7 +19,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
-| `profiles/{id}/items/{target}` | Favorite, wishlist, rating, watched marks and stops for one title                                   |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
@@ -88,11 +88,15 @@ allowed account can read these counts, so the rules refuse any field that is not
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
 - `isConcert` of a movie puts it in Music videos instead of Movies, and is a mark for the same reason.
   `performer` says whose concert it is. The limits of a profile count it as a music video. When a person
-  chose, `isConcert` is in `userFields`.
+  chose, `isConcert` is in `userFields`, and `isMusical` too since 0.9.45.
+- `isMusical` of a movie puts it in Staged musicals instead of Movies, and is a mark for the same reason. A
+  movie is never this and a concert. The limits of a profile count it as a movie. Its `performer` can be left
+  from when it was a concert, and is not shown. One of the two marks in `userFields` is enough: a person then
+  decided where the movie is.
 - `concertsCheckedAt` in `settings/shared` is null until the runner has looked for concerts among the
   movies that were identified before 0.8.16. It looks again when the time is before `CONCERT_CHANGED_AT`,
-  because what counts as a concert has changed since. Only the concerts are written, and a doubtful one
-  stays in Movies.
+  because what counts as a concert or a staged musical has changed since. Only those that move are written,
+  and a doubtful one stays where it is.
 - The videos of a web series rarely have numbers, and need no review for that. They are listed by the
   date in the file name, or else by name, and are watched under `f:{fileId}`. The ID of a web series
   that no source has follows from its name alone, without the year.
@@ -126,7 +130,12 @@ allowed account can read these counts, so the rules refuse any field that is not
   were looked up before 0.8.13. Only what has a cover is written. It becomes null again when the archive
   was out of reach, so that songs without a cover get another look.
 - Albums and performers have no records. `music.ts` works them out from the index: an album by the
-  number in its cover, or else by its name and performer.
+  number in its cover, or else by its name and performer. For music files, the folder decides which album it
+  is; see `album-folders.ts`. So `album` in the index can differ from what is shown.
+- `albums` in the index is a map from a folder of music files, as the ID of its library folder and its path in
+  lower case, to what MusicBrainz said about its songs; see `AlbumCheck`. Only the index has it, so saving any
+  number of folders costs up to 32 writes. `of` is a stamp of the album and its songs. When it is not
+  `albumStamp` of the folder any more, the folder is checked again.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
@@ -302,6 +311,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Older marks do not say which file was watched. `markCopies` chooses the first one, and
   `settleCopies` looks in the history once and saves the answer. Files that differ only in the number
   of a part, such as "cd1" and "cd2", are one version and are marked together.
+- `notFollowingAt` in the item of a series only keeps it out of "Just out and coming up" on Home. The series
+  is looked up as before. It says something about that very series, so correcting a title does not take it
+  along, and it does not keep a title that lost its last file.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove

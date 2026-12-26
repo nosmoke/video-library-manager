@@ -323,6 +323,11 @@ export const titleSchema = z.looseObject({
    * reason.
    */
   isConcert: z.boolean().default(false),
+  /**
+   * For a movie: a recorded musical on a stage, so it is in Staged musicals and not in Movies. A mark
+   * for the same reason. No movie is this and a concert.
+   */
+  isMusical: z.boolean().default(false),
   /** The name to show. */
   name: z.string().min(1),
   originalName: z.string().nullable().default(null),
@@ -579,6 +584,8 @@ export const profileItemSchema = z.looseObject({
   /** When it was starred, or null. */
   favoriteAt: timestamp.nullable().default(null),
   wishlistAt: timestamp.nullable().default(null),
+  /** When a series was marked as not followed, or null. Home then does not announce its episodes. */
+  notFollowingAt: timestamp.nullable().default(null),
   rating: z.number().int().min(1).max(10).nullable().default(null),
   /**
    * What has been watched, and when. Keys come from watchKey: "main" for a

@@ -213,11 +213,13 @@ function mark(batch: WriteBatch, profile: ProfileRef, target: string, change: ob
   );
 }
 
-/** Stars a title or puts it on the wishlist, or takes it off again. */
+export type MarkKind = "favoriteAt" | "wishlistAt" | "notFollowingAt";
+
+/** Stars a title, puts it on the wishlist or stops following it, or takes that back. */
 export function setMark(
   profile: ProfileRef,
   target: string,
-  kind: "favoriteAt" | "wishlistAt",
+  kind: MarkKind,
   on: boolean,
 ): Promise<void> {
   const batch = writeBatch(profile.db);

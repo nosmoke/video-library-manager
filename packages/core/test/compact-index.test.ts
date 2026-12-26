@@ -62,6 +62,7 @@ test("a title survives packing", () => {
     albumYear: null,
     isWeb: false,
     isConcert: false,
+    isMusical: false,
     isUnrated: false,
     youtube: null,
     tvdb: null,
@@ -199,6 +200,7 @@ test("a web series is marked in the index, and costs nothing for other titles", 
   expect(unpackTitle(packTitle({ ...title, isWeb: true })).isWeb).toBe(true);
   expect(packTitle({ ...title, isWeb: false })).toBe(packTitle(title));
   expect(unpackTitle(packTitle({ ...title, isConcert: true })).isConcert).toBe(true);
+  expect(unpackTitle(packTitle({ ...title, isMusical: true })).isMusical).toBe(true);
 });
 
 test("the index says which list in YouTube a web series has, or why it has none", () => {
