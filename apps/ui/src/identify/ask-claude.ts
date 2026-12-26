@@ -92,7 +92,7 @@ export async function askWebSeries(entries: WebEntry[], webSeries: string[]): Pr
   return groups;
 }
 
-/** Asks which of these movies are concerts. */
+/** Asks which of these movies are concerts or staged musicals. */
 export async function askConcerts(paths: string[]): Promise<FoundConcert[]> {
   const output = await ask(CONCERT_INSTRUCTIONS, CONCERTS_JSON_SCHEMA, concertsQuestion(paths));
   const concerts = readConcerts(output, paths.length);

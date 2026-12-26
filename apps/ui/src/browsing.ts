@@ -2,6 +2,7 @@
 import {
   FACETS,
   CONCERT_LABEL,
+  MUSICAL_LABEL,
   MUSIC_SORTS,
   SECTIONS,
   SORTS,
@@ -50,6 +51,12 @@ export const SECTION_INFO: Record<SectionId, SectionInfo> = {
   shorts: { label: "Shorts", noun: "short", sort: "name", shape: "poster" },
   trailers: { label: "Trailers", noun: "title", sort: "name", shape: "poster" },
   music: { label: "Music videos", noun: "music video", sort: "performer", shape: "square" },
+  musicals: {
+    label: `${MUSICAL_LABEL}s`,
+    noun: "musical",
+    sort: "name",
+    shape: "poster",
+  },
   "stand-up": { label: "Stand-up", noun: "show", sort: "performer", shape: "poster" },
   "home-videos": { label: "Home videos", noun: "video", sort: "added", shape: "wide" },
   other: { label: "Other", noun: "video", sort: "added", shape: "wide" },

@@ -52,7 +52,7 @@ import { SeriesNote, TvdbCredit } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
-import { setConcerts, setWebSeries } from "./identify/save.ts";
+import { placeMovies, setWebSeries, type MoviePlace } from "./identify/save.ts";
 import { services } from "./firebase.ts";
 import { notify, reportFailure } from "./notices.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
@@ -184,9 +184,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
 
   const section = item.isWeb
     ? "web-series"
-    : item.isConcert
-      ? "music"
-      : item.kind && SECTION_OF[item.kind];
+    : item.isMusical
+      ? "musicals"
+      : item.isConcert
+        ? "music"
+        : item.kind && SECTION_OF[item.kind];
   const inSection = (genre: string) =>
     new URLSearchParams({ genre, ...(item.isConcert ? { view: "concerts" } : {}) });
   const resolution = quality(item.height);
@@ -247,7 +249,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 first={<WhoSeesThis target={item.target} name={item.name} />}
               >
                 <FilmSeriesButton item={item} />
-                <MoveButton item={item} />
+                <MoveButtons item={item} />
                 <YoutubeButton item={item} files={files} />
               </CorrectButtons>
             )}
@@ -318,28 +320,53 @@ function Details({ item, route }: { item: Item; route: Route }) {
   );
 }
 
-/** Moves a series to the web and back, or a movie to the concerts. Identification leaves it there. */
-function MoveButton({ item }: { item: Item }) {
+type Place = MoviePlace | "series" | "web-series";
+const PLACE_NAMES: Record<Place, string> = {
+  movies: "Movies",
+  concerts: "Concerts",
+  musicals: "Staged musicals",
+  series: "TV series",
+  "web-series": "Web series",
+};
+
+/**
+ * Moves a series to the web and back, or a movie to the concerts or the staged musicals. Identification
+ * leaves it there.
+ */
+function MoveButtons({ item }: { item: Item }) {
   const { uid } = useLibrary();
   const isSeries = item.kind === "series";
   if (!isSeries && item.kind !== "movie") return null;
-  const isMarked = isSeries ? item.isWeb : item.isConcert;
-  const nameOf = (marked: boolean) =>
-    isSeries ? (marked ? "Web series" : "TV series") : marked ? "Concerts" : "Movies";
-  const move = (marked: boolean) => {
+  const places: Place[] = isSeries ? ["series", "web-series"] : ["movies", "concerts", "musicals"];
+  const current: Place = isSeries
+    ? item.isWeb
+      ? "web-series"
+      : "series"
+    : item.isMusical
+      ? "musicals"
+      : item.isConcert
+        ? "concerts"
+        : "movies";
+  const move = (from: Place, to: Place) => {
     if (!services || !uid) return;
     const { id } = item.target;
     const store = { db: services.db, uid };
-    (isSeries
-      ? setWebSeries(store, [id], marked, "user")
-      : setConcerts(store, new Map([[id, null]]), marked, "user")
+    (to === "series" || to === "web-series"
+      ? setWebSeries(store, [id], to === "web-series", "user")
+      : placeMovies(store, new Map([[id, { place: to, performer: null }]]), "user")
     ).catch(reportFailure("This change could not be saved. Try again in a moment."));
     notify({
-      text: `Moved ${item.name} to ${nameOf(marked)}`,
-      actions: [{ label: "Undo", run: () => move(!marked) }],
+      text: `Moved ${item.name} to ${PLACE_NAMES[to]}`,
+      actions: [{ label: "Undo", run: () => move(to, from) }],
     });
   };
-  return <button onClick={() => move(!isMarked)}>Move to {nameOf(!isMarked)}</button>;
+  return places
+    .filter((place) => place !== current)
+    .map((place) => (
+      <button key={place} onClick={() => move(current, place)}>
+        Move to {PLACE_NAMES[place]}
+      </button>
+    ));
 }
 
 /** When a song came out, and on which album. */

@@ -8,25 +8,27 @@ const item = (key: string, change: Partial<Item> = {}) =>
     owned: true,
     isWeb: false,
     isConcert: false,
+    isMusical: false,
     genres: [],
     durationSeconds: 100 * 60,
     ...change,
   }) as Item;
 const keys = (items: Item[]) => items.map(({ key }) => key);
 
-test("picks from movies, series and stand-up that are in the library", () => {
+test("picks from movies, series, stand-up and staged musicals that are in the library", () => {
   const all = [
     item("movie"),
     item("series", { kind: "series" }),
     item("web", { kind: "series", isWeb: true }),
     item("stand-up", { kind: "stand-up" }),
     item("concert", { isConcert: true }),
+    item("musical", { isMusical: true }),
     item("song", { kind: "music-video" }),
     item("home", { kind: "home-video" }),
     item("loose", { kind: null }),
     item("wished", { owned: false }),
   ];
-  expect(keys(all.filter(isPickable))).toEqual(["movie", "series", "web", "stand-up"]);
+  expect(keys(all.filter(isPickable))).toEqual(["movie", "series", "web", "stand-up", "musical"]);
 });
 
 test("a mood knows the genres of both sources", () => {

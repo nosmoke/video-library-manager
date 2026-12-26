@@ -220,7 +220,7 @@ main.named h1 {
 }
 .menu .large a {
   padding: 0.1em 0;
-  font: 850 clamp(1.9rem, min(3.7vw, 7.4vh), 4rem) / 1.12 var(--display);
+  font: 850 clamp(1.7rem, min(2.9vw, 7.4vh), 4rem) / 1.12 var(--display);
   font-stretch: 114%;
   letter-spacing: -0.025em;
   transition: translate 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);

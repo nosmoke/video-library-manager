@@ -47,7 +47,8 @@ export const isPickable = (item: Item): boolean =>
   (SECTIONS.movies(item) ||
     SECTIONS.series(item) ||
     SECTIONS["web-series"](item) ||
-    SECTIONS["stand-up"](item));
+    SECTIONS["stand-up"](item) ||
+    SECTIONS.musicals(item));
 
 export interface PickChoices {
   /** The ID of a mood or a length. Null, or an unknown one, allows everything. */

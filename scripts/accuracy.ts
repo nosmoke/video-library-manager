@@ -6,7 +6,7 @@
  *
  * It uses the sign-in and the plan of whoever runs it, so CI does not run it.
  * TVmaze and TMDB are left out, which makes the app itself more careful than this result.
- * Two other questions find the web series and the concerts among what was identified before, where only
+ * Two other questions find the web series, and the concerts and staged musicals among what was identified before, where only
  * a mistake counts.
  * With --look-up, it also takes the second look, with the real TVmaze and a stand-in for TMDB
  * that has only the movies of names.tsv.
@@ -94,7 +94,7 @@ const answers = await Promise.all(
   batches.map(async (batch) => readAnswers(await ask(questionFor(batch)), batch)),
 );
 
-const MOVIES = new Set(["movie", "concert", "short", "stand-up"]);
+const MOVIES = new Set(["movie", "concert", "musical", "short", "stand-up"]);
 /** Every movie of the list once, as if TMDB had only these. */
 const movies = [
   ...new Map(
@@ -248,9 +248,9 @@ console.log(`\nWeb series: ${single.length - mistakes.length} of ${single.length
 for (const mistake of mistakes) console.log(`  ${mistake}`);
 if (mistakes.length > 0) process.exitCode = 1;
 
-/** The same for concerts, in a library from before 0.8.16. */
+/** The same for concerts and staged musicals, in a library from before 0.8.16. */
 const films = cases.filter(
-  ({ kind, role }) => ["movie", "concert"].includes(kind) && role === "main",
+  ({ kind, role }) => ["movie", "concert", "musical"].includes(kind) && role === "main",
 );
 const concerts = readConcerts(
   await ask(
@@ -260,11 +260,14 @@ const concerts = readConcerts(
   ),
   films.length,
 );
-const isFound = (n: number) =>
-  concerts?.some((concert) => concert.n === n && concert.confidence >= REVIEW_BELOW) ?? false;
-const misplaced = films.filter(({ kind }, n) => isFound(n) !== (kind === "concert"));
+const placeOf = (n: number) => {
+  const found = concerts?.find((one) => one.n === n && one.confidence >= REVIEW_BELOW);
+  if (!found) return "movie";
+  return found.isMusical ? "musical" : "concert";
+};
+const misplaced = films.filter(({ kind }, n) => placeOf(n) !== kind);
 console.log(
-  `\nConcerts: ${films.length - misplaced.length} of ${films.length} movies placed right`,
+  `\nConcerts and staged musicals: ${films.length - misplaced.length} of ${films.length} movies placed right`,
 );
 for (const { path } of misplaced) console.log(`  ${path}`);
 console.log(`  ${(concerts ?? []).map(({ performer }) => performer).join(", ")}`);

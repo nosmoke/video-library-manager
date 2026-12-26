@@ -154,7 +154,7 @@ export function statisticsOf(
         const time = titleId === null ? undefined : titles.get(titleId);
         if (time) time.episodes++;
       }
-    } else if (title?.kind === "movie" && !title.isConcert) movies++;
+    } else if (title?.kind === "movie" && !title.isConcert && !title.isMusical) movies++;
     else others++;
   }
 

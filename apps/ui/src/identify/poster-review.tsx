@@ -1,12 +1,5 @@
 /** The titles without a poster in any source, with all pictures that were found for each. */
-import {
-  CONCERT_LABEL,
-  WEB_SERIES_LABEL,
-  libraryPath,
-  pictureOptionsSchema,
-  type PictureOption,
-  type TitleEntry,
-} from "@vlm/core";
+import { libraryPath, pictureOptionsSchema, type PictureOption, type TitleEntry } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "../catalog.ts";
 import { services } from "../firebase.ts";
@@ -15,7 +8,7 @@ import { doc, getDoc, type Bytes } from "../metered.ts";
 import { can, openLink } from "../platform.ts";
 import { href } from "../route.ts";
 import { formatDuration, formatNumber, plural } from "../text.ts";
-import { KIND_NAMES } from "./correct-dialog.tsx";
+import { kindNameOf } from "./correct-dialog.tsx";
 import { identifier, useRunnerState } from "./identifier.ts";
 import { asIdentifyError } from "./problem.ts";
 import { wantPictures } from "./runner.ts";
@@ -186,11 +179,7 @@ function PosterChoice({
       setFound({ ...found, chosen: position });
   };
 
-  const about = [
-    title.isWeb ? WEB_SERIES_LABEL : title.isConcert ? CONCERT_LABEL : KIND_NAMES[title.kind],
-    title.performer,
-    title.year,
-  ];
+  const about = [kindNameOf(title), title.performer, title.year];
   return (
     <li className={isDecided ? "decided" : undefined}>
       <div className="poster-review-head">

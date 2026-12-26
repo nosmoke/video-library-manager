@@ -1,5 +1,5 @@
 # path	kind	role	accepted titles, separated by |	year	season	episode	last episode
-# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked, "web" is a web series, and "concert" a movie that is a concert.
+# Made up from well-known titles; none of it comes from a real library. Kind "?" means that a person must be asked, "web" is a web series, "concert" a movie that is a concert, and "musical" one that is a musical on a stage.
 Movies/The.Matrix.1999.1080p.BluRay.x264-GRP.mkv	movie	main	The Matrix	1999
 Movies/The Matrix (1999)/The Matrix - 4K HDR.mkv	movie	main	The Matrix	1999
 Movies/2001.A.Space.Odyssey.1968.REMASTERED.mkv	movie	main	2001: A Space Odyssey	1968
@@ -234,12 +234,15 @@ Movies/The Last Waltz (1978).mkv	concert	main	The Last Waltz	1978
 Movies/Queen.Live.at.Wembley.Stadium.1986.DVDRip.avi	concert	main	Queen: Live at Wembley Stadium|Queen Live at Wembley '86|Queen: Live at Wembley '86|Live at Wembley Stadium|Live at Wembley '86|Queen: Live at Wembley|Queen Live at Wembley Stadium
 Music/Concerts/Eagles - Hell Freezes Over (1994).mkv	concert	main	Hell Freezes Over|Eagles: Hell Freezes Over	1994
 Movies/Nirvana.MTV.Unplugged.in.New.York.mkv	concert	main	MTV Unplugged in New York|Nirvana: MTV Unplugged in New York|Nirvana: Unplugged in New York|Nirvana MTV Unplugged in New York
-Movies/Hamilton (2020).mkv	concert	main	Hamilton	2020
-Movies/The.Phantom.of.the.Opera.at.the.Royal.Albert.Hall.2011.mkv	concert	main	The Phantom of the Opera at the Royal Albert Hall	2011
+Movies/Hamilton (2020).mkv	musical	main	Hamilton	2020
+Movies/The.Phantom.of.the.Opera.at.the.Royal.Albert.Hall.2011.mkv	musical	main	The Phantom of the Opera at the Royal Albert Hall	2011
 Movies/Carmen.Metropolitan.Opera.2010.mkv	concert	main	Carmen|Carmen (The Metropolitan Opera)|The Metropolitan Opera: Carmen|Bizet: Carmen|The Metropolitan Opera HD Live: Carmen
 Movies/Swan.Lake.Bolshoi.Ballet.2015.mkv	concert	main	Swan Lake|The Bolshoi Ballet: Swan Lake|Bolshoi Ballet: Swan Lake
 Movies/The Song Remains the Same (1976).mkv	concert	main	The Song Remains the Same	1976
 Movies/The.Phantom.of.the.Opera.2004.mkv	movie	main	The Phantom of the Opera	2004
+Movies/Musicals/Cats.1998.DVDRip.avi	musical	main	Cats	1998
+Movies/Shrek.the.Musical.2013.1080p.BluRay.mkv	musical	main	Shrek the Musical	2013
+Movies/Les.Miserables.25th.Anniversary.Concert.2010.mkv	musical	main	Les Misérables in Concert: The 25th Anniversary|Les Misérables: The 25th Anniversary Concert|Les Misérables 25th Anniversary Concert|Les Misérables in Concert - The 25th Anniversary|Les Misérables: 25th Anniversary Concert|Les Misérables in Concert: 25th Anniversary|Les Misérables: 25th Anniversary in Concert	2010
 Movies/Les.Miserables.2012.mkv	movie	main	Les Misérables	2012
 Movies/Purple Rain (1984).mkv	movie	main	Purple Rain	1984
 Movies/Searching.for.Sugar.Man.2012.mkv	movie	main	Searching for Sugar Man	2012

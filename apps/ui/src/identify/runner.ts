@@ -96,6 +96,7 @@ import {
   type TmdbNames,
   type YoutubeDue,
   type YoutubeResult,
+  type MoviePlace,
 } from "./save.ts";
 
 export interface NewTitle {
@@ -113,7 +114,7 @@ export interface Backend {
     groupWebSeries: boolean;
     /** Whether songs that were looked up before may have covers. */
     findCovers: boolean;
-    /** Whether movies that were identified before may be concerts. */
+    /** Whether movies that were identified before may be concerts or staged musicals. */
     findConcerts: boolean;
     /** Whether series that were identified before may have a better English name. */
     findNames: boolean;
@@ -136,10 +137,12 @@ export interface Backend {
   saveGrouped(group: Grouped): Promise<void>;
   /** Remembers, for every device, that the whole library was looked through. */
   webSeriesChecked(): Promise<void>;
-  /** Which of these movies are concerts, by their paths. */
+  /** Which of these movies are concerts or staged musicals, by their paths. */
   askConcerts(paths: string[]): Promise<FoundConcert[]>;
-  /** Moves movies to the concerts, by title with the performer. */
-  setConcerts(concerts: ReadonlyMap<string, string | null>): Promise<void>;
+  /** Moves movies to the concerts or the staged musicals, by title with the performer. */
+  placeMovies(
+    movies: ReadonlyMap<string, { place: MoviePlace; performer: string | null }>,
+  ): Promise<void>;
   /** Remembers, for every device, that all movies were looked through. */
   concertsChecked(): Promise<void>;
   /** Gives series that are in the library their English names, by what TMDB calls them. */
@@ -495,7 +498,10 @@ export const namesWanted = ({ titles }: Pick<LibraryIndex, "titles">): [string, 
     return [[id, tmdb ? Number(tmdb.slice(1)) : null]];
   });
 
-/** The movies that could be concerts, with the first video of each. */
+/**
+ * The movies that could be concerts or staged musicals, with the first video of each. The concerts are
+ * among them, because staged musicals were concerts before 0.9.45.
+ */
 export function concertCandidates(library: LibraryIndex): [string, FileEntry][] {
   const found = new Map<string, FileEntry>();
   for (const [id, file] of library.files) {
@@ -503,7 +509,7 @@ export function concertCandidates(library: LibraryIndex): [string, FileEntry][] 
     if (titleId === null || file.role !== "main" || file.missing || library.ignored.has(id))
       continue;
     const title = library.titles.get(titleId);
-    if (title?.kind !== "movie" || title.isConcert) continue;
+    if (title?.kind !== "movie" || title.isMusical) continue;
     const known = found.get(titleId);
     if (!known || file.path < known.path) found.set(titleId, file);
   }
@@ -987,8 +993,8 @@ export class Runner {
   }
 
   /**
-   * Finds the concerts among the movies that were identified before the app told them apart, once,
-   * and once more when what counts as a concert has changed.
+   * Finds the concerts and staged musicals among the movies that were identified before the app told
+   * them apart, once, and once more when what counts as either has changed.
    * Only those are written. A doubtful one stays in Movies, where nothing about it is wrong.
    */
   async #findConcerts(backend: Backend, active: () => boolean): Promise<void> {
@@ -1006,11 +1012,14 @@ export class Runner {
         ),
       );
       if (this.#backend !== backend || !active()) return;
-      await backend.setConcerts(
+      await backend.placeMovies(
         new Map(
-          found.flatMap(({ n, performer, confidence }): [string, string | null][] =>
-            confidence >= REVIEW_BELOW ? [[part[n]![0], performer]] : [],
-          ),
+          found
+            .filter(({ confidence }) => confidence >= REVIEW_BELOW)
+            .map(({ n, isMusical, performer }) => [
+              part[n]![0],
+              { place: isMusical ? "musicals" : "concerts", performer },
+            ]),
         ),
       );
       this.#set({ done: i + part.length });

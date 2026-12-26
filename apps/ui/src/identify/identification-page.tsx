@@ -37,7 +37,7 @@ const WORKING = {
   retrying: "Trying again what is on the review list",
   identifying: "Identifying videos",
   discs: "Adding what you have on disc",
-  grouping: "Looking for web series and concerts",
+  grouping: "Looking for web series, concerts and staged musicals",
   completing: "Looking for missing episode lists in TheTVDB",
   stills: "Making still images",
   picturing: "Looking for posters",

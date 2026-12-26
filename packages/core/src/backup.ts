@@ -350,6 +350,7 @@ function isTitleKept(title: Title, entry: TitleEntry, record: Title | undefined)
     title.year !== entry.year ||
     title.isWeb !== entry.isWeb ||
     title.isConcert !== entry.isConcert ||
+    title.isMusical !== entry.isMusical ||
     (title.performer !== null && title.performer !== entry.performer) ||
     (title.minimumAge !== null && title.minimumAge !== entry.minimumAge) ||
     (seriesName !== null && seriesName !== entry.filmSeries)
