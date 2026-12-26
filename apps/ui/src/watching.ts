@@ -6,8 +6,10 @@
 import {
   changeWatched,
   copyKey,
+  episodeKey,
   fileTitle,
   firstCopies,
+  heldEpisodes,
   inListOrder,
   videoName,
   isDisc,
@@ -26,6 +28,7 @@ import {
   watchKey,
   watchedAt,
   type Catalog,
+  type EpisodeNumber,
   type FileEntry,
   type ItemTarget,
   type NextEpisode,
@@ -137,15 +140,56 @@ function watchedEpisodes(items: ProfileItems, target: string, files: readonly Li
   return watched;
 }
 
+/** Where to look up the discs of a title. */
+export type DiscsOf = Pick<Catalog, "byKey">;
+
+const ignoredIn = new WeakMap<LibraryIndex, ReturnType<typeof heldEpisodes>>();
+
+/** The episodes of each title that are ignored. */
+function ignoredEpisodes(library: LibraryIndex): ReturnType<typeof heldEpisodes> {
+  let found = ignoredIn.get(library);
+  if (!found) {
+    const files = [...library.ignored].flatMap((id): [string, FileEntry][] => {
+      const file = library.files.get(id);
+      return file ? [[id, file]] : [];
+    });
+    ignoredIn.set(library, (found = heldEpisodes(new Map(files))));
+  }
+  return found;
+}
+
+/** `discs` is the whole catalog. */
 export function nextOf(
   library: LibraryIndex,
   items: ProfileItems,
   target: ItemTarget,
+  discs: DiscsOf,
   episodes?: Parameters<typeof nextEpisode>[0]["episodes"],
 ): NextEpisode {
   const files = filesOf(library, target);
   const watched = watchedEpisodes(items, targetKey(target), files);
-  return nextEpisode({ files, watched, today: localDay(), ...(episodes && { episodes }) });
+  const seasons = discs.byKey.get(targetKey(target))?.physical?.seasons;
+  if (!seasons)
+    return nextEpisode({ files, watched, today: localDay(), ...(episodes && { episodes }) });
+
+  // Only a list tells which episodes a disc has. The outline also knows old ones without a date.
+  const outline = library.titles.get(target.id)?.outline ?? [];
+  const listed =
+    outline.length > 0
+      ? readOutline(outline).map(({ date, ...number }) => ({ ...number, airDate: date }))
+      : episodes;
+  // A disc that names no season has all of a series without videos. Beside videos, nobody knows.
+  const hasAll =
+    seasons.length === 0 && !files.some(({ role, missing }) => !isExtra(role) && !missing);
+  const ignored = ignoredEpisodes(library).get(target.id);
+  return nextEpisode({
+    files,
+    watched,
+    today: localDay(),
+    ...(listed && { episodes: listed }),
+    isOnDisc: (episode) =>
+      (hasAll || seasons.includes(episode.season)) && !ignored?.has(episodeKey(episode)),
+  });
 }
 
 /**
@@ -251,7 +295,7 @@ export function nextFile(
   library: LibraryIndex,
   items: ProfileItems,
   target: ItemTarget,
-  next: NextEpisode = nextOf(library, items, target),
+  next: NextEpisode,
 ): { file: LibraryFile; started: boolean } | null {
   if (next.state === "none") return nextVideo(library, items, target);
   if (next.state !== "play") return null;
@@ -275,23 +319,32 @@ export function partLabel(library: LibraryIndex, file: LibraryFile): string {
   );
 }
 
-export interface InProgress {
-  target: ItemTarget;
-  next: LibraryFile;
-  lastWatched: number;
-}
+export type InProgress = { target: ItemTarget; lastWatched: number } & (
+  | { next: LibraryFile; onDisc: null }
+  /** The next episode is only on a disc. */
+  | { next: null; onDisc: EpisodeNumber }
+);
 
-/** Series that were started and have a next episode here, the latest first. */
-export function continueWatching(library: LibraryIndex, items: ProfileItems): InProgress[] {
+/** Series that were started and have a next episode here or on disc, the latest first. */
+export function continueWatching(
+  library: LibraryIndex,
+  items: ProfileItems,
+  discs: DiscsOf,
+): InProgress[] {
   const found: InProgress[] = [];
   for (const [id, title] of library.titles) {
     if (title.kind !== "series") continue;
     const target: ItemTarget = { type: "title", id };
     const watched = items.get(targetKey(target))?.watched;
     if (!watched || Object.keys(watched).length === 0) continue;
-    const next = nextFile(library, items, target);
-    if (next?.started)
-      found.push({ target, next: next.file, lastWatched: Math.max(...Object.values(watched)) });
+    const next = nextOf(library, items, target, discs);
+    const lastWatched = Math.max(...Object.values(watched));
+    if (next.state === "on-disc") {
+      if (next.started) found.push({ target, lastWatched, next: null, onDisc: next.episode });
+      continue;
+    }
+    const video = nextFile(library, items, target, next);
+    if (video?.started) found.push({ target, lastWatched, next: video.file, onDisc: null });
   }
   return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
 }
@@ -523,6 +576,16 @@ export function commands(library: LibraryIndex, watching: Watching) {
     return forEveryone((viewer) => changeKeys(viewer, targetKey(target), [key], at));
   }
 
+  /** Marks an episode on a disc, which the app cannot play, so that the one after it is next. */
+  function markOnDisc(target: ItemTarget, episode: EpisodeNumber): void {
+    if (!profile) return;
+    const undo = setKeyWatched(target, watchKey({ type: "episode", ...episode }), true);
+    notify({
+      text: `Marked ${nameOf(target)} ${episodeLabel(episode)} as watched${forAll}`,
+      actions: [{ label: "Undo", run: undo }],
+    });
+  }
+
   function toggleWatched(target: ItemTarget): void {
     if (!profile) return;
     const name = nameOf(target);
@@ -583,7 +646,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
 
   /** Why there is nothing to play, for what is only on disc. */
   function isOnlyOnDisc(target: ItemTarget): boolean {
-    const item = watching.whole?.byKey.get(targetKey(target));
+    const item = watching.whole.byKey.get(targetKey(target));
     if (!item || !isDiscOnly(item)) return false;
     notify({ text: `You have ${item.name} only on disc` });
     return true;
@@ -645,8 +708,16 @@ export function commands(library: LibraryIndex, watching: Watching) {
       notify({ text: `${name} is not a series` });
       return;
     }
+    const next = nextOf(library, items, target, watching.whole);
+    if (next.state === "on-disc") {
+      const { episode } = next;
+      notify({
+        text: `The next episode of ${name}, ${episodeLabel(episode)}, is on disc`,
+        actions: [{ label: "Mark as watched", run: () => markOnDisc(target, episode) }],
+      });
+      return;
+    }
     if (isOnlyOnDisc(target)) return;
-    const next = nextOf(library, items, target);
     const found = nextFile(library, items, target, next);
     const stopped = stoppedIn(library, items, target);
     if (found) void playFile(isNextStopped(found, stopped) ? stopped!.file : found.file, fromStart);
@@ -703,6 +774,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     toggleWatched,
     toggleSeason,
     setKeyWatched,
+    markOnDisc,
     setWatchedByHand,
     setVideoWatched,
     playFile,

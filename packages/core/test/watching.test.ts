@@ -100,6 +100,27 @@ describe("next episode", () => {
     });
   });
 
+  test("an episode on disc is next in its place, unless it is a video too or not out", () => {
+    const episodes = [...listed(1, 2), ...listed(2, 2), ...listed(3, 1, "2999-01-01")];
+    const next = (watched: Record<string, number>, seasons: number[]) =>
+      nextEpisode({
+        files: [file(1, 1), file(2, 2)],
+        episodes,
+        watched,
+        today,
+        isOnDisc: ({ season }) => seasons.includes(season),
+      });
+    expect(next({}, [1])).toMatchObject({ state: "play", fileId: "f1-1" });
+    expect(next({ s1e1: 1 }, [2])).toEqual({
+      state: "on-disc",
+      episode: { season: 2, episode: 1 },
+      gaps: [{ season: 1, episode: 2 }],
+      started: true,
+    });
+    expect(next({ s2e1: 1 }, [2])).toMatchObject({ state: "play", fileId: "f2-2" });
+    expect(next({ s2e2: 1 }, [3])).toMatchObject({ state: "upcoming" });
+  });
+
   test("a series numbered through its seasons has no false gaps", () => {
     const episodes = [
       { season: 1, episode: 12, airDate: "2020-01-01" },

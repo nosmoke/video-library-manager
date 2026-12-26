@@ -4,7 +4,7 @@ import type { FileEntry, ProfileItems, TitleEntry } from "@vlm/core";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LibraryIndex } from "../src/library-index.ts";
 import type { WatchedSave } from "../src/profiles.ts";
-import type { Watching } from "../src/watching.ts";
+import type { DiscsOf, Watching } from "../src/watching.ts";
 
 vi.stubGlobal("__PLATFORM__", "windows");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
@@ -79,6 +79,12 @@ const items = (all: Record<string, Record<string, number>>): ProfileItems =>
       profileItemSchema.parse({ watched, updatedAt: 1 }),
     ]),
   );
+const noDiscs = { byKey: new Map() } as DiscsOf;
+/** The catalog with a series of which these seasons are on disc. */
+const discsOf = (key: string, seasons: number[]) =>
+  ({
+    byKey: new Map([[key, { name: "Box", physical: { formats: [], seasons }, hasVideo: false }]]),
+  }) as unknown as DiscsOf;
 const ref = { db: {} as never, uid: "u", profileId: "p" };
 const partnerRef = { ...ref, profileId: "q" };
 /** With `partner`, someone who has these marks is watching too. */
@@ -89,6 +95,7 @@ const act = (marks: ProfileItems, partner?: ProfileItems) =>
     items: marks,
     ready: true,
     shared: {},
+    whole: noDiscs,
   } as unknown as Watching);
 const show = { type: "title", id: "show" } as const;
 const film = { type: "title", id: "film" } as const;
@@ -192,11 +199,13 @@ test("one watched copy is enough for a movie, but a series needs every episode",
 });
 
 test("only started series with something left are continued", () => {
-  expect(continueWatching(library, new Map())).toEqual([]);
-  expect(continueWatching(library, items({ title_show: { s1e1: 5 } }))).toMatchObject([
+  expect(continueWatching(library, new Map(), noDiscs)).toEqual([]);
+  expect(continueWatching(library, items({ title_show: { s1e1: 5 } }), noDiscs)).toMatchObject([
     { target: show, lastWatched: 5, next: { id: "e2" } },
   ]);
-  expect(continueWatching(library, items({ title_show: { s1e1: 5, s1e2: 6 } }))).toEqual([]);
+  expect(continueWatching(library, items({ title_show: { s1e1: 5, s1e2: 6 } }), noDiscs)).toEqual(
+    [],
+  );
 });
 
 /** Adds where videos were stopped to the marks above. */
@@ -288,15 +297,15 @@ test("a web series without numbers is continued too", () => {
     ["a", "b"].map((id) => [id, file({ titleId: "show", path: `${id}.mkv` })]),
   );
   const web = { ...library, files: videos };
-  const [found] = continueWatching(web, items({ title_show: { "f:a": 5 } }));
+  const [found] = continueWatching(web, items({ title_show: { "f:a": 5 } }), noDiscs);
   expect(found).toMatchObject({ target: show, next: { id: "b" } });
 });
 
 test("an ignored episode is not the next one, and does not count as unwatched", () => {
   const marks = items({ title_show: { s1e1: 5 } });
-  expect(continueWatching(library, marks)).toHaveLength(1);
+  expect(continueWatching(library, marks, noDiscs)).toHaveLength(1);
   const without = { ...library, ignored: new Set(["e2"]) };
-  expect(continueWatching(without, marks)).toEqual([]);
+  expect(continueWatching(without, marks, noDiscs)).toEqual([]);
   expect(isWatched(without, marks, show)).toBe(true);
 });
 
@@ -319,13 +328,12 @@ test("a series that is only on disc can be marked as watched, and has nothing to
     files: new Map(),
   };
   const target = { type: "title", id: "box" } as const;
-  const item = { name: "Box", physical: { formats: [] }, hasVideo: false };
   const run = (marks: ProfileItems) =>
     commands(onDisc, {
       profile: { ref },
       partners: [],
       items: marks,
-      whole: { byKey: new Map([["title_box", item]]) },
+      whole: discsOf("title_box", []),
     } as unknown as Watching);
   run(items({})).toggleWatched(target);
   const { change } = lastSaves()[0]!;
@@ -335,7 +343,56 @@ test("a series that is only on disc can be marked as watched, and has nothing to
   expect(isWatched(onDisc, items({ title_box: { s1e1: 1 } }), target)).toBe(false);
   run(marks).playItem(target);
   expect(notify).toHaveBeenLastCalledWith({ text: "You have Box only on disc" });
+
+  // Instead of playing the next episode, it offers to mark it.
+  run(items({ title_box: { s1e1: 1 } })).playItem(target);
+  expect(lastNotice().text).toBe("The next episode of Box, S1 E2, is on disc");
+  lastNotice().actions![0]!.run();
+  expect(saved()).toEqual({ title_box: { s1e2: now } });
+  expect(lastNotice().text).toBe("Marked Box S1 E2 as watched");
+  lastNotice().actions![0]!.run();
+  expect(saved()).toEqual({ title_box: { s1e2: null } });
   expect(play).not.toHaveBeenCalled();
+});
+
+test("a series on disc is continued, with or without videos", () => {
+  const box: LibraryIndex = {
+    ...library,
+    titles: new Map([
+      ["box", { ...title("series", "Box"), outline: ["1x1-2", "2x1-2", "3x1 2999-01-01"] }],
+    ]),
+    files: new Map(),
+  };
+  const next = (from: LibraryIndex, seasons: number[], watched: Record<string, number>) => {
+    const [found] = continueWatching(
+      from,
+      items({ title_box: watched }),
+      discsOf("title_box", seasons),
+    );
+    return found && (found.next?.id ?? found.onDisc);
+  };
+  // A disc that names no season has all of them.
+  for (const seasons of [[], [1, 2]]) {
+    expect(next(box, seasons, {})).toBeUndefined();
+    expect(next(box, seasons, { s1e1: 5 })).toEqual({ season: 1, episode: 2 });
+    expect(next(box, seasons, { s1e1: 5, s1e2: 6 })).toEqual({ season: 2, episode: 1 });
+    expect(next(box, seasons, { s2e2: 5 })).toBeUndefined();
+  }
+  expect(next(box, [1], { s1e2: 5 })).toBeUndefined();
+  // The third season is not out, whatever the discs say.
+  expect(next(box, [3], { s2e2: 5 })).toBeUndefined();
+
+  const video = (season: number, episode: number) =>
+    [`v${season}${episode}`, file({ titleId: "box", season, episode })] as const;
+  const mixed = { ...box, files: new Map([video(1, 1), video(1, 2), video(2, 2)]) };
+  expect(next(mixed, [2], { s1e1: 5 })).toBe("v12");
+  expect(next(mixed, [2], { s1e2: 5 })).toEqual({ season: 2, episode: 1 });
+  expect(next(mixed, [2], { s2e1: 5 })).toBe("v22");
+  // Nobody knows whether a disc without a season has it.
+  expect(next(mixed, [], { s1e2: 5 })).toBe("v22");
+  // What is ignored is not next, also when a disc has it.
+  const hidden = { ...mixed, ignored: new Set(["v12"]) };
+  expect(next(hidden, [1, 2], { s1e1: 5 })).toEqual({ season: 2, episode: 1 });
 });
 
 test("a video that is watched together is played for everyone", async () => {
