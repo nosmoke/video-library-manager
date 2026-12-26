@@ -15,6 +15,7 @@ import {
   isDisc,
   episodesOf,
   isExtra,
+  isGroup,
   marksOf,
   nextEpisode,
   parseTargetKey,
@@ -192,6 +193,15 @@ export function nextOf(
   });
 }
 
+/** The videos without episode numbers that are here, in the order of the page. */
+const videosInOrder = (library: LibraryIndex, target: ItemTarget): LibraryFile[] =>
+  inListOrder(
+    filesOf(library, target).filter(
+      (file) => !file.missing && !isExtra(file.role) && episodesOf(file).length === 0,
+    ),
+    namesOf(library, target),
+  );
+
 /**
  * What to play of a series that has no episode numbers: the first unwatched video after the one
  * that was watched last, in the order of its page.
@@ -201,10 +211,7 @@ export function nextVideo(
   items: ProfileItems,
   target: ItemTarget,
 ): { file: LibraryFile; started: boolean } | null {
-  const files = filesOf(library, target).filter(
-    (file) => !file.missing && !isExtra(file.role) && episodesOf(file).length === 0,
-  );
-  const order = inListOrder(files, namesOf(library, target));
+  const order = videosInOrder(library, target);
   let last = { position: -1, time: 0 };
   for (const [position, file] of order.entries()) {
     const time = watchedAt(items, file);
@@ -370,7 +377,8 @@ export function isWatched(library: LibraryIndex, items: ProfileItems, target: It
   }
   if (files.length === 0 && !isSeries(library, target))
     return items.get(targetKey(target))?.watched.main !== undefined;
-  if (!isSeries(library, target)) return files.some((file) => videoWatchedAt(items, file) !== null);
+  if (!isSeries(library, target) && !isGroup(files))
+    return files.some((file) => videoWatchedAt(items, file) !== null);
   if (files.length > 0) return files.every((file) => videoWatchedAt(items, file) !== null);
   const marks = items.get(targetKey(target))?.watched ?? {};
   if (Object.keys(marks).length === 0) return false;
@@ -741,9 +749,13 @@ export function commands(library: LibraryIndex, watching: Watching) {
       return;
     }
     const files = filesOf(library, target);
-    const file = preferredCopy(
-      target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
-    );
+    // Once all videos of a group are watched, it starts over with the first.
+    const file =
+      target.type === "title" && isGroup(files)
+        ? (nextVideo(library, items, target)?.file ?? videosInOrder(library, target)[0])
+        : preferredCopy(
+            target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
+          );
     if (file) void playFile(file, fromStart);
     else if (!isOnlyOnDisc(target)) notify({ text: `${nameOf(target)} is not in your library` });
   }

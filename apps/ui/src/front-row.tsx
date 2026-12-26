@@ -2,7 +2,7 @@
  * Front row: the artwork of one title fills the window, with rows to flick through. "All" zooms out
  * to the wall of posters; see browse-page.tsx.
  */
-import { quality, describeAge, type Item } from "@vlm/core";
+import { quality, describeAge, videosIn, type Item } from "@vlm/core";
 import {
   useCallback,
   useEffect,
@@ -273,7 +273,7 @@ export const factsOf = (item: Item) => {
     item.year,
     item.durationSeconds && formatDuration(item.durationSeconds),
     item.kind === "series" && item.seasons > 0 && plural(item.seasons, "season"),
-    item.isWeb && item.seasons === 0 && item.unnumbered > 0 && plural(item.unnumbered, "video"),
+    item.seasons === 0 && videosIn(item) > 0 && plural(videosIn(item), "video"),
     ...item.genres.slice(0, 3),
     resolution && { text: resolution, isStrong: true },
     physical && { text: physical, isStrong: true },

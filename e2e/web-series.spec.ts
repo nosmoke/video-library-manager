@@ -101,6 +101,67 @@ test("a person groups shorts into a new web series", async ({ page, isMobile }) 
   await expect.poll(async () => (await list(`${library}/titles`)).length).toBe(4);
 });
 
+test("a person puts different videos on one page of Other, and adds one later", async ({
+  page,
+  isMobile,
+}) => {
+  const clip = (name: string, titleId: string) =>
+    file(`Sketches/Dana Finch/${name}.mp4`, titleId, "other");
+  const own = {
+    titles: new Map([
+      ...titles,
+      ...["c1", "c2", "c3"].map((id) => [id, title("other", `Clip ${id}`)] as const),
+    ]),
+    files: new Map([
+      ...files,
+      ["k1", clip("01 - Dana Finch Live - The Boat", "c1")],
+      ["k2", clip("02 - The Kite", "c2")],
+      ["k3", clip("03 - The Pond (2012)", "c3")],
+    ]),
+    episodes: new Map(),
+  };
+  await write(Object.fromEntries([...own.files].map(([id, f]) => [`${library}/files/${id}`, f])));
+  await fill(library, own, own.titles.keys());
+  await page.goto("/#/files");
+  await page.getByRole("checkbox", { name: /The Boat/ }).click();
+  await page.getByRole("checkbox", { name: /The Kite/ }).click();
+  await page.getByRole("button", { name: "Group into a series…" }).click();
+  const group = page.getByRole("dialog", { name: "Group into a series" });
+  await group.getByLabel("Kind").selectOption("Other");
+  await group.getByLabel("Title").fill("Dana Finch");
+  await group.getByRole("radio", { name: "Use “Dana Finch” as typed" }).check();
+  await group.getByRole("button", { name: "Save" }).click();
+
+  await expect(heading(page, "Dana Finch")).toBeVisible();
+  const rows = page.locator(".file-list .file-name");
+  await expect(rows).toHaveText([/The Boat$/, /The Kite$/]);
+  await expect(page.getByRole("heading", { name: "Videos", exact: true })).toBeVisible();
+  await expect(page.locator(".facts").first()).toContainText("2 videos");
+  // Each has a mark of its own.
+  await page
+    .locator(".file-list li")
+    .first()
+    .getByRole("button", { name: /watched/i })
+    .click();
+  await expect(page.locator(".file-list [aria-pressed=true]")).toHaveCount(1);
+
+  await page.goto("/#/title/c3?edit=1");
+  await page.getByRole("button", { name: "Change what this is…" }).click();
+  const single = page.getByRole("dialog", { name: "What is this?" });
+  await single.getByLabel("Title").fill("Dana");
+  await single.getByRole("radio", { name: /Dana Finch.*In your library/ }).check();
+  await single.getByRole("button", { name: "Save" }).click();
+  await expect(rows).toHaveText([/The Boat$/, /The Kite$/, /The Pond/]);
+  await expect(page.locator(".file-list [aria-pressed=true]")).toHaveCount(1);
+  await shot(page, "group", isMobile);
+
+  await page.goto("/#/other?show=wall");
+  await expect(cards(page)).toHaveText(["Dana Finch"]);
+  await expect(page.locator("main .card-more")).toHaveText("3 videos");
+  await page.goto("/#/review");
+  await expect(page.locator("main")).not.toContainText("Dana Finch");
+});
+
 test("a person chooses a playlist, and the page shows its videos by year", async ({
   page,
   isMobile,

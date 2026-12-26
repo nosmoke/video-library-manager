@@ -28,7 +28,8 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("__PLATFORM__", "windows");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
 const { coverFinder } = await import("../src/identify/covers.ts");
-const { Runner, coversWanted, wantPictures, wantStill } = await import("../src/identify/runner.ts");
+const { Runner, coversWanted, wantPictures, wantStill, webCandidates } =
+  await import("../src/identify/runner.ts");
 const { readClaudeOutput } = await import("../src/identify/ask-claude.ts");
 const { reviewItems } = await import("../src/identify/review-items.ts");
 const { IdentifyError } = await import("../src/identify/problem.ts");
@@ -1418,6 +1419,18 @@ const song = (fields: object = {}) =>
     song: { lookedAt: 1, ...fields },
   });
 const COVER = { of: "album", releaseGroup: "11111111-1111-4111-8111-111111111111" } as const;
+
+test("what a person grouped under Other is not looked through for web series", () => {
+  const lib = library(
+    {
+      a: file("Finch/a.mp4", { titleId: "group", type: "episode" }),
+      b: file("Finch/b.mp4", { titleId: "group", type: "episode" }),
+      c: file("c.mp4", { titleId: "clip", type: "other" }),
+    },
+    { group: title("Dana Finch", { kind: "other" }), clip: title("Clip", { kind: "other" }) },
+  );
+  expect(webCandidates(lib).map(({ titleId }) => titleId)).toEqual(["clip"]);
+});
 
 test("covers come before still images, and are looked for once", async () => {
   const lib = library(

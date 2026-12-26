@@ -19,7 +19,7 @@ import type { FilmList } from "./releases.ts";
 import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
 import { trailersFor, type TrailerFacts } from "./trailers.ts";
 import { isAudioFile } from "./paths.ts";
-import { episodesOf } from "./viewing.ts";
+import { episodesOf, isGroup } from "./viewing.ts";
 
 /** What is known about all discs of one title together. */
 export interface Physical {
@@ -108,7 +108,7 @@ export interface Item {
   seasons: number;
   /** The names of all episodes of a series; see readEpisodeNames. */
   episodeNames: readonly string[];
-  /** Those of a series whose episode is not known. */
+  /** The videos of a series whose episode is not known, or all of a group; see isGroup. */
   unnumbered: number;
   trailers: number;
   /** Videos in YouTube, the best one first. Empty for a title that has a trailer file. */
@@ -128,6 +128,13 @@ export interface Catalog {
 }
 
 export const alphabetical = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** How many videos to name for a title that has no episodes: a web series, or a group. */
+export const videosIn = ({
+  kind,
+  isWeb,
+  unnumbered,
+}: Pick<Item, "kind" | "isWeb" | "unnumbered">) => (isWeb || kind !== "series" ? unnumbered : 0);
 
 /** Whether a person has it only as a DVD or Blu-ray, so that the app cannot play it. */
 export const isDiscOnly = ({ physical, hasVideo }: Pick<Item, "physical" | "hasVideo">): boolean =>
@@ -235,6 +242,7 @@ function titleItem(
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
   const isSeries = title.kind === "series";
+  const isGrouped = !isSeries && isGroup(files);
   const trailers = files.filter((file) => file.role === "trailer").length;
   const placed = isSeries ? main.filter((file) => file.season !== null) : [];
   return {
@@ -280,13 +288,14 @@ function titleItem(
     hasVideo: main.length > 0,
     physical,
     addedAt: largest((main.length > 0 ? main : files).map(cameAt)) ?? title.addedAt,
-    durationSeconds: isSeries
-      ? null
-      : main.length > 0
-        ? largest(main.map((file) => file.durationSeconds))
-        : physical?.minutes
-          ? physical.minutes * 60
-          : null,
+    durationSeconds:
+      isSeries || isGrouped
+        ? null
+        : main.length > 0
+          ? largest(main.map((file) => file.durationSeconds))
+          : physical?.minutes
+            ? physical.minutes * 60
+            : null,
     height: largest(main.map((file) => file.height)),
     audio: allTracks(main.map((file) => file.audio)),
     subtitles: allTracks(main.map((file) => file.subtitles)),
@@ -299,7 +308,8 @@ function titleItem(
     ).size,
     seasons: new Set(placed.map((file) => file.season)).size,
     episodeNames: (isSeries && title.episodeNames) || [],
-    unnumbered: isSeries ? main.filter((file) => episodesOf(file).length === 0).length : 0,
+    unnumbered:
+      isSeries || isGrouped ? main.filter((file) => episodesOf(file).length === 0).length : 0,
     trailers,
     youtubeTrailers: trailers > 0 ? [] : youtubeTrailers,
     extras: files.length - main.length,

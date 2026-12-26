@@ -52,6 +52,13 @@ export function marksOf(file: ViewableFile): { target: string; keys: string[] } 
   return { target, keys: [watchKey({ type: "main" })] };
 }
 
+/**
+ * Whether the files of a title that is no series are different videos, such as sketches that a person
+ * put on one page, and not copies of one video. They are saved as episodes without a number.
+ */
+export const isGroup = (files: readonly Pick<FileEntry, "type" | "role">[]): boolean =>
+  files.some((file) => file.type === "episode" && !isExtra(file.role));
+
 /** The key of one file, beside the keys of the video that it may share with other files. */
 export const copyKey = (file: Pick<ViewableFile, "id">): string =>
   watchKey({ type: "extra", fileId: file.id });

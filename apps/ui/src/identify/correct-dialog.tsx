@@ -169,7 +169,8 @@ async function targetFor(
     performer: string | null;
   },
   role: FileRole,
-  fileId: string,
+  /** Null for several videos that share a page. */
+  fileId: string | null,
   library: LibraryIndex,
   settings: SharedSettings,
 ): Promise<Target> {
@@ -180,7 +181,10 @@ async function targetFor(
   if (choice.from === "typed") {
     const userFields = ["name", "year", "performer", ...marksOf(typed.kind)];
     const fields = { ...typed, source: "user" as const, userFields };
-    return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
+    const named = await namedTitle(fields, role, fileId, catalog, now);
+    // A group with this name keeps its picture and all else that is known about it.
+    const isKnown = fileId === null && library.titles.has(named.titleId);
+    return { ...named, ...(isKnown ? { newTitle: null } : {}), episodes: null };
   }
   const { candidate } = choice;
   const sources = {
@@ -306,17 +310,34 @@ export function CorrectDialog({
         year: numberOrNull(year),
         performer: (performs && performer.trim()) || null,
       };
+      // Videos on one page of Other are different ones, while those of a movie are its copies.
+      const mainIds = fileIds.filter((id) => (role ?? whole.files.get(id)?.role) === "main");
+      const joined = selected.from === "library" ? selected.id : null;
+      const isGrouped =
+        kind === "other" &&
+        mainIds.length > 0 &&
+        (mainIds.length > 1 ||
+          [...whole.files].some(
+            ([id, file]) =>
+              joined !== null &&
+              file.titleId === joined &&
+              file.role === "main" &&
+              !mainIds.includes(id),
+          ));
       const target = await targetFor(
         selected,
         typed,
         role ?? (roles.has("main") ? "main" : first!.role),
-        fileIds[0]!,
+        isGrouped ? null : fileIds[0]!,
         whole,
         settings,
       );
       const single = fileIds.length === 1;
       await correctFiles(store, fileIds, target, (file): Partial<FileLink> => ({
-        type: videoTypeOf(kind, role ?? file.role),
+        type:
+          isGrouped && (role ?? file.role) === "main"
+            ? "episode"
+            : videoTypeOf(kind, role ?? file.role),
         role: role ?? file.role,
         ...(kind === "series"
           ? single
@@ -344,7 +365,7 @@ export function CorrectDialog({
         const { performer: named } = typed;
         await placeMovies(store, new Map([[target.titleId, { place, performer: named }]]), "user");
       }
-      if (kind === "series") {
+      if (kind === "series" || isGrouped) {
         // Of videos that had a page each; a series that was wrong keeps its marks by episode.
         const from = fileIds.flatMap((id): [string, string][] => {
           const old = whole.files.get(id)?.titleId;

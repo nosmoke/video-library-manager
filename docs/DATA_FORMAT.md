@@ -92,6 +92,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   confirmed with one episode before 0.9.55, although they name several. They keep `identifiedBy: "user"`
   and get the other episodes. This happens once, so what a person decides later stays. Version 0.9.54
   found fewer of them, and wrote `pairsCheckedAt`, which nothing reads now.
+- Several videos that a person puts on one page of Other are different videos and not copies of one. Their
+  `type` is `episode`, without numbers, although the `kind` of their title is `other`; see `isGroup`. They are
+  watched under `f:{fileId}`, as those of a web series are. The ID of such a title follows from its name, and
+  that of any other title of this kind from its only file.
 - `isWeb` of a series puts it in Web series instead of TV series. It is a mark and not a kind of its
   own, because apps before 0.8.10 could not read a new kind. They show it under TV series, and the
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.

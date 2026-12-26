@@ -8,6 +8,7 @@ import {
   inListOrder,
   isAudioFile,
   isExtra,
+  isGroup,
   kindLabel,
   musicOf,
   isOut as isReleased,
@@ -21,6 +22,7 @@ import {
   videoFinder,
   videoName,
   videosByYear,
+  videosIn,
   watchKey,
   youtubeAddress,
   youtubeListSchema,
@@ -216,7 +218,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
     item.kind === "series" &&
       item.episodes > 0 &&
       `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
-    item.isWeb && item.unnumbered > 0 && plural(item.unnumbered, "video"),
+    videosIn(item) > 0 && plural(videosIn(item), "video"),
     resolution && ({ text: resolution, isStrong: true } satisfies Fact),
     age && ({ text: age, isStrong: true } satisfies Fact),
   ];
@@ -320,7 +322,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
           />
         ) : (
           <>
-            <Copies files={files.filter((file) => !isExtra(file.role))} />
+            {isGroup(files) ? (
+              <Group files={files.filter((file) => !isExtra(file.role))} item={item} />
+            ) : (
+              <Copies files={files.filter((file) => !isExtra(file.role))} />
+            )}
             <YoutubeTrailer item={item} title="Trailers" />
             <Extras files={files.filter((file) => isExtra(file.role))} />
             {song && <AboutSong song={song} />}
@@ -495,6 +501,23 @@ function Copies({ files }: { files: CatalogFile[] }) {
     <FileList title={files.length === 1 ? one : `${files.length} copies`}>
       {files.map((file) => (
         <FileRow key={file.id} file={file} name={copyName(file)} />
+      ))}
+    </FileList>
+  );
+}
+
+/** Different videos that a person put on one page. */
+function Group({ files, item }: { files: CatalogFile[]; item: Item }) {
+  const names = [item.name, ...item.otherNames];
+  return (
+    <FileList title="Videos">
+      {inListOrder(files, names).map((file) => (
+        <FileRow
+          key={file.id}
+          file={file}
+          name={videoName(file.path, names)}
+          date={dateInName(file.path)}
+        />
       ))}
     </FileList>
   );
