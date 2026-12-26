@@ -30,9 +30,9 @@ const episodes = list(
   [3, 5, "Timber Workshop", "2004-01-29"],
   [0, 1, "The Making of It", "2004-01-29"],
 );
-const findAll = (paths: string[], among = episodes) => {
+const findAll = (paths: string[], among = episodes, names: (string | null)[] = ["Mills", null]) => {
   const videos = paths.map((path) => ({ id: path, path, season: null, episode: null }));
-  const places = placesByName(["Mills", null], among, videos);
+  const places = placesByName(names, among, videos);
   return paths.map((path) => {
     const place = places.get(path);
     return place ? [place.season, place.episode, place.reason] : null;
@@ -195,6 +195,173 @@ describe("the name of an episode decides", () => {
   });
 });
 
+describe("names without numbers that need another look", () => {
+  const named = (...names: string[]) =>
+    list(...names.map((name, i): [number, number, string] => [1, i + 1, name]));
+  const usual = ["The Glass Barn", "Old Stone Bridge", "Timber Workshop", "Water Tower"];
+  const files = usual.map((name) => `${name} Mills (1080p).mp4`);
+  /** The first path, among the files of the other episodes. */
+  const findIn = (names: string[], path: string, more = files) =>
+    findAll([path, ...more], named(...names, ...usual))[0];
+
+  test("what follows the name of the show does not count", () => {
+    const names = ["Red Harbor", "Lantern", "Snowfall"];
+    expect(findIn(names, "Red Harbor Mills - The One With The 'Big' Boats (1080p).mp4")).toEqual([1, 1, null]); // prettier-ignore
+    // Not even the names of other episodes.
+    expect(findIn(names, "Red Harbor Mills - The Sequel To Lantern And Snowfall.mp4")).toEqual([1, 1, null]); // prettier-ignore
+    expect(findIn(names, "Green Harbor Mills - The Sequel To Lantern.mp4")).toBeNull();
+  });
+
+  test("a name can be a number, unless the numbers count the videos", () => {
+    expect(findIn(["400"], "400 Mills (1080p).mp4")).toEqual([1, 1, null]);
+    expect(findIn(["400"], "65 Mills (1080p).mp4")).toBeNull();
+    expect(findIn(["400"], "Mills - 400 (1080p).mp4")).toEqual([1, 1, null]);
+    expect(findIn(["400"], "400.mp4")).toBeNull();
+    const counted = ["398 Mills.mp4", "399 Mills.mp4", "401 Mills.mp4"];
+    expect(findIn(["400"], "400 Mills.mp4", counted)).toBeNull();
+    expect(findIn(["400", "401", "402"], "400 Mills (1080p).mp4")).toBeNull();
+  });
+
+  test("a name can be that of the show, twice", () => {
+    const names = ["Mills Mills (100th Episode Special)"];
+    expect(findIn(names, "'Mills' Mills (100th Episode Bonus) (1080p).mp4")).toEqual([1, 1, null]);
+    expect(findIn(names, "'Mills' Mills (300th Episode Bonus) (1080p).mp4")).toBeNull();
+    expect(findIn(names, "Mills (100th Episode Bonus) (1080p).mp4")).toBeNull();
+  });
+
+  test("the same words can stand in other places", () => {
+    const names = ["Snowfall (Teaser)", "Snowfall", "Mills (Written by a Machine)"];
+    const among = (path: string) => findAll([path], named(...names), ["Honest Mills"])[0];
+    expect(among("Honest Teaser - Snowfall (1080p).mp4")).toEqual([1, 1, null]);
+    expect(among("Honest Mills - Snowfall (1080p).mp4")).toEqual([1, 2, null]);
+    expect(among("Honest Teaser - Lantern (1080p).mp4")).toBeNull();
+    expect(among("Honest Mills - Honest Mills (Written by a Machine).mp4")).toEqual([1, 3, null]);
+  });
+
+  test("a folder that is repeated in front of the title is no part of it", () => {
+    const names = ["The Last Storm"];
+    expect(findIn(names, "Red Kite/Mills - Red Kite - The Last Storm.mp4")).toEqual([1, 1, null]);
+    expect(findIn(names, "Other/Mills - Red Kite - The Last Storm.mp4")).toBeNull();
+    // A longer title that is not listed is not one of its parts.
+    expect(findIn(["Red Kite: The Storm"], "Mills - Red Kite - The Last Storm.mp4")).toBeNull();
+  });
+
+  test("the beginning of one name is a guess that a person should see", () => {
+    const names = ["Red Kite and the Hidden Wheel"];
+    const path = "Red Kite Mills (1080p).mp4";
+    expect(findIn(names, path)).toEqual([1, 1, "unsure"]);
+    const taken = [...files, "Red Kite and the Hidden Wheel Mills.mp4"];
+    expect(findIn(names, path, taken)).toBeNull();
+    expect(findIn([...names, "Red Kite: The Return"], "Red Kit Mills.mp4")).toBeNull();
+    expect(findIn([...names, "Red Kite and the Last Storm"], path)).toBeNull();
+    expect(findIn(["Red Kite Begins"], path)).toBeNull();
+  });
+});
+
+test("one more word beside the same number is a guess that a person should see", () => {
+  const usual = ["Rain", "Kite", "Harbor", "Snowfall", "Lantern", "Marble"];
+  const files = usual.map((name) => `${name} in 9 Minutes and Told by Cats.mp4`);
+  const among = list([1, 1, "Red Mill 1"], [1, 2, "Red Mill 2"], [1, 3, "Orchard Bleak"], [1, 4, "Orchard Bright"], [1, 5, "Timber"], [1, 6, "Old Road (1951)"]); // prettier-ignore
+  const findIn = (path: string, more: string[] = []) =>
+    findAll([path, ...files, ...more], among, ["9 Minute Theatre"])[0];
+  // The end is shorter than that of the other files.
+  expect(findIn("Red Mill Medley Part 2 Told by Cats.mp4")).toEqual([1, 2, "unsure"]);
+  expect(findIn("Timber Told by Cats.mp4")).toEqual([1, 5, null]);
+  expect(findIn("Old Road (1951) Told by Cats.mp4")).toEqual([1, 6, null]);
+  expect(findIn("Old Road (2005) Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Part 3 Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Part 2 Told by Cats.mp4", ["Red Mill 2.mp4"])).toBeNull();
+  // Two episodes fit, and nothing says which it is.
+  expect(findIn("Orchard in 9 Minutes and Told by Cats.mp4")).toBeNull();
+});
+
+describe("one file with all chapters of a story", () => {
+  const chapters = ["Chapter One", "Chapter Two", "Chapter: Three", "Chapter Four"];
+  const stories = (minutes: number | null) =>
+    ["Ann Miller", "Ben Carter", "Cleo Potter"].flatMap((name, story) =>
+      chapters.map((chapter, i) =>
+        episodeInfoSchema.parse({
+          season: 1,
+          episode: story * 4 + i + 1,
+          name: `${name}: ${chapter}`,
+          runtimeMinutes: minutes,
+        }),
+      ),
+    );
+  const findIn = (files: [string, number | null][], minutes: number | null = 2) => {
+    const videos = files.map(([name, seconds]) => ({
+      id: name, path: `Mills/Short Cuts/Season 1/Mills - Short Cuts - ${name}.mkv`,
+      season: null, episode: null, durationSeconds: seconds,
+    })); // prettier-ignore
+    const places = placesByName(["Mills: Short Cuts"], stories(minutes), videos);
+    return files.map(([name]) => {
+      const place = places.get(name);
+      return place ? [place.episode, place.episodeEnd, place.reason] : null;
+    });
+  };
+  const all = (a: number | null, b: number | null, c: number | null): [string, number | null][] => [
+    ["01 - Ann Miller", a],
+    ["02 - Ben Carter", b],
+    ["03 - Cleo Potter", c],
+  ];
+
+  test("the name and the length say so", () => {
+    const right = [[1, 4, null], [5, 8, null], [9, 12, null]]; // prettier-ignore
+    expect(findIn(all(488, 467, 524))).toEqual(right);
+    // Another source rounds the minutes up.
+    expect(findIn(all(488, 467, 524), 3)).toEqual(right);
+    expect(findIn([["Ben Carter (720p)", 467]])).toEqual([[5, 8, null]]);
+  });
+
+  test("a file as long as one chapter is one", () => {
+    expect(findIn([["02 - Ben Carter", 125]])).toEqual([[6, null, null]]);
+    expect(findIn([["Ben Carter - Chapter Three", 125]])).toEqual([[7, null, null]]);
+    expect(findIn([["Ben Carter - Chapter Three", 480]])).toEqual([[7, null, null]]);
+  });
+
+  test("a person looks when the length does not tell", () => {
+    expect(findIn(all(null, 467, 3000))).toEqual([[1, 4, "unsure"], [5, 8, null], [9, 12, "unsure"]]); // prettier-ignore
+    expect(findIn(all(488, 467, 524), null)[1]).toEqual([5, 8, "unsure"]);
+    // These are more likely two of its chapters.
+    expect(findIn([["01 - Ben Carter", null], ["02 - Ben Carter", null]])).toEqual([[5, null, null], [6, null, null]]); // prettier-ignore
+  });
+});
+
+describe("episodes that only have a number for a name", () => {
+  const files = (tail: (n: number) => string) =>
+    [1, 2, 3].map((n) => `Red Mill_ Digital Series - Episode ${tail(n)} (1080p).mp4`);
+  const show = ["Red Mill - The Digital Series"];
+
+  test("in digits, in words, or without any name", () => {
+    const paths = files(String);
+    const expected = [[1, 1, null], [1, 2, null], [1, 3, null]]; // prettier-ignore
+    for (const names of [
+      ["Episode 1", "Episode 2", "Episode 3"],
+      ["Episode One", "Episode Two", "Episode Three"],
+      [null, null, null],
+    ])
+      expect(findAll(paths, list(...names.map((name, i): [number, number, string | null] => [1, i + 1, name])), show)).toEqual(expected); // prettier-ignore
+  });
+
+  test("a title after the number, and one that only the list has", () => {
+    const among = list([1, 1, "Episode One"], [1, 2, "Episode Two"], [1, 3, "The Finale"]);
+    expect(findAll(files((n) => (n === 3 ? "3 - The Finale" : String(n))), among, show)[2]).toEqual([1, 3, null]); // prettier-ignore
+    expect(findAll(files(String), among, show)[2]).toEqual([1, 3, null]);
+  });
+
+  test("nothing is guessed", () => {
+    const seasons = list([1, 1, "Episode 1"], [2, 1, "Episode 1"]);
+    const [path] = files(String);
+    expect(findAll([path!], seasons, show)).toEqual([null]);
+    expect(findAll([`Season 2/${path}`], seasons, show)).toEqual([[2, 1, null]]);
+    // Another video about the episode, and a list with real titles.
+    const making = "Red Mill Digital Series - Making of Episode 1.mp4";
+    expect(findAll([making], list([1, 1, "Episode 1"]), show)).toEqual([null]);
+    expect(findAll([path!], list([1, 1, "The Harbor"]), show)).toEqual([null]);
+  });
+});
+
 test("only what differs is saved, and a confirmed video is left alone", () => {
   const file = {
     path: "Mills 1x01 The Glass Barn.mkv", season: 1, episode: 1, episodeEnd: null, needsReview: false, reviewReason: null,
@@ -249,6 +416,10 @@ describe("marks of videos that become other episodes", () => {
     const files = [file("a", 1), file("b", 2)];
     const change = marksAfterMove(item({ watched: { s1e2: 5, "f:b": 5 } }), files, places);
     expect(change.watched).toEqual({ s1e2: null, s1e3: 5, s1e4: 5 });
+    // It had the number of an episode in the middle.
+    const run = new Map([["a", { season: 1, episode: 5, episodeEnd: 8 }]]);
+    const marks = item({ watched: { s1e6: 5, "f:a": 5 } });
+    expect(marksAfterMove(marks, [file("a", 6)], run).watched).toEqual({ s1e5: 5, s1e7: 5, s1e8: 5 }); // prettier-ignore
   });
 
   test("the place where somebody stopped goes along", () => {

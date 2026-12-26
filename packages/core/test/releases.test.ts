@@ -49,6 +49,17 @@ test("the outline is short, and keeps only the dates that matter", () => {
   expect(readOutline(["1x1-999999999", "nonsense", "2x5-3"])).toHaveLength(10_000);
 });
 
+test("in a season that is long over, episodes without a date are out", () => {
+  const web = (newest: string) => [
+    { season: 1, episode: 1, airDate: newest },
+    { season: 1, episode: 2, airDate: null },
+    { season: 2, episode: 1, airDate: null },
+  ];
+  // A new season can be announced without a date after many years.
+  expect(episodeOutline(web("2004-07-26"), false, NOW)).toEqual(["1x1-2", "2x1 ?"]);
+  expect(episodeOutline(web("2026-06-01"), false, NOW)).toEqual(["1x1", "1x2 ?", "2x1 ?"]);
+});
+
 const files = (...all: FileEntry[]) => new Map(all.map((each, i) => [`f${i}`, each]));
 const releases = (held: FileEntry[], today = TODAY) =>
   seriesReleases(outline, heldEpisodes(files(...held)).get("s"), today);
