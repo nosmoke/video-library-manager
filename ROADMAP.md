@@ -311,6 +311,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   what is on the screen, on the PC itself, and finds the title among it.
 - Since 0.9.43, "More from the video" on the Review page offers six other moments with each click, from
   anywhere in the video. They are saved only when one is chosen, because each title has room for few pictures.
+- Since 0.9.43, "Change picture" in the edit mode of a title without a poster offers the same choice again. The
+  options of the review are not kept, to save space, so the video and the web are looked through once more.
 - A tall picture from the web wins, then a moment with the title, then other words on the screen, and last the
   still image of before.
 - Posters are looked for after everything else, because that uses the most of the Claude plan: 10 titles in a

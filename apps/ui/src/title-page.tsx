@@ -52,6 +52,7 @@ import { SeriesNote, TvdbCredit } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
+import { PictureButton } from "./identify/change-picture.tsx";
 import { setConcerts, setWebSeries } from "./identify/save.ts";
 import { services } from "./firebase.ts";
 import { notify, reportFailure } from "./notices.tsx";
@@ -249,6 +250,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 <FilmSeriesButton item={item} />
                 <MoveButton item={item} />
                 <YoutubeButton item={item} files={files} />
+                {isTitle && <PictureButton item={item} files={files} />}
               </CorrectButtons>
             )}
             {!item.owned && (
