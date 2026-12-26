@@ -85,6 +85,28 @@ same day repeats", and Claude answers with a short list from the library and a r
 - To find out: how it could work on the website, how to give Claude a large library without using much of the
   plan, and how to keep titles that a profile hides out of the answers.
 
+### Sharing the library with another person
+
+Someone else signs in with their own Google account and uses this library, not one of their own. That is the
+difference from "More accounts" in 1.1, where each account gets a separate library and sees nothing of others.
+
+- The owner connects the person to one or more profiles. The person sees the library as those profiles do, with
+  their limits, and can switch only between these.
+- For those profiles they can change the watched marks, favorites and wishlist, and their viewings go into
+  the history.
+- They cannot edit the library, the profiles or their limits, scan, identify, or see the keys and the PIN.
+  The owner can end the sharing at any time.
+- Hiding the buttons is not enough: the access rules of the database must refuse everything else. Today they
+  let in one account, which may read and change its whole library. The TMDB key and the PIN are in the shared
+  settings, so they would need a place that only the owner can read.
+- The limits of a profile only tidy the screen today. The compact index has all titles together, so the rules
+  cannot hide single ones from a person who reads the database directly.
+- Everyone shares the free daily limits, so each person takes a part of them.
+- Playing works only in the Windows app on a PC that reaches the video folders. Elsewhere they can look
+  around and mark titles.
+- To decide: how a person is invited, whether hidden titles must be impossible to read or only not shown, and
+  whether they may rate titles.
+
 ## Open question: more sources for series
 
 TVmaze lacks many web series, and TMDB often has only their older seasons. Since 0.8.11, YouTube
