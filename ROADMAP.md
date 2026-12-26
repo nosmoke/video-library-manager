@@ -227,7 +227,12 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   over numbers from Claude, never over the file name's or a person's, and equal titles go to review. Since
   0.9.26, "Show in Title" is such a name too, and where seasons are years, the year that ends the file name
   limits the choice to its season. An ending of three words or more that at least five files of the show
-  have after different titles is left out, unless a title in the list ends with it.
+  have after different titles is left out, unless a title in the list ends with it. Since 0.9.47, so is what
+  follows the name of the show, as in "Title Show - A Remark", and a title can be a number, or only
+  "Episode 3" or "Episode Three". Where only the beginning of a title is in the file name, before "and the",
+  or one word more than a title with the same number, the video is placed and reviewed. A file with the name
+  of a story whose chapters are listed one by one has all of them when it is nearer in length to the whole
+  than to one chapter. When a length is not known or far too long, it is reviewed too.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators

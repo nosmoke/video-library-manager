@@ -433,7 +433,7 @@ export async function saveNumbers(
         const place = { season, episode, episodeEnd };
         const change = {
           ...place,
-          ...(reason === "other-name"
+          ...(reason === "other-name" || reason === "unsure"
             ? {}
             : { confidence: Math.max(file.confidence ?? 0, TITLE_CONFIDENCE) }),
           ...reviewByName(file, reason),

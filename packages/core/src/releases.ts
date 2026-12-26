@@ -15,6 +15,12 @@ export const daysAfter = (day: string, days: number): string =>
 /** Episodes older than this lose their date in the outline, which keeps it short. */
 const DATED_DAYS = 60;
 
+/**
+ * After this long without a new date, a season is over. Its other episodes without a date came out
+ * on days that nobody noted, and a new season would have another number.
+ */
+const SEASON_OVER_DAYS = 365;
+
 /** The day that something comes out, "past" for long ago, or null when no day is known. */
 export type ReleaseDate = string | null;
 const PAST = "past";
@@ -40,10 +46,15 @@ export function episodeOutline(
   const [today, dated] = [dayOf(now), dayOf(now - DATED_DAYS * DAY)];
   const regular = episodes.filter(({ season }) => season > 0).toSorted(inOrder);
   const lastOut = regular.findLastIndex(({ airDate }) => airDate !== null && airDate <= today);
+  const newest = new Map<number, string>();
+  for (const { season, airDate } of regular)
+    if (airDate !== null && airDate > (newest.get(season) ?? "")) newest.set(season, airDate);
+  const over = dayOf(now - SEASON_OVER_DAYS * DAY);
+  const isOver = (season: number) => (newest.get(season) ?? today) < over;
   const runs: { season: number; from: number; to: number; mark: string }[] = [];
   for (const [i, { season, episode, airDate }] of regular.entries()) {
     // Sources do not know every old date, and announce new episodes without one.
-    const isOld = airDate === null ? isEnded || i < lastOut : airDate < dated;
+    const isOld = airDate === null ? isEnded || i < lastOut || isOver(season) : airDate < dated;
     const mark = isOld ? "" : ` ${airDate ?? "?"}`;
     const run = runs.at(-1);
     if (run?.season === season && run.to === episode) continue; // listed twice

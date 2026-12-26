@@ -9,11 +9,13 @@ import type { EpisodeNumber } from "../viewing.ts";
 import {
   LEADING_NUMBER,
   RELEASE,
+  SEASON_FOLDER,
   episodeByTitle,
   isTelling,
   sharedEndings,
   showsFrom,
   withoutShow,
+  withoutTail,
 } from "./episode-titles.ts";
 import { EPISODE_NUMBERS, normalizeName, parseEpisode, splitPath } from "./names.ts";
 
@@ -37,12 +39,18 @@ export interface NamedVideo {
   /** The numbers that it has now. They are a hint where several episodes have one name. */
   season: number | null;
   episode: number | null;
+  /** Tells whether it has one chapter of a story or all of them. */
+  durationSeconds?: number | null;
 }
 
 export interface NamedPlace extends EpisodeNumber {
   episodeEnd: number | null;
-  /** Null when the name and the numbers agree, or when there are no numbers in the file name. */
-  reason: Extract<ReviewReason, "other-number" | "other-name"> | null;
+  /**
+   * Null when the name and the numbers agree, or when there are no numbers in the file name.
+   * "unsure" when only the beginning of the listed name is in the file name, or when that is the
+   * name of a whole story and the length does not tell whether all of its chapters are there.
+   */
+  reason: Extract<ReviewReason, "other-number" | "other-name" | "unsure"> | null;
 }
 
 /** They say nothing about the video, and scene names have them where a title would be. */
@@ -57,7 +65,10 @@ const ARTICLES = new Set(["a", "an", "the", "and"]);
 /** In a name they mean little by themselves. */
 const SMALL = new Set("in on of to for at by with from is it its no not my your our".split(" "));
 const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
-const COUNTED = "one two three four five six seven eight nine ten".split(" ");
+const COUNTED = (
+  "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen " +
+  "sixteen seventeen eighteen nineteen twenty"
+).split(" ");
 const PARTS = new Set(["part", "pt", "chapter", "episode"]);
 const YEAR = /^(?:19|20)\d{2}$/;
 
@@ -250,6 +261,117 @@ const closest = (matches: Match[]): Match | undefined =>
 const letters = (text: string) => text.replace(/[^\p{L}]/gu, "");
 const isLatin = (text: string) => /\p{Script=Latin}/u.test(letters(text));
 
+/** "The Mill Show - The One with the Wheel" is "The Mill": all up to the name of the show. */
+function titleBeforeShow(title: string, shows: string[]): string | null {
+  const parts = title.split(SEPARATOR).filter((part) => normalizeName(part));
+  // In "Mills - The Red Mill - The Barn", the show has been named already.
+  if (parts.some((part) => withoutShow(part, shows) === "")) return null;
+  const isEnd = parts.map((part) => {
+    const plain = normalizeName(part);
+    return shows.some((show) => plain.endsWith(` ${show}`) || plain.endsWith(` ${show}s`));
+  });
+  const last = isEnd.indexOf(true);
+  if (last < 0 || last === parts.length - 1 || last !== isEnd.lastIndexOf(true)) return null;
+  const before = withoutShow(parts.slice(0, last + 1).join(" - "), shows);
+  return isTellingName(before) ? before : null;
+}
+
+/** "Harbor/Show - Harbor - The Mill" is "The Mill": the folder tells that "Harbor" is no part of it. */
+function titleAfterFolder(path: string, title: string, shows: string[]): string | null {
+  const folder = normalizeName(splitPath(path).folders.at(-1) ?? "");
+  const parts = title.split(SEPARATOR).filter((part) => withoutShow(part, shows));
+  if (parts.length < 2 || !folder || normalizeName(parts[0]!) !== folder) return null;
+  const rest = withoutShow(parts.slice(1).join(" - "), shows);
+  return rest.includes(" ") && isTellingName(rest) ? rest : null;
+}
+
+const digitsOf = (name: string) => (name.match(/\d+/g) ?? []).join();
+
+/**
+ * The episodes whose names are the show's own name twice, or only a number, such as "300". Usually
+ * such names say nothing, so nothing else may be in the name of the file. Also those whose names
+ * have the same words in another place: "Mill Teaser - The Harbor" of the show "Mill Stories" is
+ * "The Harbor (Teaser)".
+ */
+function oddNames(episodes: readonly EpisodeInfo[], paths: readonly string[], shows: string[]) {
+  const titleOf = (path: string) => ` ${splitPath(path).stem}`.replace(RELEASE, "").trim();
+  const bareOf = (name: string) => normalizeName(name.replace(BRACKETS, " "));
+  const numberIn = (path: string) => {
+    const rest = withoutShow(bareOf(titleOf(path)), shows);
+    return /^\d+$/.test(rest) && rest !== bareOf(titleOf(path)) ? rest : null;
+  };
+  const ofShow = new Set(
+    shows.flatMap((show) => [...show.split(" "), `${show.split(" ").at(-1)}s`]),
+  );
+  /** All words, also those in brackets, except those of the show. */
+  const ownWords = (name: string): Name => {
+    const { words, numbers } = wordsOf(normalizeName(name));
+    return { words: words.filter((word) => !ofShow.has(word)), numbers };
+  };
+  const listed = episodes.filter(({ name }) => name);
+  const numbered = listed.filter(({ name }) => /^\d+$/.test(withoutShow(name!, shows)));
+  /** Then the numbers count the videos. */
+  const isCounting =
+    numbered.length * 4 > listed.length ||
+    paths.filter((path) => numberIn(path) !== null).length * 2 > paths.length;
+
+  const showWords = new Set(
+    shows.flatMap((show) => wordsOf(show).words.map((word) => word.replace(/s$/, ""))),
+  );
+  /** The number that is all of a name such as "Episode 3" or "Episode Three". */
+  const numberOf = (name: string): number | null => {
+    const { words, numbers } = wordsOf(normalizeName(name));
+    return words.length === 0 && numbers.length === 1 ? Number(numbers[0]) : null;
+  };
+  /** Seasons in which most names are only the numbers of the episodes, so the rest fit theirs too. */
+  const numberedSeasons = new Set(
+    [...new Set(episodes.map(({ season }) => season))].filter((season) => {
+      const all = episodes.filter((one) => one.season === season);
+      const same = all.filter(({ name, episode }) => name === null || numberOf(name) === episode);
+      return season > 0 && same.length * 2 > all.length;
+    }),
+  );
+  /** "Show - Episode 3", also with a title after it, where the list mostly has no titles. */
+  const countedOne = (path: string, bare: string): EpisodeInfo[] => {
+    const [, before = "", word, rest] = /^(?:(.*) )?episode (\S+)(?: (.*))?$/.exec(bare) ?? [];
+    const number = word === undefined ? null : numberOf(`episode ${word}`);
+    if (number === null) return [];
+    // Other words can be about the episode, such as "Making of".
+    if (!wordsOf(before).words.every((one) => showWords.has(one.replace(/s$/, "")))) return [];
+    const named = rest ? listed.filter(({ name }) => normalizeName(name!) === rest) : [];
+    if (named.length > 0) return named;
+    const found = episodes.filter(
+      ({ season, episode, name }) =>
+        (name !== null && numberOf(name) === number) ||
+        (episode === number && numberedSeasons.has(season)),
+    );
+    const season = SEASON_FOLDER.exec(splitPath(path).folders.at(-1)?.trim() ?? "")?.[1];
+    return season === undefined ? found : found.filter((one) => one.season === Number(season));
+  };
+  const byWords = listed.map((one) => ({ one, own: ownWords(one.name!) }));
+
+  return (path: string): EpisodeNumber | null => {
+    const title = titleOf(path);
+    const bare = bareOf(title);
+    const number = numberIn(path);
+    const isTwice = withoutShow(bare, shows) === "" && !shows.includes(bare.replace(/s$/, ""));
+    let same: EpisodeInfo[] = [];
+    if (number !== null && !isCounting)
+      same = numbered.filter(({ name }) => withoutShow(name!, shows) === number);
+    else if (isTwice)
+      same = listed.filter(
+        ({ name }) => bareOf(name!) === bare && digitsOf(name!) === digitsOf(title),
+      );
+    if (same.length === 0) same = countedOne(path, bare);
+    if (same.length === 0) {
+      const own = ownWords(title);
+      if (own.words.length > 1)
+        same = byWords.filter((other) => isSameName(own, other.own)).map(({ one }) => one);
+    }
+    return same.length === 1 ? { season: same[0]!.season, episode: same[0]!.episode } : null;
+  };
+}
+
 /** What the name of a file says beside the numbers, the most certain first. */
 function titlesOf(path: string, shows: string[]): { after: string | null; before: string | null } {
   const { stem } = splitPath(path);
@@ -310,6 +432,65 @@ export function reviewByName(
 /** Several episodes in a row. */
 type Run = EpisodeNumber & { episodeEnd: number };
 
+/** A story in several episodes: "The Mill: Chapter One", "The Mill: Chapter Two" and so on. */
+interface Story extends Run {
+  /** Minutes of the longest chapter and of all together, or null when one is not known. */
+  longest: number | null;
+  total: number | null;
+}
+
+/** "The Mill: Chapter One", "The Mill, Part 1", "The Mill (1)". */
+const CHAPTER = /^(.+?)[\s:,;(–—-]+(?:(?:part|pt|chapter|episode)\b[\s.:]*|(?<=\())(\w+)\)?$/i;
+
+/** The stories whose chapters follow each other from the first, by name. A name can have several. */
+function storiesOf(episodes: readonly EpisodeInfo[], shows: string[]): Map<string, Story[]> {
+  const chapters = new Map(
+    episodes.flatMap((one) => {
+      const [, name = "", part = ""] = CHAPTER.exec(one.name?.trim() ?? "") ?? [];
+      const plain = withoutShow(name, shows);
+      const number = Number(wordsOf(`part ${normalizeName(part)}`).numbers[0]);
+      return number > 0 && isTellingName(plain) ? [[episodeKey(one), { one, plain, number }]] : [];
+    }),
+  );
+  const found = new Map<string, Story[]>();
+  for (const { one, plain, number } of chapters.values()) {
+    if (number !== 1) continue;
+    const story = [one];
+    for (;;) {
+      const next = chapters.get(
+        episodeKey({ season: one.season, episode: one.episode + story.length }),
+      );
+      if (next?.plain !== plain || next.number !== story.length + 1) break;
+      story.push(next.one);
+    }
+    if (story.length < 2) continue;
+    const minutes = story.map(({ runtimeMinutes }) => runtimeMinutes || null);
+    const isKnown = minutes.every((each) => each !== null);
+    found.set(plain, [
+      ...(found.get(plain) ?? []),
+      {
+        season: one.season,
+        episode: one.episode,
+        episodeEnd: one.episode + story.length - 1,
+        longest: isKnown ? Math.max(...minutes) : null,
+        total: isKnown ? minutes.reduce((sum, each) => sum + each, 0) : null,
+      },
+    ]);
+  }
+  return found;
+}
+
+/** Sources round the minutes of short episodes, so a story can be a good deal shorter or longer. */
+const LONGEST_STORY = 1.5;
+
+/** Whether a video is as long as a whole story or as one chapter. Null when that is not clear. */
+function lengthOf(video: NamedVideo, { longest, total }: Story): "story" | "chapter" | null {
+  if (!video.durationSeconds || longest === null || total === null) return null;
+  const minutes = video.durationSeconds / 60;
+  if (minutes < (longest + total) / 2) return "chapter";
+  return minutes <= total * LONGEST_STORY ? "story" : null;
+}
+
 type Verdict =
   | { is: "place"; place: NamedPlace }
   /** Several episodes fit equally well. */
@@ -332,7 +513,7 @@ export function placesByName(
           year: one.airDate?.slice(0, 4), name: one.name, forms: formsOf(one.name, shows) }] // prettier-ignore
       : [],
   );
-  if (listed.length === 0) return new Map();
+  if (episodes.length === 0) return new Map();
   const byNumber = new Map(listed.map((one) => [episodeKey(one.at), one]));
   const counts = new Map<string, number>();
   for (const { forms } of listed)
@@ -476,7 +657,7 @@ export function placesByName(
 
   const judge = (video: NamedVideo): Verdict => {
     const numbers = parseEpisode(video.path);
-    if (!numbers) return { is: "nothing" };
+    if (!numbers || listed.length === 0) return { is: "nothing" };
     const own = { season: numbers.season, episode: numbers.episode };
     const { after, before } = titlesOf(video.path, shows);
     const title = after ?? before;
@@ -580,8 +761,37 @@ export function placesByName(
       for (const one of differ) one.reason = null;
   }
 
-  const endings = sharedEndings(unnumbered.map(({ path }) => path));
+  const paths = unnumbered.map(({ path }) => path);
+  const endings = sharedEndings(paths);
+  const oddName = oddNames(episodes, paths, shows);
+  const titled = (path: string, title: string) =>
+    closest(matchesOf(title).filter((one) => one.isTitle && one.isLater === saysLater(path)));
+  const stories = storiesOf(episodes, shows);
+  /** The story that has the name of the file, where a number in front can count the files. */
+  const storyIn = (path: string): { name: string; story: Story } | null => {
+    const title = withoutRemarks(` ${splitPath(path).stem}`.replace(RELEASE, ""));
+    const plain = withoutShow(title, shows);
+    for (const name of [plain, plain.replace(LEADING_NUMBER, "")]) {
+      const [story, ...others] = stories.get(name) ?? [];
+      if (story) return others.length === 0 ? { name, story } : null;
+    }
+    return null;
+  };
+  const told = new Map(unnumbered.map((video) => [video.id, storyIn(video.path)]));
+  const left: { id: string; path: string; plain: string }[] = [];
   for (const video of unnumbered) {
+    const story = told.get(video.id);
+    if (story) {
+      const length = lengthOf(video, story.story);
+      // Several files with the name of one story can be its chapters.
+      const isOnly = [...told.values()].filter((one) => one?.name === story.name).length === 1;
+      if (length === "story" || (length === null && isOnly)) {
+        const { season, episode, episodeEnd } = story.story;
+        const reason = length === null ? "unsure" : null;
+        places.set(video.id, { season, episode, episodeEnd, reason });
+        continue;
+      }
+    }
     const exact = episodeByTitle(video.path, [...names], episodes, video, endings);
     if (exact) {
       places.set(video.id, { ...exact, episodeEnd: null, reason: null });
@@ -589,16 +799,69 @@ export function placesByName(
     }
     const { stem } = splitPath(video.path);
     const title = ` ${stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
+    // Before what follows the name of the show, which can have the names of other episodes.
+    const before = titleBeforeShow(title, shows);
+    // Only the whole title: a part of one is not enough in a name that has more words.
+    const known = (name: string | null) =>
+      name === null
+        ? undefined
+        : (episodeByTitle(`${name}.mkv`, [...names], episodes, video) ??
+          closest(
+            matchesOf(name).filter((one) => one.isSame && one.isLater === saysLater(video.path)),
+          )?.at);
+    // With what is in brackets, because "(2014)" and "(1998)" are two different films.
+    const short = withoutTail(title, endings);
+    const sure =
+      oddName(video.path) ??
+      known(before) ??
+      known(titleAfterFolder(video.path, title, shows)) ??
+      known(short);
+    if (sure) {
+      places.set(video.id, { ...sure, episodeEnd: null, reason: null });
+      continue;
+    }
     const run = runIn(video.path, title, null);
     if (run) {
       places.set(video.id, { ...run, reason: null });
       continue;
     }
-    const same = matchesOf(title).filter(
-      (one) => one.isTitle && one.isLater === saysLater(video.path),
-    );
-    const one = closest(same);
+    const one = titled(video.path, title);
     if (one) places.set(video.id, { ...one.at, episodeEnd: null, reason: null });
+    else {
+      const plain = withoutShow(before ?? short ?? withoutRemarks(title), shows);
+      left.push({ id: video.id, path: video.path, plain });
+    }
   }
+
+  // Two guesses that a person should look at. "The Mill" can be "The Mill and the Hidden Wheel",
+  // but also the one before it. "Harbor Special Part 2" can be "Harbor 2". There must be only one
+  // such episode and one such video, and no other video can be that episode.
+  const guessOf = (path: string, plain: string): EpisodeNumber | null => {
+    const longer = listed.filter(({ name }) => withoutShow(name, shows).startsWith(`${plain} `));
+    if (longer.length > 0)
+      return longer.length === 1 &&
+        withoutShow(longer[0]!.name, shows).startsWith(`${plain} and the `)
+        ? longer[0]!.at
+        : null;
+    const file = wordsOf(plain);
+    if (file.numbers.length === 0) return null;
+    const inside = listed.filter(
+      ({ forms: { whole, isLater } }) =>
+        whole.words.length > 1 &&
+        whole.numbers.join() === file.numbers.join() &&
+        missing(whole, file).length === 0 &&
+        missing(file, whole).length === 1 &&
+        isLater === saysLater(path),
+    );
+    return inside.length === 1 ? inside[0]!.at : null;
+  };
+  const all = new Set([...places.values()].flatMap(keysOf));
+  const guesses = left.flatMap(({ id, path, plain }) => {
+    const at = plain.length >= 4 && isTellingName(plain) ? guessOf(path, plain) : null;
+    return at && !all.has(episodeKey(at)) ? [{ id, at }] : [];
+  });
+  for (const { id, at } of guesses)
+    if (guesses.every((other) => other.id === id || other.at !== at))
+      places.set(id, { ...at, episodeEnd: null, reason: "unsure" });
   return places;
 }

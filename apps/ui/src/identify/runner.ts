@@ -392,13 +392,21 @@ export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileE
 }
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 1;
+const NAME_RULES = 2;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
   const { name, originalName, englishName, listedName, outline, tvdb } = title;
   const places = files
-    .map(([id, one]) => [id, one.path, one.season, one.episode, one.episodeEnd, one.reviewReason])
+    .map(([id, one]) => [
+      id,
+      one.path,
+      one.season,
+      one.episode,
+      one.episodeEnd,
+      one.reviewReason,
+      one.durationSeconds,
+    ])
     .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1));
   const text = JSON.stringify([NAME_RULES, name, originalName, englishName, listedName, outline, tvdb, places]); // prettier-ignore
   let [a, b] = [5381, 52711];
@@ -1143,6 +1151,7 @@ export class Runner {
       ...link,
       id: fileId,
       path: files.get(fileId)!.path,
+      durationSeconds: files.get(fileId)!.durationSeconds,
     }));
     const places = placesByName(names, episodes, [...videos, ...others]);
     for (const { fileId, link } of main) {

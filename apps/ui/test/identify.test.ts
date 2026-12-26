@@ -784,6 +784,28 @@ test("words that many files of a series have after the title are left out", asyn
   ]);
 });
 
+test("a video as long as all chapters of its story gets all of them", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const chapters = ["One", "Two", "Three"].map((number, i) => ({
+    season: 1, episode: i + 1, name: `Ann Miller: Chapter ${number}`, runtimeMinutes: 2,
+  })) as Awaited<ReturnType<Backend["episodes"]>>; // prettier-ignore
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(chapters), saveNumbers });
+  const runner = new Runner();
+  runner.connect(backend);
+  const more = { titleId: "show", type: "episode", season: 1, episode: 2, durationSeconds: 370 };
+  runner.update(
+    library(
+      { story: file("Show - 02 - Ann Miller.mkv", more) },
+      { show: title("Show", { kind: "series" }) },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "story", titleId: "show", season: 1, episode: 1, episodeEnd: 3 }],
+  ]);
+});
+
 test("episodes that were identified before get their numbers from their titles, once", async () => {
   const episodes = vi.fn<Backend["episodes"]>(() =>
     Promise.resolve([
