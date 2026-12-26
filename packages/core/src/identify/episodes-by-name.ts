@@ -423,6 +423,21 @@ export function changeByName(file: Placed, place: NamedPlace): NamedPlace | null
   return file.needsReview ? null : place;
 }
 
+/** Whether `place` only adds episodes to the one that a video has. */
+export function isWider(
+  file: Pick<VideoFile, "season" | "episode" | "episodeEnd">,
+  { season, episode, episodeEnd }: Pick<NamedPlace, "season" | "episode" | "episodeEnd">,
+): boolean {
+  return (
+    file.episode !== null &&
+    file.episodeEnd === null &&
+    episodeEnd !== null &&
+    file.season === season &&
+    file.episode >= episode &&
+    file.episode <= episodeEnd
+  );
+}
+
 /** Whether a person has to look at a video, after its name was compared. */
 export function reviewByName(
   { needsReview, reviewReason }: Pick<VideoFile, "needsReview" | "reviewReason">,

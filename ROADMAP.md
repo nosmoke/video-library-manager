@@ -205,7 +205,12 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - A file that names several episodes in a row, such as two short ones, counts for each of them. Since 0.9.54,
   also when the list has another name for some of them: the names that fit must be at least half and in the
   right place, the episodes must be all that came out on one day, no other video may be one of them, and the
-  file must not be as short as a single one. Like other differences, this goes to Review.
+  file must not be as short as a single one. Like other differences, this goes to Review. Videos that a
+  person had confirmed with one of the episodes got the others too, once, as the person chose.
+- Since 0.9.52, a series that ended and came back as another show in TVmaze gets the episodes of both, with
+  seasons that go on counting, when there are videos of those seasons. The other show must have the same
+  name, language and country and begin later, and no second one may fit. Each refresh finds it again, so
+  nothing about it is stored. An episode without a name in its list is shown with the one in its file.
 - With a key for TheTVDB, the app looks there for series with videos that are not in their list of
   episodes. TheTVDB's list replaces the other one, and only when more of the videos are in it. Every
   video and every watched mark must then keep its episode, by its title or its date. When one of them

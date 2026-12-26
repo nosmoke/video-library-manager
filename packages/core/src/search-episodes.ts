@@ -2,8 +2,8 @@
 import { alphabetical, type Catalog, type Item } from "./catalog.ts";
 import { readEpisodeNames } from "./episode-names.ts";
 import { isExtra } from "./format.ts";
-import { RELEASE } from "./identify/episode-titles.ts";
-import { EPISODE_NUMBERS, nameFromPath } from "./identify/names.ts";
+import { RELEASE, isTelling } from "./identify/episode-titles.ts";
+import { EPISODE_NUMBERS, nameFromPath, normalizeName } from "./identify/names.ts";
 import { episodeKey } from "./releases.ts";
 import { searchable } from "./search.ts";
 import { videoName } from "./video-names.ts";
@@ -49,6 +49,23 @@ function nameInFile(path: string, seriesNames: readonly string[]): string {
   return videoName(path, seriesNames).replace(RELEASE, "");
 }
 
+/** The name to show for an episode: from its list, or else from its file, or else its number. */
+export function episodeName(
+  listed: string | null | undefined,
+  episode: number,
+  path: string | undefined,
+  seriesNames: readonly string[],
+): string {
+  const says = (name: string) => {
+    const key = normalizeName(name).replaceAll(" ", "");
+    // "e1.mkv" and "Ep. 1.mkv" have only a number too.
+    return isTelling(key) && !/^(?:e|ep)\d+$/.test(key);
+  };
+  if (listed && says(listed)) return listed;
+  const inFile = path === undefined ? "" : nameInFile(path, seriesNames);
+  return says(inFile) ? inFile : (listed ?? `Episode ${episode}`);
+}
+
 /** Only what is in the library: as a file, or on a disc. */
 function textOf(item: Item, catalog: Catalog): SeriesText {
   const known = texts.get(item);
@@ -81,8 +98,7 @@ function textOf(item: Item, catalog: Catalog): SeriesText {
         add(
           key,
           { ...number, fileId: file.id },
-          listed.get(key)?.name ??
-            (nameInFile(file.path, seriesNames) || `Episode ${number.episode}`),
+          episodeName(listed.get(key)?.name, number.episode, file.path, seriesNames),
         );
       one.files += fileText;
     }
