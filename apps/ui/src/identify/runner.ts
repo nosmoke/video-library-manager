@@ -374,7 +374,7 @@ export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileE
 }
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 1;
+const NAME_RULES = 2;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {

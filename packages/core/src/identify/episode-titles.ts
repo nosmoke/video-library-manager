@@ -13,7 +13,7 @@ const BRACKETS = /\([^()]*\)|\[[^[\]]*\]/g;
 export const LEADING_NUMBER = /^\d+(?:[\s._-]+\d+)*[\s._-]+(?=\S)/;
 /** Many shows have several of these, so they say nothing. */
 const GENERIC = /^(?:(?:episode|chapter|folge|פרק)?\d+|tba|tbd)$/;
-const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
+export const SEASON_FOLDER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
 
 /** At the end it is the year of the video. After the name of the show it would be the show's. */
 const LAST_YEAR = /\(((?:19|20)\d{2})\)$/;
