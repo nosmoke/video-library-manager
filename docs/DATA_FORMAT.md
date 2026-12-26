@@ -19,7 +19,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
 | `profiles/{id}`                | A person's name, color and limits                                                                   |
-| `profiles/{id}/items/{target}` | Favorite, wishlist, rating, watched marks and stops for one title                                   |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
@@ -295,6 +295,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Older marks do not say which file was watched. `markCopies` chooses the first one, and
   `settleCopies` looks in the history once and saves the answer. Files that differ only in the number
   of a part, such as "cd1" and "cd2", are one version and are marked together.
+- `notFollowingAt` in the item of a series only keeps it out of "Just out and coming up" on Home. The series
+  is looked up as before. It says something about that very series, so correcting a title does not take it
+  along, and it does not keep a title that lost its last file.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove
