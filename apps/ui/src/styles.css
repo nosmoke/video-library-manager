@@ -1,3 +1,11 @@
+/* Only the Hebrew of Heebo. Without it, Windows can mix two fonts in one very bold word. */
+@font-face {
+  font-family: "Heebo Hebrew";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/heebo/files/heebo-hebrew-wght-normal.woff2") format("woff2");
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
 :root {
   color-scheme: light dark;
   /* The hue of the page: of its poster, else of its place in the menu. See page-colors.ts. */
@@ -35,8 +43,10 @@
     sans-serif;
   color: var(--text);
   background: var(--ground);
-  /* For names and headings. Hebrew comes from the system. */
-  --display: "Archivo Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  /* For names and headings. Heebo has the Hebrew, which Archivo lacks. */
+  --display:
+    "Archivo Variable", "Heebo Hebrew", "Segoe UI Variable Display", "Segoe UI", system-ui,
+    sans-serif;
 }
 :root[data-theme="light"] {
   color-scheme: light;
