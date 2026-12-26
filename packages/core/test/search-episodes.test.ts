@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   buildCatalog,
+  episodeName,
   packEpisodeNames,
   packFile,
   packTitle,
@@ -39,6 +40,17 @@ test("the names of episodes survive packing, and those that say nothing are left
 test("a series with thousands of episodes stays small", () => {
   const many = Array.from({ length: 9000 }, (_, i) => named(1, i + 1, `The Long Story ${i}`));
   expect(JSON.stringify(packEpisodeNames(many)).length).toBeLessThan(50_000);
+});
+
+test("an episode without a name in its list gets the one in its file", () => {
+  const path = "Harbor/Season 10/Harbor - 10x01 - My Return (1080p).mkv";
+  const name = (listed: string | null, file: string | undefined = path) =>
+    episodeName(listed, 1, file, ["Harbor"]);
+  expect(name(null)).toBe("My Return");
+  expect(name("Episode 1")).toBe("My Return");
+  expect(name("The Mill")).toBe("The Mill");
+  expect(name(null, "Harbor/Harbor.S10E01.1080p.WEB-DL.mkv")).toBe("Episode 1");
+  expect(episodeName(null, 1, undefined, ["Harbor"])).toBe("Episode 1");
 });
 
 const series = (name: string, episodes: ReturnType<typeof named>[] | null, more = {}) =>

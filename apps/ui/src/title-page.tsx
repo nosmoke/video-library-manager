@@ -15,6 +15,7 @@ import {
   readOutline,
   quality,
   seriesView,
+  episodeName,
   targetKey,
   trackNames,
   videoFinder,
@@ -692,6 +693,7 @@ function Series({
       {season && (
         <Season
           target={item.target}
+          seriesNames={names}
           season={season}
           notOut={notOut}
           ignored={ignored}
@@ -756,6 +758,7 @@ const NOT_HERE = "Not in your library";
 
 function Season({
   target,
+  seriesNames,
   season,
   notOut,
   ignored,
@@ -767,6 +770,7 @@ function Season({
   wanted,
 }: {
   target: ItemTarget;
+  seriesNames: readonly string[];
   season: SeriesSeason;
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
@@ -843,6 +847,7 @@ function Season({
               episode={episode}
               absence={absence(episode)}
               target={target}
+              seriesNames={seriesNames}
               markKey={markKeyOf(episode)}
               hasLink={hasLinks}
               isWanted={wanted.isEpisode(episode)}
@@ -858,6 +863,7 @@ function Episode({
   episode,
   absence,
   target,
+  seriesNames,
   markKey,
   hasLink,
   isWanted,
@@ -865,6 +871,7 @@ function Episode({
   episode: SeriesEpisode;
   absence: string | null;
   target: ItemTarget;
+  seriesNames: readonly string[];
   /** To mark it as watched without a video. Null when it cannot be marked. */
   markKey: string | null;
   hasLink: boolean;
@@ -874,7 +881,9 @@ function Episode({
   const { info, files, extras, videoId } = episode;
   const [first] = files;
   const best = preferredCopy(files);
-  const name = info?.name ?? `Episode ${episode.episode}`;
+  const name = videoId
+    ? (info?.name ?? `Episode ${episode.episode}`)
+    : episodeName(info?.name, episode.episode, first?.path, seriesNames);
   const facts = [
     info?.airDate && formatDay(info.airDate),
     first?.durationSeconds && formatDuration(first.durationSeconds),

@@ -1643,6 +1643,53 @@ test("series in the library with videos outside their list are looked for in The
   expect(again.saveTvdb).toHaveBeenCalledTimes(1);
 });
 
+test("a series that came back as another show gets its episodes once, without a key", async () => {
+  const show = (id: number, year: number, season: number, name: string) => ({
+    ref: null, tvmaze: { id, posterPath: null }, name: "Harbor", originalName: "Harbor", englishName: "Harbor",
+    listedName: null, language: "en", country: "Israel", year, genres: [], overview: null, minimumAge: null,
+    ratingLabel: null, posterPath: null, seasons: [season], isEnded: id === 1, names: ["Harbor"],
+    runtimeMinutes: null, episodeCounts: new Map([[season, 1]]), external: { imdb: null, tvdb: null },
+    episodes: [{ ...day(name, season, 1), airDate: `${year}-01-01` }],
+  }); // prettier-ignore
+  const shows = [show(1, 2001, 1, "The Mill"), show(2, 2020, 1, "My Return")];
+  const search = vi.fn(() => Promise.resolve(shows.map(({ tvmaze, ...one }) => ({ ...one, ...tvmaze })))); // prettier-ignore
+  const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
+  const { backend, asked } = fakeBackend({ saveRefreshed });
+  const settings = async () => ({
+    ...(await backend.settings()),
+    sources: {
+      tmdb: { findSeries: () => Promise.resolve(null) },
+      tvmaze: { search, details: (id: number) => Promise.resolve(shows[id - 1]) },
+    } as unknown as Sources,
+  });
+  const runner = new Runner();
+  runner.connect({ ...backend, settings });
+  const one = (season: number) =>
+    file(`Harbor/Harbor ${season}x01.mkv`, { titleId: "h", type: "episode", season, episode: 1 });
+  const h = (outline: string[]) =>
+    title("Harbor", { kind: "series", tvmaze: { id: 1 }, outline, episodeNames: [], people: {}, art: { path: null } }); // prettier-ignore
+  runner.update(library({ a: one(1) }, { h: h(["1x1"]) }), false);
+  await runner.start();
+  expect(search).not.toHaveBeenCalled();
+
+  runner.update(library({ a: one(1), b: one(2) }, { h: h(["1x1"]) }), false);
+  await runner.start();
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(saveRefreshed).toHaveBeenCalledTimes(1);
+  expect(saveRefreshed.mock.calls[0]![0]).toMatchObject([
+    {
+      id: "h",
+      tvdb: null,
+      details: { isEnded: false },
+      episodes: [
+        { season: 1, name: "The Mill" },
+        { season: 2, name: "My Return" },
+      ],
+    },
+  ]);
+});
+
 test("a key for TheTVDB that stopped working holds up nothing and changes no list", async () => {
   const refuse = vi.fn(() => Promise.reject(new LookupError("key", "Refused.")));
   const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());

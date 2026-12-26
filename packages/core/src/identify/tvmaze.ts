@@ -40,6 +40,7 @@ export type TvmazeDetails = TitleDetails & {
   tvmaze: { id: number; posterPath: string | null };
   episodes: EpisodeInfo[];
   external: ExternalIds;
+  country: string | null;
 };
 
 const person = z.object({ name: maybeText });
@@ -286,6 +287,7 @@ export function createTvmaze({
         runtimeMinutes: null,
         episodeCounts: counts,
         episodes,
+        country: show.country,
         external: { imdb: found.externals?.imdb ?? null, tvdb: found.externals?.thetvdb ?? null },
       };
     });

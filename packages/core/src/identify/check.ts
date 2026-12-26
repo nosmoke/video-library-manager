@@ -17,6 +17,7 @@ import {
   type TmdbRef,
   type TmdbType,
 } from "./tmdb.ts";
+import { withRevival } from "./revival.ts";
 import { showCandidate, type Tvmaze, type TvmazeDetails } from "./tvmaze.ts";
 
 export interface Sources {
@@ -89,7 +90,10 @@ function numbersOf(item: QuestionItem, answer: Answer): FileNumbers[] {
 }
 
 /** Most of the files must exist; a few may be new or numbered in another way. */
-function episodesFit(numbers: FileNumbers[], { episodeCounts }: TitleDetails): Fit {
+export function episodesFit(
+  numbers: readonly FileNumbers[],
+  { episodeCounts }: Pick<TitleDetails, "episodeCounts">,
+): Fit {
   // Specials are numbered differently everywhere.
   const numbered = numbers.filter(({ season, episode }) => season && episode);
   if (numbered.length === 0 || episodeCounts.size === 0) return "unknown";
@@ -406,6 +410,16 @@ export interface TitleRefs {
  * unless only TMDB's numbers fit its files. Null when no source has it now.
  */
 export async function fetchAgain(
+  sources: Sources,
+  refs: TitleRefs,
+  numbers: FileNumbers[],
+  country: string,
+): Promise<TitleDetails | null> {
+  const details = await fetchOne(sources, refs, numbers, country);
+  return details && withRevival(sources, details, numbers);
+}
+
+async function fetchOne(
   sources: Sources,
   { tmdb: ref, tvmaze }: TitleRefs,
   numbers: FileNumbers[],
