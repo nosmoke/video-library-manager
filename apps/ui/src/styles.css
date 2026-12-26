@@ -1402,6 +1402,12 @@ kbd {
 .change-picture h2 {
   margin-top: 0;
 }
+.change-picture .dialog-buttons {
+  justify-content: space-between;
+}
+.change-picture .dialog-buttons .primary {
+  flex: none;
+}
 .picture-options li {
   display: grid;
   gap: 0.3rem;
