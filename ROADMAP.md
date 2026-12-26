@@ -206,7 +206,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   also when the list has another name for some of them: the names that fit must be at least half and in the
   right place, the episodes must be all that came out on one day, no other video may be one of them, and the
   file must not be as short as a single one. Like other differences, this goes to Review. Videos that a
-  person had confirmed with one of the episodes got the others too, once, as the person chose.
+  person had confirmed with one of the episodes got the others too, once, as the person chose. Since 0.9.55, a name beside
+  one that fits may also be misspelled by up to a fifth of its letters, on any day, and a length that other
+  such files of the series have is right whatever the list says. The parts of an episode that the list has
+  as one belong to it, and are marked as watched together.
 - Since 0.9.52, a series that ended and came back as another show in TVmaze gets the episodes of both, with
   seasons that go on counting, when there are videos of those seasons. The other show must have the same
   name, language and country and begin later, and no second one may fit. Each refresh finds it again, so

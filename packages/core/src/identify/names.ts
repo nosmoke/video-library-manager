@@ -9,6 +9,9 @@ const EPISODE =
 const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
 /** The episode numbers in a name, the clearest form first. */
 export const EPISODE_NUMBERS: readonly RegExp[] = [EPISODE, EPISODE_X];
+/** The parts of one episode can be numbered as if they were several: "4x23 Part 1", "4x24 Part 2". */
+export const withoutEpisodeNumbers = (name: string): string =>
+  EPISODE_NUMBERS.reduce((rest, pattern) => rest.replace(pattern, "#"), name);
 const SEASON_FOLDER =
   /^(season|series|staffel|saison|temporada|עונה)[ ._-]*\d+$|^s\d{1,2}$|^specials$/i;
 const EXTRA =

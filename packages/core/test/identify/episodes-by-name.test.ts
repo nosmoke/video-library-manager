@@ -198,6 +198,57 @@ describe("the name of an episode decides", () => {
     });
   });
 
+  describe("names beside one that fits", () => {
+    const among = list(
+      [2, 1, "Mirror on My Penguin", "2001-01-01"], [2, 2, "Hide and Peek!", "2001-01-01"],
+      [2, 3, "Chllly and the Duke", "2001-01-01"], [2, 4, "Favorite Toy", "2001-01-01"],
+      [2, 5, "Red Road 1", "2001-01-01"], [2, 6, "Chilly", "2001-01-01"], [2, 7, "Snowball", "2001-01-01"],
+    ); // prettier-ignore
+    const at = (name: string) => {
+      const path = `Kite Street - ${name} (720p).mp4`;
+      const videos = [{ id: "a", path, season: null, episode: null }];
+      const place = placesByName(["Kite Street"], among, videos).get("a");
+      return place && [place.episode, place.episodeEnd, place.reason];
+    };
+
+    test("may be spelled in another way", () => {
+      expect(at("2x01 - Mirror on My Penguin - Hike and Peek!")).toEqual([1, 2, null]);
+      expect(at("1x09 - Mirror on My Penguin - Hike and Peek!")).toEqual([1, 2, "other-number"]);
+      expect(at("1x09 - Chilly and the Duke - Favorite Toy")).toEqual([3, 4, "other-number"]);
+    });
+
+    test("must be close, in the right order and of the same part", () => {
+      expect(at("1x09 - Mirror on My Penguin - Baking Day")?.[1] ?? null).toBeNull();
+      expect(at("1x09 - Hike and Peek! - Mirror on My Penguin")?.[1] ?? null).toBeNull();
+      expect(at("1x09 - Favorite Toy - Red Road 2")?.[1] ?? null).toBeNull();
+    });
+  });
+
+  test("a length that other files with two episodes have is right, whatever the list says", () => {
+    const among = list(
+      [1, 1, "The Lost Kite", "2001-01-01"], [1, 2, "Baking With Ben", "2001-01-01"],
+      [1, 3, "Otters on Watch", "2001-01-08"], [1, 4, "Rosa's Garden Party", "2001-01-08"],
+    ).map((one) => ({ ...one, runtimeMinutes: 25 })); // prettier-ignore
+    const names = ["1x02 - Otter Rescue - Rosa's Garden Party", "1x01 - The Lost Kite - Baking With Ben"]; // prettier-ignore
+    const videos = names.map((name) => ({
+      id: name, path: `Kite Street - ${name}.mp4`, season: null, episode: null, durationSeconds: 1446,
+    })); // prettier-ignore
+    const end = (some: typeof videos) =>
+      placesByName(["Kite Street"], among, some).get(names[0]!)?.episodeEnd;
+    expect(end(videos)).toBe(4);
+    expect(end(videos.slice(0, 1))).toBeNull();
+  });
+
+  test("the parts of an episode that the list has as one belong to it", () => {
+    const among = list([4, 1, "Birthday Emergency"], [4, 2, "Camel Trouble"], [4, 7, "Helpers to the Rescue"], [4, 8, "The Long Road (1)"], [4, 9, "Snowball"]); // prettier-ignore
+    const at = (name: string) => findAll([`Mills - ${name} (1080p).mkv`], among)[0];
+    expect(at("4x01 - Helpers to the Rescue, Part 1")).toEqual([4, 7, "other-number"]);
+    expect(at("4X02 - Helpers To The Rescue, Part 2")).toEqual([4, 7, "other-number"]);
+    expect(at("4x07 - Helpers to the Rescue (1)")).toEqual([4, 7, null]);
+    // The list has parts of this one, so the second is another episode.
+    expect(at("4x02 - The Long Road, Part 2")).toEqual([4, 2, "other-name"]);
+  });
+
   describe("another translation of the names", () => {
     const names: [listed: string, inFile: string][] = [
       ["The Child of the Winter Moon", "Born in the Cold"],

@@ -75,6 +75,9 @@ describe("copies of a movie", () => {
 
   test("the parts of a movie are one copy", () => {
     expect(find({ a: file("Harbor cd1.avi"), b: file("Harbor cd2.avi") })).toEqual([]);
+    // Also when they are numbered as two episodes.
+    const parts = { a: file("Harbor 4x23 Mill, Part 1.mkv"), b: file("Harbor 4x24 Mill, Part 2.mkv") }; // prettier-ignore
+    expect(find(parts)).toEqual([]);
     expect(find({ a: file("Harbor/CD1/film.avi"), b: file("Harbor/CD2/film.avi") })).toEqual([]);
     expect(find({ a: file("Harbor (1 of 2).avi"), b: file("Harbor (2 of 2).avi") })).toEqual([]);
     expect(find({ a: file("Harbor Disc 1/VIDEO_TS"), b: file("Harbor Disc 2/VIDEO_TS") })).toEqual(

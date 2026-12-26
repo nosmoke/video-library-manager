@@ -515,6 +515,20 @@ function lengthOf(video: NamedVideo, { longest, total }: Minutes): "story" | "ch
   return minutes <= total * LONGEST_STORY ? "story" : null;
 }
 
+/** Files with as many episodes can differ by this share in length. */
+const SAME_LENGTH = 0.1;
+
+/** The share of the letters that can differ between two spellings of one name. */
+const TYPOS = 0.2;
+
+/** "Hike and Eek!" and "Hide and Eek!", but not "The Mill 1" and "The Mill 2". */
+function isAlike(a: string, b: string): boolean {
+  if (wordsOf(a).numbers.join() !== wordsOf(b).numbers.join()) return false;
+  const [x, y] = [a, b].map((name) => name.replaceAll(" ", "")) as [string, string];
+  const most = Math.floor(Math.max(x.length, y.length) * TYPOS);
+  return distance(x, y, most) <= most;
+}
+
 type Verdict =
   | { is: "place"; place: NamedPlace }
   /** Several episodes fit equally well. */
@@ -618,13 +632,14 @@ export function placesByName(
     const later = saysLater(path);
     const strong = matchesOf(title).filter((one) => one.isLater === later);
     if (strong.some((one) => one.isSame)) return null;
-    const runs =
+    let runs =
       BETWEEN.map((between) =>
         runsOf(
           title.split(between).filter((part) => isTellingName(withoutShow(part, shows))),
           later,
         ),
       ).find((found) => found.length > 0) ?? runsTogether(title, later);
+    if (runs.length === 0) runs = runsAlike(title, later);
     const year = yearOf(path);
     const narrow = [
       (run: Run) => year !== undefined && byNumber.get(episodeKey(run))?.year === year,
@@ -638,6 +653,15 @@ export function placesByName(
         .find((found) => found.length === 1)?.[0] ?? null
     );
   };
+
+  /** Files that hold several episodes for certain tell how long such a file is in this series. */
+  const hasUsualLength = ({ durationSeconds }: NamedVideo, count: number): boolean =>
+    videos.some((other) => {
+      const at = places.get(other.id);
+      if (!at?.episodeEnd || at.episodeEnd - at.episode + 1 !== count) return false;
+      if (!durationSeconds || !other.durationSeconds) return false;
+      return Math.abs(other.durationSeconds / durationSeconds - 1) <= SAME_LENGTH;
+    });
 
   const airedOn = new Map<string, EpisodeInfo[]>();
   for (const one of episodes)
@@ -669,7 +693,10 @@ export function placesByName(
             one.episode === first.episode + i &&
             byNumber.has(episodeKey(one)),
         );
-        if (!isRow || lengthOf(video, minutesOf(all)) === "chapter") return [];
+        if (!isRow) return [];
+        // Some lists have the length of the whole file for each of its episodes.
+        if (lengthOf(video, minutesOf(all)) === "chapter" && !hasUsualLength(video, all.length))
+          return [];
         const named = hits.filter((found, i) =>
           found.some(({ at, isTitle }) => isTitle && episodeKey(at) === episodeKey(all[i]!)),
         );
@@ -709,6 +736,60 @@ export function placesByName(
     });
   };
 
+  /**
+   * The same when some of the names are only spelled in another way, more than a single name could
+   * be: the others are right there beside them.
+   */
+  const runsAlike = (title: string, later: boolean): Run[] => {
+    for (const between of BETWEEN) {
+      const parts = title.split(between).filter((part) => isTellingName(withoutShow(part, shows)));
+      if (parts.length < 2) continue;
+      const plain = parts.map((part) => withoutShow(withoutRemarks(part), shows));
+      const titled = parts.map(
+        (part) =>
+          new Set(
+            matchesOf(part)
+              .filter((one) => one.isTitle && one.isLater === later)
+              .map(({ at }) => episodeKey(at)),
+          ),
+      );
+      const runs = listed.flatMap(({ at }): Run[] => {
+        const row = parts.map((_, i) =>
+          byNumber.get(episodeKey({ season: at.season, episode: at.episode + i })),
+        );
+        let known = 0;
+        for (const [i, one] of row.entries()) {
+          if (!one || one.forms.isLater !== later) return [];
+          if (titled[i]!.has(episodeKey(one.at))) known++;
+          else if (
+            titled[i]!.size > 0 ||
+            !isAlike(plain[i]!, withoutShow(withoutRemarks(one.name), shows))
+          )
+            return [];
+        }
+        return known > 0 ? [{ ...at, episodeEnd: at.episode + parts.length - 1 }] : [];
+      });
+      if (runs.length > 0) return runs;
+    }
+    return [];
+  };
+
+  /**
+   * The episode that a file has only a part of: "The Mill, Part 1" where the list has just "The
+   * Mill". When the list has a part of it too, the number of the part decides.
+   */
+  const wholeOf = (title: string, later: boolean): EpisodeNumber | null => {
+    const [, name] = CHAPTER.exec(title.trim()) ?? [];
+    if (!name || !isTellingName(withoutShow(name, shows))) return null;
+    const { words, numbers } = spellAll(formsOf(name, shows).whole);
+    const same = listed.filter(
+      ({ forms: { whole, isLater } }) =>
+        isLater === later && isSameName({ words, numbers }, { words: whole.words, numbers }),
+    );
+    const [one] = same;
+    return same.length === 1 && one!.forms.whole.numbers.join() === numbers.join() ? one!.at : null;
+  };
+
   /** The same for two names without anything between them. */
   const runsTogether = (title: string, later: boolean): Run[] => {
     const whole = spellAll(formsOf(title, shows).whole);
@@ -741,6 +822,8 @@ export function placesByName(
         episodeEnd,
       );
     }
+    const whole = wholeOf(title, saysLater(video.path));
+    if (whole) return place(whole, episodeKey(whole) === episodeKey(own) ? null : "other-number");
     const isOwn = ({ at }: Match) => episodeKey(at) === episodeKey(own);
     const matches = matchesOf(title, own);
     const mine = matches.find(isOwn);

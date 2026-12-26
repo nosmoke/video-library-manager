@@ -116,8 +116,8 @@ export const sharedSettingsSchema = z.looseObject({
   concertsCheckedAt: timestamp.nullable().default(null),
   /** When the series identified before 0.9.23 got their English names. Null when never. */
   namesCheckedAt: timestamp.nullable().default(null),
-  /** When videos that a person confirmed before 0.9.54 got all of their episodes. Null when never. */
-  pairsCheckedAt: timestamp.nullable().default(null),
+  /** When videos that a person confirmed before 0.9.55 got all of their episodes. Null when never. */
+  allPairsCheckedAt: timestamp.nullable().default(null),
   /** Null until a person has chosen one, which is the first thing that editing asks for. */
   editingPin: editingPinSchema.nullable().default(null),
 });
