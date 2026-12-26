@@ -365,6 +365,14 @@ function Shortcuts({ watching }: { watching: Watching }) {
       run: act.toggleFavorite,
     },
     {
+      id: "toggle-not-following",
+      label: "Follow or stop following a series",
+      group: "Title",
+      onItem: true,
+      available,
+      run: act.toggleNotFollowing,
+    },
+    {
       id: "surprise",
       label: "Surprise me",
       group: "Find",

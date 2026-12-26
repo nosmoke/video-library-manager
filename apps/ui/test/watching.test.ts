@@ -387,3 +387,12 @@ test("the wishlist and favorites stay with the profile that chose them", () => {
   expect(store.setMark).toHaveBeenCalledTimes(1);
   expect(store.setMark.mock.lastCall![0]).toEqual(ref);
 });
+
+test("only a series can be marked as not followed, and it can be undone", () => {
+  act(new Map(), new Map()).toggleNotFollowing(film);
+  expect(store.setMark).not.toHaveBeenCalled();
+  act(new Map(), new Map()).toggleNotFollowing(show);
+  expect(store.setMark.mock.calls).toEqual([[ref, "title_show", "notFollowingAt", true]]);
+  lastNotice().actions![0]!.run();
+  expect(store.setMark.mock.lastCall).toEqual([ref, "title_show", "notFollowingAt", false]);
+});

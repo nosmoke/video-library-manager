@@ -59,7 +59,11 @@ export function usePersonalRows(): FrontRowOf[] {
           )
           .map(({ target, next }) => ({ target, notes: [`Next: ${partLabel(library, next)}`] })),
       ),
-      row("releases", "Just out and coming up", releases),
+      row(
+        "releases",
+        "Just out and coming up",
+        releases.filter(({ target }) => marks.get(targetKey(target))?.notFollowingAt == null),
+      ),
       row("favorites", "Favorites", favorites),
     ];
   }, [library, byKey, marks, releases]);
