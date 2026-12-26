@@ -92,6 +92,10 @@ export function backgroundRoom(today: Counts): Record<keyof typeof DAILY_LIMITS,
   return { reads: left("reads"), writes: left("writes"), deletes: left("deletes") };
 }
 
+/** Whether work in the background has to leave the rest of the month's downloads. */
+export const isMonthNearlyUsed = ({ downloadedBytes }: Counts): boolean =>
+  downloadedBytes >= MONTHLY_LIMITS.downloadedBytes * BACKGROUND_SHARE;
+
 const encoder = new TextEncoder();
 const textSize = (text: string) => encoder.encode(text).length + 1;
 

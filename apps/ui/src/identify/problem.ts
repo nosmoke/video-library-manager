@@ -6,6 +6,7 @@ export type Reason =
   | "signed-out"
   | "claude-limit"
   | "daily-limit"
+  | "monthly-limit"
   | "tmdb-key"
   | "offline"
   | "failed";

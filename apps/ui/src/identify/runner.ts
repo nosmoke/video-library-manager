@@ -221,7 +221,7 @@ export interface Backend {
   /** The web series whose videos in YouTube have to be fetched again. */
   youtubeDue(): Promise<YoutubeDue[]>;
   saveYoutube(titleId: string, result: YoutubeResult): Promise<void>;
-  room(): { reads: number; writes: number; resetsAt: Date };
+  room(): { reads: number; writes: number; resetsAt: Date; isMonthly?: boolean };
 }
 
 type Settings = Awaited<ReturnType<Backend["settings"]>>;
@@ -281,6 +281,7 @@ const COVERS_AT_ONCE = 100;
 /** When covers are out of reach, everything else goes on without them. */
 const COVERS_AGAIN = 60 * 60_000;
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 /** Each takes a few seconds, and saving costs up to 32 writes for any number of them. */
 const ALBUMS_AT_ONCE = 40;
 /** When MusicBrainz is out of reach, everything else goes on without it. */
@@ -816,7 +817,9 @@ export class Runner {
         const problem = asIdentifyError(error);
         const wait = this.#waitAfter(problem);
         this.#set({ problem, retryAt: wait === null ? null : Date.now() + wait });
-        if (wait !== null) this.#timer = setTimeout(() => void this.start(this.#on), wait);
+        // A timer cannot wait for a whole month. It finds the same limit until that is over.
+        if (wait !== null)
+          this.#timer = setTimeout(() => void this.start(this.#on), Math.min(wait, DAY));
       })
       .finally(() => {
         this.#run = null;
@@ -840,7 +843,7 @@ export class Runner {
   #waitAfter({ reason }: IdentifyError): number | null {
     if (reason === "claude-limit") return 30 * MINUTE;
     if (reason === "offline") return 5 * MINUTE;
-    if (reason === "daily-limit")
+    if (reason === "daily-limit" || reason === "monthly-limit")
       return Math.max(0, this.#backend!.room().resetsAt.getTime() - Date.now()) + MINUTE;
     return null;
   }
@@ -850,6 +853,11 @@ export class Runner {
     if (this.#isScanNext()) throw new ScanFirst();
     const room = this.#backend!.room();
     if (room.writes >= writes && room.reads >= reads) return;
+    if (room.isMonthly)
+      throw new IdentifyError(
+        "monthly-limit",
+        "Enough of this month’s free database downloads are used, and the rest is kept for normal use.",
+      );
     throw new IdentifyError(
       "daily-limit",
       "Enough of today’s free Firebase limit is used, and the rest is kept for normal use.",
