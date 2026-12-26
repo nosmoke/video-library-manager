@@ -210,6 +210,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   one that fits may also be misspelled by up to a fifth of its letters, on any day, and a length that other
   such files of the series have is right whatever the list says. The parts of an episode that the list has
   as one belong to it, and are marked as watched together.
+- Since 0.9.56, a part of the show's own name before the numbers, such as "Mills" for "The Old Mills", is never
+  taken for the name of an episode, and a name that is only a number, such as ".380", counts when the list has
+  it at the number in the file name. Files that earlier versions had moved for this go back by themselves.
 - Since 0.9.52, a series that ended and came back as another show in TVmaze gets the episodes of both, with
   seasons that go on counting, when there are videos of those seasons. The other show must have the same
   name, language and country and begin later, and no second one may fit. Each refresh finds it again, so

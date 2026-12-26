@@ -76,6 +76,36 @@ describe("the name of an episode decides", () => {
     expect(find(`Season 1 (2003)/${name}`)).toEqual([2, 5, "other-number"]);
   });
 
+  describe("an episode that has the name of the show", () => {
+    const among = list([1, 1, "Into the Ring"], [1, 2, "Kestrel"], [2, 1, "Bang"], [2, 2, ".380"], [2, 3, "The Tunnel"]); // prettier-ignore
+    const names = ["Captain's Kestrel"];
+    const at = (name: string, season: number | null = null, episode: number | null = null) => {
+      const path = `Captain's Kestrel/Season 2/Kestrel - ${name} (720p).mkv`;
+      const place = placesByName(names, among, [{ id: "a", path, season, episode }]).get("a");
+      return place && [place.season, place.episode, place.reason];
+    };
+
+    test("does not get a file whose own name is only a number", () => {
+      expect(at("2x02 - .380")).toEqual([2, 2, null]);
+      // It was moved there by an earlier version.
+      expect(at("2x02 - .380", 1, 2)).toEqual([2, 2, null]);
+      // Not the name of that episode, so the number in the file name stays.
+      expect(at("2x03 - .380")).toBeUndefined();
+    });
+
+    test("does not get a file without a name of its own", () => {
+      expect(at("2x03")).toBeUndefined();
+      expect(at("2x03", 2, 3)).toBeUndefined();
+      expect(at("2x03", 1, 2)).toEqual([2, 3, null]);
+    });
+
+    test("still gets a file that has its name after the number", () => {
+      expect(at("1x02 - Kestrel")).toEqual([1, 2, null]);
+      expect(at("2x01 - Kestrel")).toEqual([1, 2, "other-number"]);
+      expect(at("2x01 - Bang")).toEqual([2, 1, null]);
+    });
+  });
+
   test("a part keeps its number", () => {
     expect(find("Mills - 1x01 - The Long Road (2).mkv")).toEqual([3, 2, "other-number"]);
     expect(find("Mills - 1x01 - The Long Road Part One.mkv")).toEqual([3, 1, "other-number"]);
