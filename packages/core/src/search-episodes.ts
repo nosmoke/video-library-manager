@@ -56,7 +56,11 @@ export function episodeName(
   path: string | undefined,
   seriesNames: readonly string[],
 ): string {
-  const says = (name: string) => isTelling(normalizeName(name).replaceAll(" ", ""));
+  const says = (name: string) => {
+    const key = normalizeName(name).replaceAll(" ", "");
+    // "e1.mkv" and "Ep. 1.mkv" have only a number too.
+    return isTelling(key) && !/^(?:e|ep)\d+$/.test(key);
+  };
   if (listed && says(listed)) return listed;
   const inFile = path === undefined ? "" : nameInFile(path, seriesNames);
   return says(inFile) ? inFile : (listed ?? `Episode ${episode}`);

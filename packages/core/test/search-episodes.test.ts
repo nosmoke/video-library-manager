@@ -50,6 +50,9 @@ test("an episode without a name in its list gets the one in its file", () => {
   expect(name("Episode 1")).toBe("My Return");
   expect(name("The Mill")).toBe("The Mill");
   expect(name(null, "Harbor/Harbor.S10E01.1080p.WEB-DL.mkv")).toBe("Episode 1");
+  expect(name(null, "Harbor/e1.avi")).toBe("Episode 1");
+  expect(name(null, "Harbor/Harbor - Ep. 01.avi")).toBe("Episode 1");
+  expect(name(null, "Harbor/Harbor - The Mill.avi")).toBe("The Mill");
   expect(episodeName(null, 1, undefined, ["Harbor"])).toBe("Episode 1");
 });
 
