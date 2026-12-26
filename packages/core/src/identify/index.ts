@@ -10,6 +10,7 @@ export * from "./musicbrainz.ts";
 export * from "./names.ts";
 export * from "./omdb.ts";
 export * from "./resolve.ts";
+export * from "./revival.ts";
 export * from "./switch-list.ts";
 export * from "./tmdb.ts";
 export * from "./tvdb.ts";

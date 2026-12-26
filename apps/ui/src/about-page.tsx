@@ -117,9 +117,10 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               <Outside href="https://musicbrainz.org">MusicBrainz</Outside>
             </span>
           </Credit>
-          <Credit role="Font of the titles">
+          <Credit role="Fonts of the titles">
             <span>
-              <Outside href="https://github.com/Omnibus-Type/Archivo">Archivo</Outside>, under the{" "}
+              <Outside href="https://github.com/Omnibus-Type/Archivo">Archivo</Outside> and, for
+              Hebrew, <Outside href="https://github.com/OdedEzer/heebo">Heebo</Outside>, under the{" "}
               <Outside href="https://openfontlicense.org">SIL Open Font License</Outside>
             </span>
           </Credit>

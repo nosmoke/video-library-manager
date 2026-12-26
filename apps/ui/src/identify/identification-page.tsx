@@ -40,7 +40,7 @@ const WORKING = {
   identifying: "Identifying videos",
   discs: "Adding what you have on disc",
   grouping: "Looking for web series, concerts and staged musicals",
-  completing: "Looking for missing episode lists in TheTVDB",
+  completing: "Looking for missing episode lists",
   stills: "Making still images",
   picturing: "Looking for posters",
   refreshing: "Updating titles",

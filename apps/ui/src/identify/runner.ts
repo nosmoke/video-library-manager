@@ -26,6 +26,7 @@ import {
   sharedEndings,
   episodesFor,
   fetchAgain,
+  afterLast,
   findYoutubeList,
   isCurrent,
   LookupError,
@@ -500,6 +501,27 @@ export function wantTvdb(library: LibraryIndex): Map<string, VideosOfSeries> {
   return found;
 }
 
+/**
+ * The series with videos of seasons after the last one in their list, with how many. The series may
+ * have come back as another show; see revival.ts.
+ */
+export function wantRevival(library: LibraryIndex): Map<string, number> {
+  const files = new Map<string, FileEntry[]>();
+  for (const [id, file] of library.files) {
+    if (!file.titleId || file.role !== "main" || file.missing || library.ignored.has(id)) continue;
+    const title = library.titles.get(file.titleId);
+    // The list of TheTVDB has its own numbers.
+    if (title?.kind !== "series" || !title.tvmaze || typeof title.tvdb === "string") continue;
+    files.set(file.titleId, [...(files.get(file.titleId) ?? []), file]);
+  }
+  return new Map(
+    [...files].flatMap(([id, some]) => {
+      const later = afterLast(some, readOutline(library.titles.get(id)!.outline ?? []));
+      return later.length > 0 ? [[id, later.length] as const] : [];
+    }),
+  );
+}
+
 export interface WebCandidate {
   titleId: string;
   /** All of a series, or one video that has a page to itself. */
@@ -594,6 +616,8 @@ export class Runner {
   readonly #sought = new Map<string, number>();
   #lastYoutube = 0;
   #hasYoutube = false;
+  /** And for series that came back, with how many videos were after the last season. */
+  readonly #revived = new Map<string, number>();
   /** And for series in TheTVDB, with how many videos were in no list. */
   readonly #completed = new Map<string, number>();
   #hasTvdb = false;
@@ -744,6 +768,7 @@ export class Runner {
       this.#wantedAlbums(library).fetch.length > 0 ||
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       this.#wantedTrailers(library, backend).fetch.length > 0 ||
+      this.#toRevive(library).length > 0 ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
@@ -898,6 +923,7 @@ export class Runner {
     await update(() => this.#findTrailers(backend, settings, active));
     // Then what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
+    await update(() => this.#findRevivals(backend, settings, active));
     await update(() => this.#completeLists(backend, settings, active));
     if (settings.groupWebSeries)
       await update(() => this.#groupWebSeries(backend, settings, active));
@@ -918,6 +944,7 @@ export class Runner {
     if (active()) await this.#makeStills(backend, active);
     if (active()) await this.#refresh(backend, settings, active);
     // For the series that were just identified.
+    await update(() => this.#findRevivals(backend, settings, active));
     await update(() => this.#completeLists(backend, settings, active));
     if (active()) await this.#listVideos(backend, settings, active);
     // Last, because it needs the most of the person's Claude plan.
@@ -2020,6 +2047,42 @@ export class Runner {
     return [...wantYoutube(library)].filter(
       ([id, paths]) => (this.#sought.get(id) ?? 0) < paths.length,
     );
+  }
+
+  #toRevive(library: LibraryIndex): [string, number][] {
+    return [...wantRevival(library)].filter(([id, count]) => (this.#revived.get(id) ?? 0) < count);
+  }
+
+  /** Adds the episodes of series that came back. Each refresh does the same, to keep them. */
+  async #findRevivals(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const wanted = this.#toRevive(library);
+    if (wanted.length === 0) return;
+    this.#set({ working: "completing", done: 0, total: wanted.length });
+    for (const [n, [id, count]] of wanted.entries()) {
+      if (!active()) return;
+      this.#needRoom(34, 2);
+      const { tmdb, tvmaze, outline } = library.titles.get(id)!;
+      const files = [...library.files.values()].filter(
+        ({ titleId, role }) => titleId === id && role === "main",
+      );
+      const refs = {
+        tmdb: tmdb?.startsWith("t") ? { type: "tv" as const, id: Number(tmdb.slice(1)) } : null,
+        tvmaze: { id: tvmaze },
+      };
+      const details = await fetchAgain(sources, refs, files, country);
+      if (this.#backend !== backend || !active()) return;
+      const episodes = details?.episodes ?? null;
+      const before = afterLast(files, readOutline(outline ?? [])).length;
+      if (details && episodes && afterLast(files, episodes).length < before)
+        await backend.saveRefreshed([{ id, details, tvdb: null, episodes }]);
+      this.#revived.set(id, count);
+      this.#set({ done: n + 1 });
+    }
   }
 
   #toComplete(library: LibraryIndex): [string, VideosOfSeries][] {

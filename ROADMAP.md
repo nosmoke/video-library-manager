@@ -150,6 +150,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   nothing else fits. Choosing other people applies their limits too, and "Kids" is kid-friendly mode.
 - Shortcuts can be changed, for each device separately.
 - The theme is the same as the system until a person chooses light or dark, on each device separately.
+- Names and headings use Archivo, and Heebo for Hebrew since 0.9.51. Both come with the app, because Windows
+  can mix two of its own fonts in one very bold Hebrew word.
 - A page takes its colors from the posters or still images on it, worked out on the device and never
   saved. One in black and white, or that cannot be read, gets a color from its name. The sections of
   the menu have fixed colors, and the pages for managing the library stay gray there. Text always
@@ -201,6 +203,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   and what a person decided is never changed. Names of specials that differ are not pointed out.
 - Where many names of a season are only translated in another way, the numbers count and nobody is asked.
 - A file that names several episodes in a row, such as two short ones, counts for each of them.
+- Since 0.9.52, a series that ended and came back as another show in TVmaze gets the episodes of both, with
+  seasons that go on counting, when there are videos of those seasons. The other show must have the same
+  name, language and country and begin later, and no second one may fit. Each refresh finds it again, so
+  nothing about it is stored. An episode without a name in its list is shown with the one in its file.
 - With a key for TheTVDB, the app looks there for series with videos that are not in their list of
   episodes. TheTVDB's list replaces the other one, and only when more of the videos are in it. Every
   video and every watched mark must then keep its episode, by its title or its date. When one of them

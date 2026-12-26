@@ -38,6 +38,7 @@ const titles = new Map([
   ["lantern", seriesOf("Lantern", lists.lantern)],
   ["web", title("series", "Reviews", { isWeb: true })],
   ["snow", title("movie", "Snow")],
+  ["pond", title("series", "Pond")],
 ]);
 const file = (path: string, titleId: string, fields: object = {}) =>
   fileSchema.parse({
@@ -57,6 +58,7 @@ const files = new Map([
     (_, i) => [`w${i}`, file(`Web/Reviews - Talk ${i}.mp4`, "web")] as const,
   ),
   ["kite", file("Web/Reviews - The Red Kite.mp4", "web")],
+  ["pond", file("TV/Pond - 10x01 - My Return (1080p).mkv", "pond", { season: 10, episode: 1 })],
   ["snow", file("Movies/Snow.mkv", "snow", { type: "movie" })],
 ]);
 const episodes = new Map(
@@ -164,4 +166,11 @@ test("with the keyboard, Enter goes to the episode, or to a title with that name
   await page.getByRole("combobox", { name: "A title or something to do" }).fill("snow day");
   await page.getByRole("option", { name: /Snow Day.*Harbor · S2 E4/ }).click();
   await expect(page.locator(".wanted")).toContainText("Snow Day");
+});
+
+test("an episode that is in no list has the name in its file", async ({ page }) => {
+  await search(page, "my return");
+  await found(page).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Pond" })).toBeVisible();
+  await expect(page.locator(".wanted .file-name")).toHaveText("My Return");
 });
