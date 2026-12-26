@@ -1,5 +1,6 @@
 /** The one runner of this app, connected to Claude Code, TVmaze, TMDB and the database. */
 import {
+  createMusicBrainz,
   createOmdb,
   createTmdb,
   createTvdb,
@@ -34,6 +35,7 @@ import { Runner, type Backend } from "./runner.ts";
 import {
   readEpisodes,
   readSongs,
+  saveAlbums,
   saveCovers,
   saveFilms,
   saveGrouped,
@@ -50,7 +52,7 @@ import {
   saveStills,
   saveTvdb,
   saveYoutube,
-  setConcerts,
+  placeMovies,
   setWebSeries,
   titlesToRefresh,
   youtubeToRefresh,
@@ -129,6 +131,7 @@ function trailerSearches(): Backend["trailerSearches"] {
 function backendFor(store: Store): Backend {
   // Remembers performers and albums, which many songs share.
   const wikipedia = createWikipedia();
+  const musicBrainz = createMusicBrainz();
   let hasMissedCovers = false;
   return {
     async settings() {
@@ -173,7 +176,7 @@ function backendFor(store: Store): Backend {
     saveGrouped: (group) => saveGrouped(store, group),
     webSeriesChecked: () => changeSharedSettings(store, { webSeriesCheckedAt: Date.now() }),
     askConcerts,
-    setConcerts: (concerts) => setConcerts(store, concerts, true, "claude"),
+    placeMovies: (movies) => placeMovies(store, movies, "claude"),
     concertsChecked: () => changeSharedSettings(store, { concertsCheckedAt: Date.now() }),
     saveNewTitles: (found) => saveNewTitles(store, found),
     saveNames: (names) => saveNames(store, names),
@@ -236,6 +239,8 @@ function backendFor(store: Store): Backend {
       await changeSharedSettings(store, { coversCheckedAt: Date.now() });
       hasMissedCovers = false;
     },
+    checkAlbum: (folder) => musicBrainz.checkAlbum(folder),
+    saveAlbums: (found) => saveAlbums(store, found),
     async toRefresh() {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);

@@ -67,6 +67,7 @@ const library: LibraryIndex = {
   ]),
   films: new Map(),
   omdb: new Map(),
+  albums: new Map(),
   trailers: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
@@ -440,4 +441,13 @@ test("an episode without a video is marked alone", () => {
   expect(saved()).toEqual({ title_show: { s2e2: now } });
   act(items({ title_show: { s2e1: 5, s2e2: 6 } })).setKeyWatched(show, "s2e2", false);
   expect(saved()).toEqual({ title_show: { s2e2: null } });
+});
+
+test("only a series can be marked as not followed, and it can be undone", () => {
+  act(new Map(), new Map()).toggleNotFollowing(film);
+  expect(store.setMark).not.toHaveBeenCalled();
+  act(new Map(), new Map()).toggleNotFollowing(show);
+  expect(store.setMark.mock.calls).toEqual([[ref, "title_show", "notFollowingAt", true]]);
+  lastNotice().actions![0]!.run();
+  expect(store.setMark.mock.lastCall).toEqual([ref, "title_show", "notFollowingAt", false]);
 });

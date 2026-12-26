@@ -17,6 +17,7 @@ import {
   type Disc,
   type FileEntry,
   type FileLink,
+  unpackAlbumCheck,
   unpackOmdb,
   unpackTrailers,
   type OmdbAnswer,
@@ -331,6 +332,16 @@ test("what OMDb says is only in the index, with what the title lacks by then", a
   expect(await entry("t")).toBeUndefined();
 });
 
+test("whether songs are on an album is only in the index, by a folder with any name", async () => {
+  const key = "r/Ada.Reed/2018 - Winter (100%) `[Live]`".toLowerCase();
+  const check = { of: "x", checkedAt: 5000, result: "fits" as const, releaseGroup: null, year: 2018, misfits: ["t"] }; // prettier-ignore
+  const albums = async () => (await read("index", shardOf(key)))?.albums as Record<string, string>;
+  await save.saveAlbums(store, new Map([[key, check]]));
+  expect(unpackAlbumCheck((await albums())[key]!)).toEqual(check);
+  await save.saveAlbums(store, new Map([[key, null]]));
+  expect(await albums()).toEqual({});
+});
+
 test("trailers in YouTube are only in the index, and one that does not play is remembered", async () => {
   const [a, b] = ["a".repeat(11), "b".repeat(11)];
   const facts = { of: "m603", checkedAt: 5000, ids: [a, b], isFromSearch: false, searchedAt: 0, broken: [] }; // prettier-ignore
@@ -600,11 +611,11 @@ test("a person moves a series to the web and back, and Claude cannot undo it", a
 test("a movie becomes a concert, and Claude changes nothing that a person decided", async () => {
   const entry = async () => unpackTitle(await titleEntry("m"));
   const set = (performer: string | null, isConcert: boolean, by: "user" | "claude") =>
-    save.setConcerts(store, new Map([["m", performer]]), isConcert, by);
+    save.placeMovies(store, new Map([["m", { place: isConcert ? "concerts" : "movies", performer }]]), by);
   const movie = { ...title, kind: "movie", performer: null, userFields: ["minimumAge"], minimumAge: 7 };
   await setDoc(ref("titles", "m"), titleSchema.parse(movie));
   await setDoc(ref("titles", "s"), titleSchema.parse({ ...title, kind: "series" }));
-  await save.setConcerts(store, new Map([["s", "X"]]), true, "claude");
+  await save.placeMovies(store, new Map([["s", { place: "concerts", performer: "X" }]]), "claude");
   expect(await read("titles", "s")).toMatchObject({ isConcert: false });
   await set("The Lanterns", true, "claude");
   expect(await entry()).toMatchObject({ isConcert: true, performer: "The Lanterns", minimumAge: 7 });
@@ -613,11 +624,29 @@ test("a movie becomes a concert, and Claude changes nothing that a person decide
   expect(await read("titles", "m")).toMatchObject({
     isConcert: false,
     performer: "The Lanterns",
-    userFields: ["minimumAge", "isConcert"],
+    userFields: ["minimumAge", "isConcert", "isMusical"],
   });
   expect(await entry()).toMatchObject({ isConcert: false });
   await set("Ada Reed", true, "user");
   expect(await entry()).toMatchObject({ isConcert: true, performer: "Ada Reed" });
+}); // prettier-ignore
+
+test("a concert becomes a staged musical, unless a person decided", async () => {
+  const entry = async () => unpackTitle(await titleEntry("c"));
+  const place = (id: string, where: "movies" | "concerts" | "musicals", by: "user" | "claude") =>
+    save.placeMovies(store, new Map([[id, { place: where, performer: null }]]), by);
+  const concert = { ...title, kind: "movie", performer: "Ada Reed", isConcert: true, userFields: [] };
+  await setDoc(ref("titles", "c"), titleSchema.parse(concert));
+  // Moved to the concerts by a person, by an app that had no staged musicals.
+  await setDoc(ref("titles", "u"), titleSchema.parse({ ...concert, userFields: ["isConcert"] }));
+  await place("c", "musicals", "claude");
+  await place("u", "musicals", "claude");
+  expect(await read("titles", "c")).toMatchObject({ isConcert: false, isMusical: true, userFields: [] });
+  expect(await entry()).toMatchObject({ isConcert: false, isMusical: true });
+  expect(await read("titles", "u")).toMatchObject({ isConcert: true, isMusical: false });
+  await place("c", "concerts", "user");
+  await place("c", "musicals", "claude");
+  expect(await entry()).toMatchObject({ isConcert: true, isMusical: false, performer: "Ada Reed" });
 }); // prettier-ignore
 
 test("marks follow a video that a person puts into a series", async () => {

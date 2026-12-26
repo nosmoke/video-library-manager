@@ -39,6 +39,8 @@ export const indexShardSchema = z.looseObject({
   films: z.record(z.string(), z.string()).default({}),
   /** What OMDb says about each title, by its ID; see packOmdb. Only the index has it. */
   omdb: z.record(z.string(), z.string()).default({}),
+  /** Whether songs are on the album of their folder; see packAlbumCheck. Only the index has it. */
+  albums: z.record(z.string(), z.string()).default({}),
   /** The trailers in YouTube of each title, by its ID; see packTrailers. Only the index has them. */
   trailers: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
@@ -88,6 +90,8 @@ export interface TitleEntry {
   isWeb: boolean;
   /** A movie that is a recorded concert. */
   isConcert: boolean;
+  /** A movie that is a recorded musical on a stage. */
+  isMusical: boolean;
   /**
    * The playlist or channel in YouTube, or "" when a person wants none. A number says how many of its
    * videos there were when none was found, and null that nobody looked.
@@ -187,6 +191,7 @@ export function packTitle(title: Title): string {
     title.picture && (PICTURE_STATES.indexOf(title.picture.state) || null),
     title.episodeNames,
     title.minimumAge === null && isRatedByHand(title) ? 1 : null,
+    title.isMusical ? 1 : null,
   ]);
 }
 
@@ -224,6 +229,7 @@ export function unpackTitle(packed: string): TitleEntry {
     albumYear: number(at(23)),
     isWeb: at(21) === 1,
     isConcert: at(24) === 1,
+    isMusical: at(32) === 1,
     youtube: text(at(22)) ?? number(at(22)),
     tvdb: text(at(27)) ?? number(at(27)),
     picture: pictureOf(number(at(28)), number(at(29))),

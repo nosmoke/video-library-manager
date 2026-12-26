@@ -32,7 +32,7 @@ export function AlbumPage({ route }: { route: Route }) {
     <Page
       group={album}
       facts={["Album", album.year, plural(album.videos.length, "music video")]}
-      aboutIn={(song) => song.album}
+      aboutIn={(song) => (album.videos.some((video) => video.hasAlbumText) ? song.album : null)}
       links={[...performers]}
     >
       <Videos title="Music videos" videos={album.videos} withPerformer={performers.size > 1} />
@@ -107,7 +107,7 @@ function Page({
 }) {
   // The record of one of its videos has the texts about the performer and the album.
   const { target } =
-    group.videos.find(({ album }) => album) ??
+    group.videos.find(({ hasAlbumText }) => hasAlbumText) ??
     group.videos.find(({ isConcert }) => !isConcert) ??
     group.videos[0]!;
   const song = useRecord("titles", target.id, titleSchema)?.song;

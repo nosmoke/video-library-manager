@@ -1,4 +1,5 @@
 import {
+  albumStamp,
   LookupError,
   OmdbLimit,
   answerFromName,
@@ -59,6 +60,7 @@ const library = (
     titles: new Map(Object.entries(titles)),
     films: new Map(),
     omdb: new Map(),
+    albums: new Map(),
     trailers: new Map(),
     ignored: new Set(ignored),
     ignoredMarks: { files: {}, folders: [], kept: {} },
@@ -101,7 +103,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     setWebSeries: () => Promise.resolve(),
     saveGrouped: () => Promise.resolve(),
     askConcerts: () => Promise.resolve([]),
-    setConcerts: () => Promise.resolve(),
+    placeMovies: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
     saveNames: () => Promise.resolve(),
     saveNewTitles: () => Promise.resolve(),
@@ -132,6 +134,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     covers: () => Promise.resolve(new Map()),
     saveCovers: () => Promise.resolve(),
     coversChecked: () => Promise.resolve(),
+    checkAlbum: () => Promise.reject(new LookupError("offline", "Away.")),
+    saveAlbums: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveTvdb: () => Promise.resolve(),
@@ -784,6 +788,28 @@ test("words that many files of a series have after the title are left out", asyn
   ]);
 });
 
+test("a video as long as all chapters of its story gets all of them", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const chapters = ["One", "Two", "Three"].map((number, i) => ({
+    season: 1, episode: i + 1, name: `Ann Miller: Chapter ${number}`, runtimeMinutes: 2,
+  })) as Awaited<ReturnType<Backend["episodes"]>>; // prettier-ignore
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(chapters), saveNumbers });
+  const runner = new Runner();
+  runner.connect(backend);
+  const more = { titleId: "show", type: "episode", season: 1, episode: 2, durationSeconds: 370 };
+  runner.update(
+    library(
+      { story: file("Show - 02 - Ann Miller.mkv", more) },
+      { show: title("Show", { kind: "series" }) },
+    ),
+    false,
+  );
+  await runner.start();
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "story", titleId: "show", season: 1, episode: 1, episodeEnd: 3 }],
+  ]);
+});
+
 test("episodes that were identified before get their numbers from their titles, once", async () => {
   const episodes = vi.fn<Backend["episodes"]>(() =>
     Promise.resolve([
@@ -1099,16 +1125,17 @@ test("the search for web series is repeated when it did not finish, and not when
   expect(ask).not.toHaveBeenCalled();
 });
 
-test("concerts are found among the movies once, and only the certain ones are moved", async () => {
+test("concerts and staged musicals are found once, and only the certain ones are moved", async () => {
   const askConcerts = vi.fn<Backend["askConcerts"]>(() =>
     Promise.resolve([
-      { n: 1, performer: "The Lanterns", confidence: 0.95 },
-      { n: 2, performer: null, confidence: 0.4 },
+      { n: 1, isMusical: true, performer: null, confidence: 0.9 },
+      { n: 2, isMusical: false, performer: "The Lanterns", confidence: 0.95 },
+      { n: 3, isMusical: true, performer: null, confidence: 0.4 },
     ]),
   );
-  const setConcerts = vi.fn<Backend["setConcerts"]>(() => Promise.resolve());
+  const placeMovies = vi.fn<Backend["placeMovies"]>(() => Promise.resolve());
   const concertsChecked = vi.fn<Backend["concertsChecked"]>(() => Promise.resolve());
-  const { backend } = fakeBackend({ askConcerts, setConcerts, concertsChecked });
+  const { backend } = fakeBackend({ askConcerts, placeMovies, concertsChecked });
   const { settings } = backend;
   backend.settings = async () => ({ ...(await settings()), findConcerts: true });
   askConcerts.mockRejectedValueOnce(new IdentifyError("claude-limit", "wait"));
@@ -1121,6 +1148,7 @@ test("concerts are found among the movies once, and only the certain ones are mo
       one: file("Lanterns Live/cd1.mkv", { titleId: "l" }),
       story: file("The Lanterns Story.mkv", { titleId: "s" }),
       known: file("Known.mkv", { titleId: "k" }),
+      musical: file("Musical.mkv", { titleId: "m" }),
       short: file("Lamp.mkv", { titleId: "lamp" }),
       junk: file("Junk.mkv", { titleId: "j" }),
       trailer: file("T-trailer.mkv", { titleId: "t", role: "trailer" }),
@@ -1129,7 +1157,9 @@ test("concerts are found among the movies once, and only the certain ones are mo
       h: title("Harbor"),
       l: title("Live"),
       s: title("Story"),
+      // Staged musicals were concerts before 0.9.45.
       k: title("Known", { isConcert: true }),
+      m: title("Musical", { isMusical: true }),
       lamp: title("Lamp", { kind: "short" }),
       j: title("Junk"),
       t: title("T"),
@@ -1138,13 +1168,25 @@ test("concerts are found among the movies once, and only the certain ones are mo
   );
   runner.update(movies, false);
   await runner.start();
-  expect(setConcerts).not.toHaveBeenCalled();
+  expect(placeMovies).not.toHaveBeenCalled();
   expect(concertsChecked).not.toHaveBeenCalled();
   await runner.start();
   expect(askConcerts.mock.lastCall).toEqual([
-    ["Movies/Harbor.mkv", "Movies/Lanterns Live/cd1.mkv", "Movies/The Lanterns Story.mkv"],
+    [
+      "Movies/Harbor.mkv",
+      "Movies/Known.mkv",
+      "Movies/Lanterns Live/cd1.mkv",
+      "Movies/The Lanterns Story.mkv",
+    ],
   ]);
-  expect(setConcerts.mock.calls).toEqual([[new Map([["l", "The Lanterns"]])]]);
+  expect(placeMovies.mock.calls).toEqual([
+    [
+      new Map([
+        ["k", { place: "musicals", performer: null }],
+        ["l", { place: "concerts", performer: "The Lanterns" }],
+      ]),
+    ],
+  ]);
   expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 
@@ -1756,6 +1798,50 @@ test("without a free search of the web, the video itself still gives a picture",
   runner.update(library({ a: file("A.mkv", { titleId: "a" }) }, { a: title("A") }), false);
   await runner.findPictures(true);
   expect(savePictures.mock.calls[0]![0]).toMatchObject([{ titleId: "a", chosen: 0 }]);
+});
+
+test("each album folder is checked once, and a MusicBrainz out of reach holds up nothing", async () => {
+  const track = (name: string) =>
+    title(name, { kind: "music-video", performer: "Ada Reed", song: { lookedAt: 1, cover: null } });
+  const now = library(
+    {
+      a: { ...file("Ada Reed/Winter/01 Snow.m4a"), titleId: "a", hasThumbnail: true },
+      b: { ...file("Ada Reed/Autumn/01 Rain.m4a"), titleId: "b", hasThumbnail: true },
+    },
+    { a: track("Snow"), b: track("Rain") },
+  );
+  const saved: string[] = [];
+  let isAway = false;
+  const checkAlbum = vi.fn<Backend["checkAlbum"]>((folder) =>
+    isAway
+      ? Promise.reject(new LookupError("offline", "Away."))
+      : Promise.resolve({
+          of: albumStamp(folder), checkedAt: Date.now(), result: "fits", releaseGroup: null, year: null, misfits: [],
+        }),
+  ); // prettier-ignore
+  const { backend } = fakeBackend({
+    checkAlbum,
+    saveAlbums: (found) => {
+      saved.push(...found.keys());
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(saved).toEqual(["r/ada reed/autumn", "r/ada reed/winter"]);
+  expect(checkAlbum).toHaveBeenCalledTimes(2);
+
+  isAway = true;
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(checkAlbum).toHaveBeenCalledTimes(3);
+  expect(runner.getState().problem).toBeNull();
+  runner.stop();
 });
 
 describe("OMDb", () => {

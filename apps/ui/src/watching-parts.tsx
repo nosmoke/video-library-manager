@@ -142,6 +142,16 @@ export function ItemActions({
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
     ["Favorite", ICONS.star, item?.favoriteAt != null, act.toggleFavorite],
     ["Wishlist", ICONS.wishlist, item?.wishlistAt != null, act.toggleWishlist],
+    ...(series && !inShort
+      ? [
+          [
+            "Not following",
+            ICONS.notFollowing,
+            item?.notFollowingAt != null,
+            act.toggleNotFollowing,
+          ] as const,
+        ]
+      : []),
   ] as const;
   return (
     <div className="item-actions">
@@ -189,7 +199,7 @@ export function ItemActions({
           disabled={!ready}
           onClick={() => toggle(target)}
         >
-          <Icon path={icon} isFilled={on && icon !== ICONS.watched} />
+          <Icon path={icon} isFilled={on && (icon === ICONS.star || icon === ICONS.wishlist)} />
           {!inShort && label}
         </button>
       ))}
@@ -388,6 +398,7 @@ export function useFacets(): Facet[] {
       return [
         ...(item?.favoriteAt != null ? ["Favorites"] : []),
         ...(item?.wishlistAt != null ? ["Wishlist"] : []),
+        ...(item?.notFollowingAt != null ? ["Not following"] : []),
       ];
     };
     return [
@@ -397,7 +408,12 @@ export function useFacets(): Facet[] {
         values: ({ key }) => [watched.has(key) ? "Watched" : "Not watched"],
         order: ["Not watched", "Watched"],
       },
-      { id: "marked", label: "Marked", values: marked, order: ["Favorites", "Wishlist"] },
+      {
+        id: "marked",
+        label: "Marked",
+        values: marked,
+        order: ["Favorites", "Wishlist", "Not following"],
+      },
       ...own,
     ];
   }, [library, catalog, items, ready, physical]);
