@@ -331,7 +331,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   or TVmaze knows. So nothing is matched by name, and songs and web series without a source have no scores.
 - In a check, a famous movie had all three scores, and a famous series had no Metacritic score.
 - Since 0.9.41, scores are looked up first in each run, because they need few writes and no Claude. Before, a
-  limit that another update reached ended the run before them, each time. Those of titles from
+  limit that another update reached could end the run before them. Those of titles from
   this year or the last come again every 30 days, and others every 180. When the lookups of a day are used,
   everything else goes on.
 - OMDb fills in an age rating, plot, genres, directors, actors or poster only when TMDB and TVmaze have none,
