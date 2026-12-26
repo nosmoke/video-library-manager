@@ -32,6 +32,7 @@ import {
   episodeLabel,
   filesOf,
   isNextStopped,
+  isPartWatched,
   isWatched,
   nextFile,
   nextOf,
@@ -39,6 +40,7 @@ import {
   stoppedIn,
   useWatching,
   type LibraryFile,
+  type SeriesPart,
 } from "./watching.ts";
 
 export function useCommands() {
@@ -204,17 +206,33 @@ export function ItemActions({
           </button>
         </div>
       )}
-      {!inShort && next && <NextNote next={next} />}
+      {!inShort && next && (
+        <NextNote
+          next={next}
+          seasonsOnDisc={watching.whole.byKey.get(targetKey(target))?.physical?.seasons ?? []}
+        />
+      )}
     </div>
   );
 }
 
-function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
+function NextNote({
+  next,
+  seasonsOnDisc,
+}: {
+  next: ReturnType<typeof nextOf>;
+  seasonsOnDisc: readonly number[];
+}) {
   switch (next.state) {
     case "play":
       return next.gaps.length > 0 ? <p>{describeGaps(next.gaps)}</p> : null;
     case "not-in-library":
-      return <p>Next is {episodeLabel(next.episode)}, which is not in your library.</p>;
+      return (
+        <p>
+          Next is {episodeLabel(next.episode)}, which is{" "}
+          {seasonsOnDisc.includes(next.episode.season) ? "on disc" : "not in your library"}.
+        </p>
+      );
     case "upcoming":
       return (
         <p>
@@ -281,18 +299,74 @@ export function FileActions({
           <Icon path={ICONS.restart} />
         </button>
       )}
-      <button
-        aria-label={`Watched ${name}`}
-        title="Watched"
-        aria-pressed={watched}
-        disabled={!watching.ready}
+      <WatchedButton
+        name={name}
+        on={watched}
         onClick={() =>
           copies ? act.setVideoWatched(copies, !watched) : act.setWatchedByHand(file, !watched)
         }
-      >
-        <Icon path={ICONS.watched} />
-      </button>
+      />
     </span>
+  );
+}
+
+function WatchedButton({
+  name,
+  on,
+  onClick,
+  children,
+}: {
+  name: string;
+  on: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+}) {
+  const { ready } = useWatching();
+  return (
+    <button
+      aria-label={`Watched ${name}`}
+      title="Watched"
+      aria-pressed={on}
+      disabled={!ready}
+      onClick={onClick}
+    >
+      <Icon path={ICONS.watched} />
+      {children}
+    </button>
+  );
+}
+
+/** The watched button of an episode without a video, such as one on a disc. */
+export function AbsentEpisodeActions({
+  target,
+  markKey,
+  name,
+}: {
+  target: ItemTarget;
+  markKey: string;
+  name: string;
+}) {
+  const { watching, act } = useCommands();
+  const on = watching.items.get(targetKey(target))?.watched[markKey] !== undefined;
+  return (
+    <span className="file-actions">
+      <WatchedButton name={name} on={on} onClick={() => act.setKeyWatched(target, markKey, !on)} />
+    </span>
+  );
+}
+
+/** Marks a whole season. Nothing is shown when it has no episode to mark. */
+export function SeasonActions({ season }: { season: SeriesPart }) {
+  const { watching, act } = useCommands();
+  if (season.files.length + season.keys.length === 0) return null;
+  return (
+    <WatchedButton
+      name={`all of ${season.name}`}
+      on={isPartWatched(watching.items, season)}
+      onClick={() => act.toggleSeason(season)}
+    >
+      Watched
+    </WatchedButton>
   );
 }
 

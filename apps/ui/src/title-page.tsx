@@ -20,6 +20,7 @@ import {
   videoFinder,
   videoName,
   videosByYear,
+  watchKey,
   youtubeAddress,
   youtubeListSchema,
   youtubeVideoAddress,
@@ -65,7 +66,12 @@ import { href, replace, type Route } from "./route.ts";
 import { OmdbPlot, ScoreList, Success } from "./scores.tsx";
 import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
-import { FileActions, ItemActions } from "./watching-parts.tsx";
+import {
+  AbsentEpisodeActions,
+  FileActions,
+  ItemActions,
+  SeasonActions,
+} from "./watching-parts.tsx";
 import { useWantedEpisode, withoutEpisode, type Wanted } from "./wanted-episode.ts";
 import { YoutubeTrailer } from "./trailer.tsx";
 import { YoutubeButton } from "./youtube-dialog.tsx";
@@ -657,10 +663,15 @@ function Series({
       )}
       {season && (
         <Season
+          target={item.target}
           season={season}
           notOut={notOut}
           ignored={ignored}
           isOnDisc={physical?.seasons.includes(season.season) ?? false}
+          canMarkAbsent={
+            byYear === null &&
+            (!files.some((file) => !isExtra(file.role)) || physical?.seasons.length === 0)
+          }
           onlyOwned={onlyOwned}
           isYear={byYear !== null}
           hasLinks={!isLimited}
@@ -713,22 +724,32 @@ function Series({
   );
 }
 
+const NOT_HERE = "Not in your library";
+
 function Season({
+  target,
   season,
   notOut,
   ignored,
   isOnDisc,
+  canMarkAbsent,
   onlyOwned,
   isYear,
   hasLinks,
   wanted,
 }: {
+  target: ItemTarget;
   season: SeriesSeason;
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
   /** Whether a DVD or Blu-ray has this season. */
   isOnDisc: boolean;
+  /**
+   * Whether all other episodes that are out can be marked too: the series has no videos, or a disc
+   * that does not say which seasons it has.
+   */
+  canMarkAbsent: boolean;
   onlyOwned: boolean;
   /** These are the videos of one year, which have no numbers. */
   isYear: boolean;
@@ -745,27 +766,46 @@ function Season({
     if (files.length > 0) return null;
     if (ignored.has(episodeKey(episode))) return "Ignored";
     const isLater = notOut.has(episodeKey(episode)) || (info?.airDate ?? "") > today;
-    return isLater ? "Not out yet" : isOnDisc ? "On disc" : "Not in your library";
+    return isLater ? "Not out yet" : isOnDisc ? "On disc" : NOT_HERE;
   };
   const out = season.episodes.filter((episode) =>
-    [null, "On disc", "Not in your library"].includes(absence(episode)),
+    [null, "On disc", NOT_HERE].includes(absence(episode)),
   );
+  /** Null for an episode that has a video, or that nobody can have watched here. */
+  const markKeyOf = (episode: SeriesEpisode) => {
+    const why = absence(episode);
+    // The numbers of a year are only places in the list.
+    const canMark = !isYear && (why === "On disc" || (canMarkAbsent && why === NOT_HERE));
+    return canMark
+      ? watchKey({ type: "episode", season: episode.season, episode: episode.episode })
+      : null;
+  };
+  const part = {
+    target,
+    name,
+    // A file with several episodes is in each of them.
+    files: [...new Set(season.episodes.flatMap(({ files }) => files))],
+    keys: season.episodes.flatMap((episode) => markKeyOf(episode) ?? []),
+  };
   const owned = isOnDisc ? out.length : out.filter((episode) => episode.files.length > 0).length;
   return (
     <section className="file-list">
-      <h2>
-        <Choose
-          files={[
-            ...season.episodes.flatMap(({ files, extras }) => [...files, ...extras]),
-            ...season.extras,
-          ]}
-          name={`all of ${name}`}
-        />
-        {name}{" "}
-        <small>
-          {owned === out.length ? plural(owned, what) : `${owned} of ${plural(out.length, what)}`}
-        </small>
-      </h2>
+      <div className="season-heading">
+        <h2>
+          <Choose
+            files={[
+              ...season.episodes.flatMap(({ files, extras }) => [...files, ...extras]),
+              ...season.extras,
+            ]}
+            name={`all of ${name}`}
+          />
+          {name}{" "}
+          <small>
+            {owned === out.length ? plural(owned, what) : `${owned} of ${plural(out.length, what)}`}
+          </small>
+        </h2>
+        <SeasonActions season={part} />
+      </div>
       <ol className="episodes">
         {season.episodes
           .filter((each) => !onlyOwned || isHere(each) || wanted.isEpisode(each))
@@ -774,6 +814,8 @@ function Season({
               key={episode.videoId ?? episode.episode}
               episode={episode}
               absence={absence(episode)}
+              target={target}
+              markKey={markKeyOf(episode)}
               hasLink={hasLinks}
               isWanted={wanted.isEpisode(episode)}
             />
@@ -787,11 +829,16 @@ function Season({
 function Episode({
   episode,
   absence,
+  target,
+  markKey,
   hasLink,
   isWanted,
 }: {
   episode: SeriesEpisode;
   absence: string | null;
+  target: ItemTarget;
+  /** To mark it as watched without a video. Null when it cannot be marked. */
+  markKey: string | null;
   hasLink: boolean;
   /** Whether a search led here. */
   isWanted: boolean;
@@ -831,6 +878,7 @@ function Episode({
       </span>
       <Facts facts={facts} />
       {best && <FileActions file={best} copies={files} name={name} />}
+      {markKey && <AbsentEpisodeActions target={target} markKey={markKey} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (
         <Fragment key={file.id}>

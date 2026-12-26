@@ -863,6 +863,24 @@ select {
 .seasons + .seasons {
   margin-top: 0.75rem;
 }
+.season-heading {
+  margin-bottom: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.season-heading > button {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 1.5rem;
+}
+.season-heading > [aria-pressed="true"] {
+  color: var(--panel);
+  background: var(--link);
+}
 .file-list h2 small {
   margin-inline-start: 0.35rem;
   font-size: 1rem;
