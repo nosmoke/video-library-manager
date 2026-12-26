@@ -354,7 +354,7 @@ const details = (id: number, name: string, type: "movie" | "tv" = "movie"): Tmdb
 const show = (id: number, name: string, tvdb: number | null, last = 9): TvmazeDetails => ({
   ...details(id, name, "tv"),
   ref: null, tvmaze: { id, posterPath: "1/2.jpg" }, posterPath: null, minimumAge: null, ratingLabel: null, seasons: [1],
-  episodeCounts: new Map([[1, last]]), episodes: [], external: { imdb: null, tvdb },
+  episodeCounts: new Map([[1, last]]), episodes: [], country: "Israel", external: { imdb: null, tvdb },
 }); // prettier-ignore
 const tvmazeWith = (...all: TvmazeDetails[]): Sources["tvmaze"] => ({
   search: (name) =>
@@ -988,6 +988,54 @@ describe("series", () => {
     const edited = { ...newTitle!, name: "Mine", userFields: ["name"] };
     expect(refreshTitle(edited, moved, now)).toMatchObject({ name: "Mine", tvmaze: { id: 123 } });
     expect(refreshTitle(edited, kept, now).tvmaze).toMatchObject({ id: null });
+  });
+
+  describe("a series that came back as another show", () => {
+    const seasons = (id: number, from: number, counts: number[], more: object = {}) => ({
+      ...show(id, "Harbor", null),
+      year: from,
+      isEnded: true,
+      episodeCounts: new Map(counts.map((count, i) => [i + 1, count])),
+      episodes: counts.flatMap((count, i) =>
+        Array.from({ length: count }, (_, n) =>
+          episodeInfoSchema.parse({
+            season: i + 1, episode: n + 1, name: `Tale ${id}.${i + 1}.${n + 1}`, airDate: `${from + i}-01-0${n + 1}`,
+          }),
+        ),
+      ),
+      ...more,
+    }); // prettier-ignore
+    const old = seasons(1, 2001, [3, 3]);
+    const again = async (files: number[][], ...others: TvmazeDetails[]) =>
+      (await fetchAgain(
+        { tmdb: tmdbWith(), tvmaze: tvmazeWith(old, ...others), tmdbForClaude: true },
+        { tmdb: null, tvmaze: { id: 1 } },
+        files.map(([season, episode]) => ({ season: season!, episode: episode! })),
+        "US",
+      ))!;
+    const back = seasons(2, 2020, [2, 2], { isEnded: false });
+
+    test("its episodes follow with seasons that go on counting", async () => {
+      const found = await again([[1, 1], [3, 1], [4, 2]], back); // prettier-ignore
+      expect(found.episodes).toHaveLength(10);
+      expect(found.episodes!.at(-1)).toMatchObject({ season: 4, episode: 2, name: "Tale 2.2.2" });
+      expect(found.isEnded).toBe(false);
+      expect(found.tvmaze?.id).toBe(1);
+      expect(found.episodeCounts.get(3)).toBe(2);
+    });
+
+    test("nothing is added without files of it, or when another show could be meant", async () => {
+      const same = async (files: number[][], ...others: TvmazeDetails[]) =>
+        expect((await again(files, ...others)).episodes).toHaveLength(6);
+      await same([[2, 3]], back);
+      await same([[3, 1]]);
+      await same([[3, 1]], back, seasons(3, 2021, [2]));
+      await same([[3, 1]], { ...back, country: "France" });
+      await same([[3, 1]], { ...back, language: "fr" });
+      await same([[3, 1]], { ...back, year: 1990 });
+      await same([[3, 1]], { ...back, name: "Harbor Lights" });
+      await same([[9, 1], [9, 2]], back); // prettier-ignore
+    });
   });
 
   test("Claude's choice settles a doubt about the name, but not about the episodes", async () => {
