@@ -150,6 +150,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   nothing else fits. Choosing other people applies their limits too, and "Kids" is kid-friendly mode.
 - Shortcuts can be changed, for each device separately.
 - The theme is the same as the system until a person chooses light or dark, on each device separately.
+- Names and headings use Archivo, and Heebo for Hebrew since 0.9.51. Both come with the app, because Windows
+  can mix two of its own fonts in one very bold Hebrew word.
 - A page takes its colors from the posters or still images on it, worked out on the device and never
   saved. One in black and white, or that cannot be read, gets a color from its name. The sections of
   the menu have fixed colors, and the pages for managing the library stay gray there. Text always
