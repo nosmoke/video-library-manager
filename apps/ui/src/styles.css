@@ -743,8 +743,13 @@ select {
 .scores small {
   margin-inline-start: 0.5rem;
 }
+.score-logo {
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+}
 .scores strong {
-  margin-inline-start: 0.4rem;
+  margin-inline-start: 0.5rem;
   font-size: 1.35rem;
   font-variant-numeric: tabular-nums;
 }
