@@ -98,7 +98,12 @@ export async function findMoreInVideo(
   } catch {
     throw new Error("This PC cannot reach the video now.");
   }
-  if (moments.length === 0) throw new Error("Windows cannot take more pictures from this video.");
+  if (moments.length === 0)
+    throw new Error(
+      (await native.hasFfmpeg())
+        ? "Neither Windows nor ffmpeg can read this video."
+        : "Windows cannot read this kind of video. With ffmpeg on this PC, which is free, the app uses that instead.",
+    );
   const chosen = chooseMore(moments, title, shown);
   const found = await takePictures(
     path,

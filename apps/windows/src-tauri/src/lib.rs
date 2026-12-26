@@ -4,6 +4,7 @@ mod covers;
 mod disc;
 mod dvd_profiler;
 mod explorer;
+mod ffmpeg;
 mod find;
 mod frames;
 mod google;
@@ -114,6 +115,7 @@ pub fn run() {
             still::still_image,
             frames::read_frames,
             frames::pictures_at,
+            ffmpeg::has_ffmpeg,
             web_pictures::web_pictures,
             open_link,
             picker::pick_folder,
