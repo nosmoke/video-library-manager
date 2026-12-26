@@ -93,7 +93,7 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
           <Credit role="More episode lists">
             <Outside href="https://thetvdb.com">TheTVDB</Outside>
           </Credit>
-          <Credit role="Videos of web series">
+          <Credit role="Trailers, and videos of web series">
             <span>
               <Outside href="https://www.youtube.com">YouTube</Outside>, under its{" "}
               <Outside href="https://www.youtube.com/t/terms">terms</Outside> and{" "}

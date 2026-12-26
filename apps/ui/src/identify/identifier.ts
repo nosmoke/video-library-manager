@@ -8,6 +8,7 @@ import {
   createYoutube,
   LookupError,
   libraryPath,
+  pacificDay,
   mustFindConcerts,
   noSong,
   withCover,
@@ -44,6 +45,7 @@ import {
   saveRefreshed,
   saveRetried,
   saveOmdb,
+  saveTrailers,
   saveSongs,
   saveStills,
   saveTvdb,
@@ -97,6 +99,30 @@ function comparedList(): Backend["comparedNames"] {
       known[titleId] = { stamp, at: Date.now() };
       localStorage.setItem(COMPARED_KEY, JSON.stringify(known));
     },
+  };
+}
+
+const SEARCHES_KEY = "vlm.trailerSearches";
+/** YouTube allows 100 a day. The others are for web series, and for a person. */
+const MOST_SEARCHES = 70;
+
+function trailerSearches(): Backend["trailerSearches"] {
+  const today = () => pacificDay(new Date());
+  const used = (): number => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SEARCHES_KEY) ?? "null") as {
+        day: string;
+        count: number;
+      } | null;
+      return saved?.day === today() ? Number(saved.count) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    left: () => MOST_SEARCHES - used(),
+    use: () =>
+      localStorage.setItem(SEARCHES_KEY, JSON.stringify({ day: today(), count: used() + 1 })),
   };
 }
 
@@ -217,6 +243,8 @@ function backendFor(store: Store): Backend {
     saveTvdb: (titleId, list, files) => saveTvdb(store, titleId, list, files),
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveOmdb: (found) => saveOmdb(store, found),
+    saveTrailers: (found) => saveTrailers(store, found),
+    trailerSearches: trailerSearches(),
     saveFilms: (lists) => saveFilms(store, lists),
     youtubeDue: () => youtubeToRefresh(store, 50),
     saveYoutube: (titleId, result) => saveYoutube(store, titleId, result, "app"),

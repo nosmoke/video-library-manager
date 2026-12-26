@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://cover.localhost https://image.tmdb.org https://static.tvmaze.com https://m.media-amazon.com https://coverartarchive.org https://archive.org https://*.archive.org; connect-src 'self' ipc: http://ipc.localhost https://*.googleapis.com https://api.themoviedb.org https://api.tvmaze.com https://api4.thetvdb.com https://www.omdbapi.com https://*.wikipedia.org https://www.wikidata.org; object-src 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://cover.localhost https://image.tmdb.org https://static.tvmaze.com https://m.media-amazon.com https://coverartarchive.org https://archive.org https://*.archive.org; connect-src 'self' ipc: http://ipc.localhost https://*.googleapis.com https://api.themoviedb.org https://api.tvmaze.com https://api4.thetvdb.com https://www.omdbapi.com https://*.wikipedia.org https://www.wikidata.org; object-src 'none'; frame-src https://www.youtube-nocookie.com"
     }
   },
   "bundle": {
