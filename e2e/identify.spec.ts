@@ -29,6 +29,10 @@ let isWiser: boolean;
 const PIXEL =
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z"; // prettier-ignore
 
+/** What follows the end of a JPEG is not shown, and makes each of them another picture. */
+const pictureOf = (what: string | number) =>
+  Buffer.concat([Buffer.from(PIXEL, "base64"), Buffer.from(String(what))]).toString("base64");
+
 /** A black picture, and then the name of the video. */
 const FRAMES = [
   { seconds: 0, lines: [], brightness: 0, contrast: 0 },
@@ -132,13 +136,24 @@ test.beforeEach(async ({ page }) => {
       expect(question.search).toBe(question.schema.includes('"pages"'));
       return claude(question);
     },
-    read_frames: () => (hasFrames ? FRAMES : []),
+    read_frames: ({ parts }: { parts?: number[] }) => {
+      if (!hasFrames || !parts) return hasFrames ? FRAMES : [];
+      return parts.map((part) => ({
+        seconds: Math.round(part * 6000), lines: [], brightness: 0.5, contrast: 0.2,
+      })); // prettier-ignore
+    },
     pictures_at: ({ seconds }: { seconds: number[] }) => {
       pictured.push(seconds);
-      return seconds.map(() => ({ width: 320, height: 180, image: PIXEL }));
+      return seconds.map((at) => ({ width: 320, height: 180, image: pictureOf(at) }));
     },
     web_pictures: ({ pages }: { pages: string[] }) =>
-      pages.map((from) => ({ width: 400, height: 600, image: PIXEL, page: from, lines: [] })),
+      pages.map((from) => ({
+        width: 400,
+        height: 600,
+        image: pictureOf(from),
+        page: from,
+        lines: [],
+      })),
     still_image: ({ path }: { path: string }) =>
       path.includes("damaged") ? null : { width: 1, height: 1, image: PIXEL },
   });
@@ -618,6 +633,58 @@ test("a title without a poster gets one from the web, and the review has the oth
   // A home video is private.
   expect(searched).toHaveLength(1);
   expect(pictured).toEqual([[64]]);
-  await page.getByRole("button", { name: "Keep", exact: true }).click();
+
+  // Each click offers other moments, below the ones that are there.
+  const more = page.getByRole("button", { name: "More from the video" });
+  await more.click();
+  await expect(options).toHaveCount(9);
+  await more.click();
+  await expect(options).toHaveCount(15);
+  const moments = pictured.flat();
+  expect(new Set(moments).size).toBe(moments.length);
+  hasFrames = false;
+  await more.click();
+  await expect(page.getByText("Windows cannot take more pictures from this video.")).toBeVisible();
+  await expect(options).toHaveCount(15);
+  await options.last().getByRole("button").click();
   await expect(page.getByText("Saved")).toBeVisible();
+  await expect(options.last().getByRole("button")).toHaveAttribute("aria-pressed", "true");
+
+  // After the review, the title itself offers all of it again.
+  hasFrames = true;
+  await page.getByRole("link", { name: "Harbor", exact: true }).click();
+  const change = page.getByRole("button", { name: "Change picture…" });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await change.click();
+  const dialog = page.getByRole("dialog", { name: "Change picture" });
+  const choices = dialog.getByRole("listitem");
+  await expect(choices).toHaveText([
+    "The picture until now",
+    "Title in the video, at 1:04",
+    "From the video",
+  ]);
+  const pressed = dialog.getByRole("button", { pressed: true });
+  await expect(pressed).toHaveAccessibleName("The picture until now");
+  await dialog.getByRole("button", { name: "More from the video" }).click();
+  await expect(choices).toHaveCount(9);
+  await dialog.getByRole("button", { name: "Search the web" }).click();
+  await expect(choices).toHaveCount(10);
+  expect(searched).toHaveLength(2);
+  await dialog.getByRole("button", { name: "Title in the video, at 1:04" }).click();
+  await expect(pressed).toHaveAccessibleName("Title in the video, at 1:04");
+  const stateOf = async () =>
+    JSON.stringify((await list(`libraries/${await ownerId()}/titles`)).map(({ fields }) => fields));
+  expect(await stateOf()).toContain('"settled"');
+  await dialog.getByRole("button", { name: "No picture" }).click();
+  await expect(pressed).toHaveCount(0);
+  await expect.poll(stateOf).toContain('"none"');
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("main .no-poster").first()).toBeVisible();
+  // And without a picture, it can still get one.
+  await change.click();
+  await expect(choices).toHaveText(["Title in the video, at 1:04", "From the video"]);
+  await choices.first().getByRole("button").click();
+  await expect(pressed).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("main img.poster").first()).toBeVisible();
 });

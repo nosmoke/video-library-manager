@@ -17,6 +17,7 @@ import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
 import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
+import { trailersFor, type TrailerFacts } from "./trailers.ts";
 import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
@@ -108,6 +109,8 @@ export interface Item {
   /** Those of a series whose episode is not known. */
   unnumbered: number;
   trailers: number;
+  /** Videos in YouTube, the best one first. Empty for a title that has a trailer file. */
+  youtubeTrailers: readonly string[];
   /** Trailers included. */
   extras: number;
 }
@@ -197,6 +200,7 @@ function fileItem(file: CatalogFile): Item {
     episodeNames: [],
     unnumbered: 0,
     trailers: 0,
+    youtubeTrailers: [],
     extras: 0,
   };
 }
@@ -223,10 +227,12 @@ function titleItem(
   physical: Physical | null,
   omdb: OmdbFacts | null,
   songAlbum: SongAlbum | undefined,
+  youtubeTrailers: readonly string[],
 ): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
   const isSeries = title.kind === "series";
+  const trailers = files.filter((file) => file.role === "trailer").length;
   const placed = isSeries ? main.filter((file) => file.season !== null) : [];
   return {
     target,
@@ -289,7 +295,8 @@ function titleItem(
     seasons: new Set(placed.map((file) => file.season)).size,
     episodeNames: (isSeries && title.episodeNames) || [],
     unnumbered: isSeries ? main.filter((file) => episodesOf(file).length === 0).length : 0,
-    trailers: files.filter((file) => file.role === "trailer").length,
+    trailers,
+    youtubeTrailers: trailers > 0 ? [] : youtubeTrailers,
     extras: files.length - main.length,
   };
 }
@@ -311,6 +318,8 @@ export function buildCatalog(
   omdb: ReadonlyMap<string, OmdbFacts> = new Map(),
   /** Whether the songs of a folder are on its album; see folderAlbums. */
   albums: ReadonlyMap<string, AlbumCheck> = new Map(),
+  trailers: ReadonlyMap<string, TrailerFacts> = new Map(),
+  now = Date.now(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
   const held = new Set<string>();
@@ -354,6 +363,7 @@ export function buildCatalog(
           physical.get(id) ?? null,
           factsFor(title, omdb.get(id)),
           songAlbums.get(id),
+          trailersFor(title, trailers.get(id), now),
         ),
       );
   }

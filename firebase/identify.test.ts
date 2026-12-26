@@ -19,6 +19,7 @@ import {
   type FileLink,
   unpackAlbumCheck,
   unpackOmdb,
+  unpackTrailers,
   type OmdbAnswer,
   type TitleDetails,
 } from "../packages/core/src/index.ts";
@@ -339,6 +340,25 @@ test("whether songs are on an album is only in the index, by a folder with any n
   expect(unpackAlbumCheck((await albums())[key]!)).toEqual(check);
   await save.saveAlbums(store, new Map([[key, null]]));
   expect(await albums()).toEqual({});
+});
+
+test("trailers in YouTube are only in the index, and one that does not play is remembered", async () => {
+  const [a, b] = ["a".repeat(11), "b".repeat(11)];
+  const facts = { of: "m603", checkedAt: 5000, ids: [a, b], isFromSearch: false, searchedAt: 0, broken: [] }; // prettier-ignore
+  const entry = async () => {
+    const packed = (await read("index", shardOf("t")))?.trailers?.t as string | undefined;
+    return packed && unpackTrailers(packed);
+  };
+  await save.saveTrailers(store, new Map([["t", facts]]));
+  expect(await entry()).toEqual(facts);
+  await save.saveBrokenTrailers(store, "t", [a]);
+  expect(await entry()).toEqual({ ...facts, ids: [b], broken: [a] });
+  await save.saveBrokenTrailers(store, "t", [b]);
+  expect(await entry()).toEqual({ ...facts, ids: [], checkedAt: 0, broken: [a, b] });
+  await save.saveTrailers(store, new Map([["t", null]]));
+  expect(await entry()).toBeUndefined();
+  await save.saveBrokenTrailers(store, "t", [a]);
+  expect(await entry()).toBeUndefined();
 });
 
 test("numbers found by an episode's title are saved, but never over a person's", async () => {

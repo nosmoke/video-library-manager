@@ -149,6 +149,7 @@ export function WatchingProvider({
         physical,
         library.omdb,
         library.albums,
+        library.trailers,
       ),
     [library, physical],
   );
@@ -205,6 +206,7 @@ export function WatchingProvider({
             physical,
             visible.omdb,
             visible.albums,
+            visible.trailers,
           ),
     [visible, library, whole, physical],
   );

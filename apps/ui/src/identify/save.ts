@@ -15,7 +15,12 @@ import {
   packFile,
   packFilms,
   packAlbumCheck,
+  indexShardSchema,
   packOmdb,
+  packTrailers,
+  unpackTrailers,
+  withoutBroken,
+  type TrailerFacts,
   omdbFacts,
   type AlbumCheck,
   type OmdbFacts,
@@ -87,7 +92,10 @@ const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath
 class IndexChanges {
   readonly #shards = new Map<
     string,
-    Record<"titles" | "files" | "films" | "omdb" | "albums", Record<string, string | FieldValue>>
+    Record<
+      "titles" | "files" | "films" | "omdb" | "albums" | "trailers",
+      Record<string, string | FieldValue>
+    >
   >();
 
   #in(id: string) {
@@ -97,6 +105,7 @@ class IndexChanges {
       films: {},
       omdb: {},
       albums: {},
+      trailers: {},
     };
     this.#shards.set(shardOf(id), shard);
     return shard;
@@ -116,8 +125,11 @@ class IndexChanges {
   album(key: string, check: AlbumCheck | null): void {
     this.#in(key).albums[key] = check ? packAlbumCheck(check) : deleteField();
   }
+  trailers(titleId: string, facts: TrailerFacts | null): void {
+    this.#in(titleId).trailers[titleId] = facts ? packTrailers(facts) : deleteField();
+  }
   write(transaction: Transaction, store: Store): void {
-    for (const [shard, { titles, files, films, omdb, albums }] of this.#shards)
+    for (const [shard, { titles, files, films, omdb, albums, trailers }] of this.#shards)
       transaction.set(
         at(store, "index", shard),
         {
@@ -126,6 +138,7 @@ class IndexChanges {
           ...(Object.keys(films).length > 0 ? { films } : {}),
           ...(Object.keys(omdb).length > 0 ? { omdb } : {}),
           ...(Object.keys(albums).length > 0 ? { albums } : {}),
+          ...(Object.keys(trailers).length > 0 ? { trailers } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -1219,6 +1232,40 @@ export async function saveAlbums(
     for (const [key, check] of found) index.album(key, check);
     index.write(transaction, store);
     return Promise.resolve();
+  });
+}
+
+/** Saves the trailers in YouTube, and removes what is null: up to 32 writes for any number of titles. */
+export async function saveTrailers(
+  store: Store,
+  found: ReadonlyMap<string, TrailerFacts | null>,
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const index = new IndexChanges();
+    for (const [id, facts] of found) index.trailers(id, facts);
+    index.write(transaction, store);
+    return Promise.resolve();
+  });
+}
+
+/** Remembers that these videos did not play, so that others are looked for. */
+export async function saveBrokenTrailers(
+  store: Store,
+  titleId: string,
+  broken: readonly string[],
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const shard = indexShardSchema.safeParse(
+      (await transaction.get(at(store, "index", shardOf(titleId)))).data(),
+    ).data;
+    const packed = shard?.trailers[titleId];
+    if (packed === undefined) return;
+    const facts = unpackTrailers(packed);
+    // They may have been replaced meanwhile.
+    if (!facts.ids.some((id) => broken.includes(id))) return;
+    const index = new IndexChanges();
+    index.trailers(titleId, withoutBroken(facts, broken));
+    index.write(transaction, store);
   });
 }
 

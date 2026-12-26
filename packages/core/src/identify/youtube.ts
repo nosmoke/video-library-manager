@@ -90,12 +90,42 @@ const resultSchema = z.object({
   id: z.object({ playlistId: maybeText, channelId: maybeText }),
   snippet: z.object({ title: maybeText, channelTitle: maybeText }),
 });
+const videoResultSchema = z.object({
+  id: z.object({ videoId: z.string().min(1) }),
+  snippet: z.object({ title: maybeText }),
+});
+const stateSchema = z.object({
+  id: z.string(),
+  snippet: z.object({ channelTitle: maybeText }).nullish(),
+  status: z.object({ embeddable: z.boolean().nullish(), privacyStatus: maybeText }),
+  contentDetails: z.object({
+    duration: maybeText,
+    regionRestriction: z.unknown().optional(),
+    contentRating: z.object({ ytRating: maybeText }).nullish(),
+  }),
+});
 const problemSchema = z.object({
   error: z.object({
     errors: list(z.object({ reason: maybeText })),
     details: list(z.object({ reason: maybeText })),
   }),
 });
+
+/** "PT2M31S" */
+function secondsOf(duration: string | null): number {
+  const [, hours, minutes, seconds] =
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration ?? "") ?? [];
+  return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+}
+
+/** A video that other apps may play. */
+export interface PlayableVideo {
+  /** The name of the channel that published it. */
+  channel: string | null;
+  seconds: number;
+  /** Not in every country. */
+  isLimited: boolean;
+}
 
 const PER_PAGE = 50;
 /** 5,000 videos. The newest ones of a channel come first. */
@@ -213,11 +243,54 @@ export function createYoutube(
     });
   }
 
+  /** Videos with this name that other apps may play. It counts as a search too. */
+  async function searchVideos(name: string): Promise<{ id: string; name: string }[]> {
+    const page = await request("search", {
+      part: "snippet",
+      type: "video",
+      videoEmbeddable: "true",
+      maxResults: "10",
+      q: name,
+    });
+    return (page?.items ?? []).flatMap((raw) => {
+      const { id, snippet } = videoResultSchema.safeParse(raw).data ?? {};
+      const title = plainText(snippet?.title ?? null);
+      return id && title ? [{ id: id.videoId, name: title }] : [];
+    });
+  }
+
+  /** Which of these are still there and play in other apps, for everyone. */
+  async function playable(ids: readonly string[]): Promise<Map<string, PlayableVideo>> {
+    const found = new Map<string, PlayableVideo>();
+    const all = [...new Set(ids)];
+    for (let i = 0; i < all.length; i += PER_PAGE) {
+      const page = await request("videos", {
+        part: "snippet,status,contentDetails",
+        id: all.slice(i, i + PER_PAGE).join(","),
+        maxResults: String(PER_PAGE),
+      });
+      for (const raw of page?.items ?? []) {
+        const { id, snippet, status, contentDetails } = stateSchema.safeParse(raw).data ?? {};
+        if (!id || !status?.embeddable || status.privacyStatus === "private") continue;
+        // These ask to sign in on YouTube's own page.
+        if (contentDetails!.contentRating?.ytRating === "ytAgeRestricted") continue;
+        found.set(id, {
+          channel: snippet?.channelTitle ?? null,
+          seconds: secondsOf(contentDetails!.duration),
+          isLimited: Boolean(contentDetails!.regionRestriction),
+        });
+      }
+    }
+    return found;
+  }
+
   const once = remembering();
   return {
     search: (name: string) => once(`search ${name}`, () => search(name)),
     load: (wanted: { id: string } | { handle: string }, pages = MOST_PAGES) =>
       once(`load ${pages} ${JSON.stringify(wanted)}`, () => load(wanted, pages)),
+    searchVideos,
+    playable,
     /** Fails when YouTube does not accept the key. */
     check: async () => void (await request("channels", { part: "id", forHandle: "@YouTube" })),
   };

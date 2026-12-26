@@ -53,6 +53,34 @@ test("the contents of a backup reach the native part as they are", async () => {
   expect(answer).toBe("the file has no name");
 });
 
+test("YouTube's player may open in the window, and hears where it is", async () => {
+  const page = appPage();
+  let referer: string | undefined;
+  await page.route("https://www.youtube-nocookie.com/**", (route) => {
+    referer = route.request().headers()["referer"];
+    return route.fulfill({
+      contentType: "text/html",
+      body: "<script>parent.postMessage('here','*')</script>",
+    });
+  });
+  const answer = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        window.addEventListener("message", ({ data }) => resolve(data), { once: true });
+        setTimeout(() => resolve("nothing"), 10_000);
+        const frame = document.createElement("iframe");
+        frame.referrerPolicy = "strict-origin-when-cross-origin";
+        frame.src = "https://www.youtube-nocookie.com/embed/aaaaaaaaaaa";
+        document.body.append(frame);
+      }),
+  );
+  await page.evaluate(() => document.querySelector("iframe")?.remove());
+  await page.unroute("https://www.youtube-nocookie.com/**");
+  expect(answer).toBe("here");
+  // Without it, YouTube answers with error 153.
+  expect(referer).toBe("http://tauri.localhost/");
+});
+
 test("an album cover that is kept on this PC is shown from there", async () => {
   const id = "0a1b2c3d-0000-4000-8000-000000000001"; // not an album
   const folder = join(process.env.LOCALAPPDATA!, "io.github.nosmoke.videolibrarymanager", "covers");

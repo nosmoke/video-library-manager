@@ -9,8 +9,8 @@ export const SECTIONS = {
   series: (item: Item) => item.kind === "series" && !item.isWeb,
   "web-series": (item: Item) => item.isWeb,
   shorts: (item: Item) => item.kind === "short",
-  /** The titles that have trailers, so that a trailer leads to its movie. */
-  trailers: (item: Item) => item.trailers > 0,
+  /** The titles that have trailers, here or in YouTube, so that a trailer leads to its movie. */
+  trailers: (item: Item) => item.trailers > 0 || item.youtubeTrailers.length > 0,
   music: (item: Item) => item.kind === "music-video" || item.isConcert,
   "stand-up": (item: Item) => item.kind === "stand-up",
   "home-videos": (item: Item) => item.kind === "home-video",

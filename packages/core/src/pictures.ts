@@ -158,6 +158,48 @@ export function chooseMoments(
   return chosen;
 }
 
+/** Moments to look at for one click, and the pictures to show of them. */
+const LOOKED_AT = 16;
+const MOST_MORE = 6;
+/** Each step lands in the largest gap that the ones before it left, however many follow. */
+const GOLDEN = (Math.sqrt(5) - 1) / 2;
+
+/**
+ * Where in a video to look for the `round`th time, as parts of its length. `start` is from 0 to 1.
+ * The very beginning and end are often black, and the end has the credits.
+ */
+export const partsToLookAt = (round: number, start: number): number[] =>
+  Array.from({ length: LOOKED_AT }, (_, i) => {
+    const place = (start + (round * LOOKED_AT + i) * GOLDEN) % 1;
+    return 0.02 + 0.9 * place;
+  }).toSorted((a, b) => a - b);
+
+/** Of these moments, those to offer to a person who wants others than the ones `shown`. */
+export function chooseMore(
+  moments: readonly VideoMoment[],
+  title: Names,
+  shown: readonly number[],
+): { seconds: number; from: "title" | "video" }[] {
+  // In a short clip, moments that are close to each other are all there is.
+  const apart = Math.min(APART, Math.max(0, ...moments.map(({ seconds }) => seconds)) / 20);
+  const chosen: { seconds: number; from: "title" | "video" }[] = [];
+  const isClear = ({ brightness, contrast }: VideoMoment) =>
+    brightness > 0.08 && brightness < 0.92 && contrast > 0.05;
+  // Pictures without subtitles or credits come first.
+  const inOrder = moments
+    .filter(isClear)
+    .toSorted(
+      (a, b) => Number(a.lines.length > 0) - Number(b.lines.length > 0) || b.contrast - a.contrast,
+    );
+  for (const { seconds, lines } of inOrder) {
+    if (chosen.length === MOST_MORE) break;
+    const near = [...shown, ...chosen.map((one) => one.seconds)];
+    if (near.some((one) => Math.abs(one - seconds) <= apart)) continue;
+    chosen.push({ seconds, from: showsName(lines, title) ? "title" : "video" });
+  }
+  return chosen.toSorted((a, b) => a.seconds - b.seconds);
+}
+
 /** From what was found, the one to show until a person chooses. Null when there is nothing. */
 export function bestPicture(pictures: readonly PictureFacts[], kind: TitleKind): number | null {
   let best: number | null = null;
