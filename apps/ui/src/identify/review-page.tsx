@@ -1,7 +1,5 @@
 import {
-  CONCERT_LABEL,
   NAME_REASONS,
-  WEB_SERIES_LABEL,
   episodeListSchema,
   parseEpisode,
   type EpisodeList,
@@ -17,7 +15,7 @@ import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index
 import { posterAddress } from "../picture-address.ts";
 import { can } from "../platform.ts";
 import { formatNumber, plural } from "../text.ts";
-import { CorrectDialog, KIND_NAMES, ROLE_NAMES } from "./correct-dialog.tsx";
+import { CorrectDialog, kindNameOf, ROLE_NAMES } from "./correct-dialog.tsx";
 import { href, type Route } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
 import { PosterReview, posterItems } from "./poster-review.tsx";
@@ -219,7 +217,7 @@ function Guess({
   const isNamed = item.files.length === 1 && NAME_REASONS.has(file.reviewReason);
   const list = useListOf(isNamed ? item.titleId : null);
   const about = title && [
-    title.isWeb ? WEB_SERIES_LABEL : title.isConcert ? CONCERT_LABEL : KIND_NAMES[title.kind],
+    kindNameOf(title),
     title.performer,
     title.year,
     file.role === "main" ? null : ROLE_NAMES[file.role],

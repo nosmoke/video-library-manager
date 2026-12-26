@@ -28,7 +28,10 @@ const TYPE_OF_KIND: Record<TitleKind, VideoType> = {
   "home-video": "home-video",
   other: "other",
 };
-/** Concerts are music videos here too, because that is where they are shown. */
+/**
+ * Concerts are music videos here too, because that is where they are shown. Staged musicals count as
+ * movies, because older apps could not read a type of their own.
+ */
 export const typeOfTitle = ({
   kind,
   isConcert,

@@ -31,8 +31,10 @@ const titles = new Map([
   ["film2", title("movie", "Harbor 2", { filmSeries: { name: "Harbor" } })],
   ["live", title("movie", "Live", { isConcert: true, performer: "The Lanterns", filmSeries: { name: "Harbor" } })],
   ["song", title("music-video", "Glass Rain", { performer: "The Lanterns" })],
-  // Damaged: only a movie can be a concert.
-  ["show", title("series", "Show", { isConcert: true })],
+  // It was a concert before, and still has the performer of then.
+  ["stage", title("movie", "Harbor the Musical", { isMusical: true, performer: "Ada Reed", filmSeries: { name: "Harbor" } })],
+  // Damaged: only a movie can be a concert or a staged musical.
+  ["show", title("series", "Show", { isConcert: true, isMusical: true })],
 ]); // prettier-ignore
 const files = new Map(
   [...titles.keys()].map((id) => [id, unpackFile(JSON.stringify(["r", `${id}.mkv`, 1, id]))]),
@@ -56,13 +58,22 @@ test("a concert is in Music videos and with its performer, and not in Movies", (
   expect(SECTIONS.series(catalog.byKey.get("title_show")!)).toBe(true);
 });
 
-test("the limits of a profile count a concert as a music video", () => {
+test("a staged musical has its own section, and is in no other", () => {
+  const item = catalog.byKey.get("title_stage")!;
+  const sections = Object.entries(SECTIONS).flatMap(([id, has]) => (has(item) ? [id] : []));
+  expect(sections).toEqual(["musicals"]);
+  expect(kindLabel(item)).toBe("Staged musical");
+  expect(item.performer).toBeNull();
+  expect(musicOf(catalog).performerOf.has(item.key)).toBe(false);
+});
+
+test("the limits of a profile count a concert as a music video, and a staged musical as a movie", () => {
   const seen = (type: string) => {
     const limits = profileLimitsSchema.parse({ filter: { types: [type] } });
     return [...limitLibrary({ titles, files }, limits).titles.keys()];
   };
   expect(seen("music-video")).toEqual(["live", "song"]);
-  expect(seen("movie")).toEqual(["film", "film2"]);
+  expect(seen("movie")).toEqual(["film", "film2", "stage"]);
 });
 
 test("a new concert keeps its performer, and its trailer finds it", async () => {
@@ -78,13 +89,15 @@ test("a new concert keeps its performer, and its trailer finds it", async () => 
   const { titleId, newTitle } = await place({ concert: true, performer: "The Lanterns" });
   expect(newTitle).toMatchObject({ kind: "movie", isConcert: true, performer: "The Lanterns" });
   expect(await place({ role: "trailer" })).toMatchObject({ titleId, newTitle: null });
+  const musical = await place({ title: "Stage", musical: true, concert: true, performer: "X" });
+  expect(musical.newTitle).toMatchObject({ isMusical: true, isConcert: false, performer: null });
   const film = await place({ title: "Harbor", performer: "The Lanterns" });
   expect(film.newTitle).toMatchObject({ isConcert: false, performer: null });
   const song = await place({ kind: "music-video", concert: true, performer: "The Lanterns" });
   expect(song.newTitle).toMatchObject({ kind: "music-video", isConcert: false });
 });
 
-test("answers about concerts are checked", () => {
+test("answers about concerts and staged musicals are checked", () => {
   expect(readConcerts({ nothing: 1 }, 5)).toBeNull();
   expect(
     readConcerts(
@@ -92,6 +105,7 @@ test("answers about concerts are checked", () => {
         concerts: [
           { n: 1, performer: " The Lanterns ", confidence: 0.9 },
           { n: 1, confidence: 1 },
+          { n: 4, musical: true, performer: "Ada Reed", confidence: 0.9 },
           { n: 7, confidence: 1 },
           { n: 2, performer: "", confidence: 0.8 },
           { n: "3" },
@@ -100,8 +114,9 @@ test("answers about concerts are checked", () => {
       5,
     ),
   ).toEqual([
-    { n: 1, performer: "The Lanterns", confidence: 0.9 },
-    { n: 2, performer: null, confidence: 0.8 },
+    { n: 1, isMusical: false, performer: "The Lanterns", confidence: 0.9 },
+    { n: 4, isMusical: true, performer: null, confidence: 0.9 },
+    { n: 2, isMusical: false, performer: null, confidence: 0.8 },
   ]);
 });
 

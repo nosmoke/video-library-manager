@@ -1,7 +1,5 @@
 /** Videos with several copies, side by side, so that a person can decide which to delete. */
 import {
-  CONCERT_LABEL,
-  WEB_SERIES_LABEL,
   findDuplicates,
   isAudioFile,
   quality,
@@ -20,7 +18,7 @@ import { posterAddress } from "../picture-address.ts";
 import { useRoots } from "../roots.ts";
 import { href } from "../route.ts";
 import { formatBytes, formatDuration, formatNumber, plural } from "../text.ts";
-import { CorrectDialog, KIND_NAMES } from "./correct-dialog.tsx";
+import { CorrectDialog, kindNameOf } from "./correct-dialog.tsx";
 import { FolderButton, PlayButton, episodeText } from "./review-parts.tsx";
 
 const PAGE = 50;
@@ -88,7 +86,7 @@ function Duplicates({
   const title = library.titles.get(titleId)!;
   const files = filesOf(videos);
   const about = [
-    title.isWeb ? WEB_SERIES_LABEL : title.isConcert ? CONCERT_LABEL : KIND_NAMES[title.kind],
+    kindNameOf(title),
     title.performer,
     title.year,
     spareBytes > 0 && `${formatBytes(spareBytes)} could be freed`,
