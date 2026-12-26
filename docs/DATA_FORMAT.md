@@ -66,6 +66,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   numbers then count and no reason is set.
 - A file with one number can name several episodes in a row. `episodeEnd` is then the last of them. A file
   without numbers can also have all chapters of a story; its name and its length decide.
+- The list can have another name for one of the episodes in such a file. The file still has all of them
+  when they are all that came out on that day, and no other video is one of them.
 - Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
   list or its files have changed, or after 30 days. This reads only `episodes/`.
 - When a file gets other numbers, its marks in `watched` and `stopped` move along; see `marksAfterMove`.

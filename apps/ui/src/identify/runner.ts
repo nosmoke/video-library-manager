@@ -409,8 +409,19 @@ export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileE
   return found;
 }
 
+/** The episodes of a series that a person decided. No other video is taken for one of them. */
+const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =>
+  [...library.files].filter(
+    ([id, file]) =>
+      file.titleId === titleId &&
+      file.type === "episode" &&
+      file.isByHand &&
+      !file.missing &&
+      !library.ignored.has(id),
+  );
+
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 2;
+const NAME_RULES = 3;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -1138,7 +1149,7 @@ export class Runner {
         const places = placesByName(
           [name, originalName, englishName, listedName],
           await backend.episodes(titleId),
-          files.map(([id, file]) => ({ ...file, id })),
+          [...files, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
         );
         const found = files.flatMap(([fileId, file]): Numbered[] => {
           const place = places.get(fileId);

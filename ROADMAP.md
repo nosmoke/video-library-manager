@@ -202,7 +202,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   differences in a name do not matter. Every difference is on the Review page, for a person to confirm,
   and what a person decided is never changed. Names of specials that differ are not pointed out.
 - Where many names of a season are only translated in another way, the numbers count and nobody is asked.
-- A file that names several episodes in a row, such as two short ones, counts for each of them.
+- A file that names several episodes in a row, such as two short ones, counts for each of them. Since 0.9.54,
+  also when the list has another name for some of them: the names that fit must be at least half and in the
+  right place, the episodes must be all that came out on one day, no other video may be one of them, and the
+  file must not be as short as a single one. Like other differences, this goes to Review.
 - With a key for TheTVDB, the app looks there for series with videos that are not in their list of
   episodes. TheTVDB's list replaces the other one, and only when more of the videos are in it. Every
   video and every watched mark must then keep its episode, by its title or its date. When one of them
