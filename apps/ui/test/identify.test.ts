@@ -368,6 +368,35 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
   ]);
 });
 
+test("it waits for the reset of the month, also when that is weeks away", async () => {
+  vi.useFakeTimers();
+  try {
+    const resetsAt = new Date(Date.now() + 30 * 24 * 3_600_000);
+    let isMonthly = true;
+    const { backend, asked } = fakeBackend({
+      room: () =>
+        isMonthly
+          ? { reads: 0, writes: 0, resetsAt, isMonthly }
+          : { reads: 9999, writes: 9999, resetsAt },
+    });
+    const runner = new Runner();
+    runner.connect(backend);
+    runner.update(library({ a: file("A.mkv") }), true);
+    await runner.start();
+    expect(runner.getState().problem?.reason).toBe("monthly-limit");
+    expect(runner.getState().retryAt).toBeGreaterThan(resetsAt.getTime());
+    // A longer timer than the browser can count would fire at once, again and again.
+    const room = vi.spyOn(backend, "room");
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(room).not.toHaveBeenCalled();
+    isMonthly = false;
+    await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+    expect(asked).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("it stops before the daily limit without asking Claude, and goes on after the reset", async () => {
   let writes = 10;
   const { backend, asked } = fakeBackend({

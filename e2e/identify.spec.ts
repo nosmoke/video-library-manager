@@ -644,7 +644,9 @@ test("a title without a poster gets one from the web, and the review has the oth
   expect(new Set(moments).size).toBe(moments.length);
   hasFrames = false;
   await more.click();
-  await expect(page.getByText("Windows cannot take more pictures from this video.")).toBeVisible();
+  await expect(
+    page.getByText(/^Windows cannot read this kind of video\. With ffmpeg/),
+  ).toBeVisible();
   await expect(options).toHaveCount(15);
   await options.last().getByRole("button").click();
   await expect(page.getByText("Saved")).toBeVisible();

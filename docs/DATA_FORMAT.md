@@ -259,6 +259,10 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - With 20,000 files, a record is expected to stay below 350 KB of the 1 MiB limit. A test checks it.
 - A device reads only what is newer than the last change it received from the server, so every write
   sets `updatedAt`, and no `index` record is ever deleted. To empty one, write empty maps.
+- Each change to a record makes Firestore send all of it, about 200 KB, to every open app, also to the one
+  that wrote it. So save many entries together. Until the downloads of December 2026 reset, an open app takes
+  changes only every half hour; see `SLOW_UNTIL`. It takes them at once after a person's change on that
+  device, and after each step of its own background work. Set `isBackground` in the `Store` of work that nobody waits for.
 - `films` is a map from the number of a film series in TMDB to its movies; see `packFilms`. Only the
   index has these lists. The runner fetches them again after a week, going by the time inside, and
   removes those that no title needs.
@@ -308,6 +312,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   the one of the video, `main` or `s1e2`. The video is watched while one of its files is, so write both
   with `changeWatched`. A mark of a file counts only together with that of its video, because older
   apps remove only the latter.
+- An episode without a video, such as one on a disc, has only the mark of the episode, `s1e2`. The numbers in a
+  web series by year are places in a list from YouTube, so never write a mark for them.
 - Older marks do not say which file was watched. `markCopies` chooses the first one, and
   `settleCopies` looks in the history once and saves the answer. Files that differ only in the number
   of a part, such as "cd1" and "cd2", are one version and are marked together.
@@ -370,5 +376,5 @@ query. The emulator does not enforce this, so a test would not notice.
 All database calls go through [`metered.ts`](../apps/ui/src/metered.ts), which counts them; a lint
 rule refuses `firebase/firestore` elsewhere. Each device keeps its own totals and writes them to
 `usage/` every few minutes. Background work asks `usageMeter.room()` first and stops at 90% of a daily
-limit. A scan goes first, then what new features need from older titles, and then the identification of
+limit. It asks `backgroundRoom()` when nobody waits for it, which also stops at 90% of the month's downloads. A scan goes first, then what new features need from older titles, and then the identification of
 new videos: see `isScanNext` and `#work` in `runner.ts`.

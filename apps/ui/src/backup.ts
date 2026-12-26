@@ -21,7 +21,7 @@ import {
   type Gate,
   type Step,
 } from "./backup-records.ts";
-import { EMPTY_INDEX, type LibraryIndex } from "./library-index.ts";
+import { EMPTY_INDEX, catchUp, type LibraryIndex } from "./library-index.ts";
 import { notify } from "./notices.tsx";
 import { appVersion, saveFile } from "./platform.ts";
 import type { Store } from "./shared-settings.ts";
@@ -253,6 +253,7 @@ async function runSteps(steps: Step[], from: number, damaged: number): Promise<v
       await steps[at]!.run();
       if (own !== round) return;
     }
+    catchUp();
     show({ step: "restored", damaged });
     notify({ text: "Your library is restored" });
   } catch (error) {

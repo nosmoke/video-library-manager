@@ -29,6 +29,7 @@ const WHAT_TO_DO: Record<Reason, string> = {
   "signed-out": "Open Claude Code on this PC and sign in, or check your API key, and start again.",
   "claude-limit": "Your Claude plan has reached its limit for now.",
   "daily-limit": "It goes on after the daily reset, once any scan has finished.",
+  "monthly-limit": "It goes on after the monthly reset, which the Usage page shows.",
   "tmdb-key": "Check your TMDB key below.",
   offline: "Check the internet connection.",
   failed: "",
