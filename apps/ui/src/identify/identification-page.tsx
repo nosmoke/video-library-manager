@@ -45,6 +45,7 @@ const WORKING = {
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
   scoring: "Looking up scores and awards",
+  albums: "Checking which songs are on each album",
   trailers: "Looking for trailers",
 };
 

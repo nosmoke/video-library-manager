@@ -17,6 +17,7 @@ import {
   type Disc,
   type FileEntry,
   type FileLink,
+  unpackAlbumCheck,
   unpackOmdb,
   unpackTrailers,
   type OmdbAnswer,
@@ -329,6 +330,16 @@ test("what OMDb says is only in the index, with what the title lacks by then", a
   expect(await read("titles", "t")).toEqual(before);
   await save.saveOmdb(store, new Map([["t", null]]));
   expect(await entry("t")).toBeUndefined();
+});
+
+test("whether songs are on an album is only in the index, by a folder with any name", async () => {
+  const key = "r/Ada.Reed/2018 - Winter (100%) `[Live]`".toLowerCase();
+  const check = { of: "x", checkedAt: 5000, result: "fits" as const, releaseGroup: null, year: 2018, misfits: ["t"] }; // prettier-ignore
+  const albums = async () => (await read("index", shardOf(key)))?.albums as Record<string, string>;
+  await save.saveAlbums(store, new Map([[key, check]]));
+  expect(unpackAlbumCheck((await albums())[key]!)).toEqual(check);
+  await save.saveAlbums(store, new Map([[key, null]]));
+  expect(await albums()).toEqual({});
 });
 
 test("trailers in YouTube are only in the index, and one that does not play is remembered", async () => {
