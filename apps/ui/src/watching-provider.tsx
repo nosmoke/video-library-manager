@@ -336,7 +336,11 @@ function Shortcuts({ watching }: { watching: Watching }) {
       needs: "play",
       available,
       run: () => {
-        const target = currentItem() ?? continueWatching(library, watching.items)[0]?.target;
+        const target =
+          currentItem() ??
+          // What is on disc cannot be played.
+          continueWatching(library, watching.items, watching.whole).find(({ next }) => next)
+            ?.target;
         if (target) act.playNext(target);
         else notify({ text: "You have not started a series yet" });
       },

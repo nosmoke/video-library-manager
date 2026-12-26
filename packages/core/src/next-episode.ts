@@ -1,6 +1,7 @@
 import type { FileEntry } from "./compact-index.ts";
 import type { EpisodeInfo } from "./format.ts";
 import { watchKey } from "./ids.ts";
+import { isOut, type ReleaseDate } from "./releases.ts";
 import { episodesOf, preferredCopy, type EpisodeNumber } from "./viewing.ts";
 
 export type EpisodeFile = Pick<
@@ -17,6 +18,8 @@ export interface Gap {
 export type NextEpisode =
   /** `gaps` are the episodes skipped to get here, so the page can say so. */
   | { state: "play"; episode: EpisodeNumber; fileId: string; gaps: Gap[]; started: boolean }
+  /** The same for an episode on a DVD or Blu-ray, which the app cannot play. */
+  | { state: "on-disc"; episode: EpisodeNumber; gaps: Gap[]; started: boolean }
   /** Later episodes have been broadcast, but none of them is in the library. */
   | { state: "not-in-library"; episode: EpisodeNumber }
   | { state: "upcoming"; episode: EpisodeNumber; airDate: string | null }
@@ -30,7 +33,7 @@ const keyOf = ({ season, episode }: EpisodeNumber) =>
   watchKey({ type: "episode", season, episode });
 
 interface Known extends EpisodeNumber {
-  airDate: string | null;
+  airDate: ReleaseDate;
   /** Listed online, not only seen as a file. */
   listed: boolean;
   files: EpisodeFile[];
@@ -45,7 +48,9 @@ interface Known extends EpisodeNumber {
 export function nextEpisode(input: {
   files: readonly EpisodeFile[];
   /** All known episodes, when the series has been looked up. */
-  episodes?: readonly Pick<EpisodeInfo, "season" | "episode" | "airDate">[];
+  episodes?: readonly (Pick<EpisodeInfo, "season" | "episode"> & { airDate: ReleaseDate })[];
+  /** Whether a listed episode is on a DVD or Blu-ray. Only asked about those that are out. */
+  isOnDisc?: (episode: EpisodeNumber) => boolean;
   /** ProfileItem.watched of the series. */
   watched: Readonly<Record<string, number>>;
   /** Today where the person is, as YYYY-MM-DD. */
@@ -81,21 +86,22 @@ export function nextEpisode(input: {
 
   for (const [position, entry] of ahead.entries()) {
     const file = preferredCopy(entry.files);
-    if (!file) continue;
+    const isOnDisc =
+      !file && isOut(entry.airDate, input.today) && (input.isOnDisc?.(entry) ?? false);
+    if (!file && !isOnDisc) continue;
     const previous = last === null ? null : order[last.position]!;
-    return {
-      state: "play",
+    const found = {
       episode: { season: entry.season, episode: entry.episode },
-      fileId: file.id,
       gaps: gapsBetween(previous, entry, ahead.slice(0, position), input.watched),
       started: last !== null,
     };
+    return file ? { state: "play", fileId: file.id, ...found } : { state: "on-disc", ...found };
   }
 
   // A file that disappeared from the disk is proof that its episode exists.
-  const isOut = (entry: Known) =>
-    entry.airDate === null ? entry.files.length > 0 : entry.airDate <= input.today;
-  const out = ahead.find(isOut);
+  const out = ahead.find((entry) =>
+    entry.airDate === null ? entry.files.length > 0 : isOut(entry.airDate, input.today),
+  );
   if (out)
     return { state: "not-in-library", episode: { season: out.season, episode: out.episode } };
   const upcoming = ahead[0];

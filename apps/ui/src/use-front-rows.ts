@@ -8,6 +8,7 @@ import { useJustOut } from "./releases.tsx";
 import {
   continueWatching,
   describeStop,
+  episodeLabel,
   isNextStopped,
   partLabel,
   resumeWatching,
@@ -18,7 +19,7 @@ import {
 export function usePersonalRows(): FrontRowOf[] {
   const library = useLibrary();
   const { byKey } = useCatalog();
-  const { items: marks } = useWatching();
+  const { items: marks, whole } = useWatching();
   const releases = useJustOut();
   return useMemo(() => {
     const row = (id: string, name: string, found: { target: ItemTarget; notes?: string[] }[]) => {
@@ -52,12 +53,15 @@ export function usePersonalRows(): FrontRowOf[] {
       row(
         CONTINUE_ROW,
         "Continue watching",
-        continueWatching(library, marks)
+        continueWatching(library, marks, whole)
           .filter(
             ({ target, next }) =>
-              !isNextStopped({ file: next }, stoppedBy.get(targetKey(target)) ?? null),
+              !isNextStopped(next && { file: next }, stoppedBy.get(targetKey(target)) ?? null),
           )
-          .map(({ target, next }) => ({ target, notes: [`Next: ${partLabel(library, next)}`] })),
+          .map(({ target, next, onDisc }) => ({
+            target,
+            notes: [`Next: ${next ? partLabel(library, next) : `${episodeLabel(onDisc)} on disc`}`],
+          })),
       ),
       row(
         "releases",
@@ -66,5 +70,5 @@ export function usePersonalRows(): FrontRowOf[] {
       ),
       row("favorites", "Favorites", favorites),
     ];
-  }, [library, byKey, marks, releases]);
+  }, [library, byKey, marks, whole, releases]);
 }

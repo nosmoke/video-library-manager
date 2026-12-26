@@ -123,7 +123,7 @@ export function ItemActions({
   const hint = useKeyHint("play-from-start");
   const item = items.get(targetKey(target));
   const series = target.type === "title" && library.titles.get(target.id)?.kind === "series";
-  const next = series ? nextOf(library, items, target, episodes) : null;
+  const next = series ? nextOf(library, items, target, watching.whole, episodes) : null;
   const following = next && nextFile(library, items, target, next);
   const canStart = filesOf(library, target).some((file) => !file.missing && !isExtra(file.role));
   const nextLabel =
@@ -137,6 +137,8 @@ export function ItemActions({
             : "Play");
   const stopped = stoppedIn(library, items, target);
   const resumes = stopped !== null && !isNext && canResume(player);
+  // There is no button to resume on the website.
+  const isSecond = can("play") && resumes;
   const part = series && stopped ? `${partLabel(library, stopped.file)} ` : "";
   const toggles = [
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
@@ -190,6 +192,16 @@ export function ItemActions({
             {nextLabel}
           </button>
         )}
+      {next?.state === "on-disc" && !(isSecond && inShort) && (
+        <button
+          className={isSecond ? undefined : "primary mark-next"}
+          disabled={!ready}
+          onClick={() => act.markOnDisc(target, next.episode)}
+        >
+          <Icon path={ICONS.watched} />
+          Mark {episodeLabel(next.episode)} as watched
+        </button>
+      )}
       {toggles.map(([label, icon, on, toggle]) => (
         <button
           key={label}
@@ -216,33 +228,24 @@ export function ItemActions({
           </button>
         </div>
       )}
-      {!inShort && next && (
-        <NextNote
-          next={next}
-          seasonsOnDisc={watching.whole.byKey.get(targetKey(target))?.physical?.seasons ?? []}
-        />
-      )}
+      {!inShort && next && <NextNote next={next} />}
     </div>
   );
 }
 
-function NextNote({
-  next,
-  seasonsOnDisc,
-}: {
-  next: ReturnType<typeof nextOf>;
-  seasonsOnDisc: readonly number[];
-}) {
+function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
   switch (next.state) {
     case "play":
       return next.gaps.length > 0 ? <p>{describeGaps(next.gaps)}</p> : null;
-    case "not-in-library":
+    case "on-disc":
       return (
         <p>
-          Next is {episodeLabel(next.episode)}, which is{" "}
-          {seasonsOnDisc.includes(next.episode.season) ? "on disc" : "not in your library"}.
+          Next is {episodeLabel(next.episode)}, which is on disc.
+          {next.gaps.length > 0 && ` ${describeGaps(next.gaps)}`}
         </p>
       );
+    case "not-in-library":
+      return <p>Next is {episodeLabel(next.episode)}, which is not in your library.</p>;
     case "upcoming":
       return (
         <p>
