@@ -17,6 +17,7 @@ import {
   sortItems,
   unpackFile,
   unpackTitle,
+  videosIn,
   type FileEntry,
   type Item,
   type TitleEntry,
@@ -360,6 +361,26 @@ test("web series are apart from TV series, and videos without numbers are counte
   expect(filterItems([tv!, web!], FACETS, new Map([["type", new Set(["Web series"])]]))).toEqual([
     web,
   ]);
+});
+
+test("different videos on one page of Other are counted, and are not one long video", () => {
+  const { byKey } = buildCatalog(
+    new Map([
+      ["sketches", title({ kind: "other", name: "Dana Finch" })],
+      ["copies", title({ kind: "other", name: "Lecture" })],
+    ]),
+    new Map([
+      ["a", file("sketches", "a.mp4", { type: "episode", durationSeconds: 90 })],
+      ["b", file("sketches", "b.mp4", { type: "episode", durationSeconds: 60 })],
+      ["c", file("copies", "c.mp4", { type: "other", durationSeconds: 90 })],
+      ["d", file("copies", "d.mp4", { type: "other", durationSeconds: 90 })],
+    ]),
+  );
+  const [sketches, copies] = ["sketches", "copies"].map((id) => byKey.get(`title_${id}`)!);
+  expect(sketches).toMatchObject({ unnumbered: 2, durationSeconds: null, episodes: 0 });
+  expect(copies).toMatchObject({ unnumbered: 0, durationSeconds: 90 });
+  expect([sketches!, copies!].map(videosIn)).toEqual([2, 0]);
+  expect(SECTIONS.other(sketches!)).toBe(true);
 });
 
 test("posters sort by their color, and those without one come last", () => {

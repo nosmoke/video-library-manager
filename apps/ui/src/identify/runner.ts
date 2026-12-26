@@ -555,7 +555,8 @@ export function webCandidates(library: LibraryIndex): WebCandidate[] {
     if (titleId === null || file.role !== "main" || file.missing || library.ignored.has(id))
       continue;
     const title = library.titles.get(titleId);
-    if (title?.kind === "short" || title?.kind === "other")
+    // A person has already put the videos of a group together.
+    if (title?.kind === "short" || (title?.kind === "other" && file.type !== "episode"))
       single.push({ titleId, files: [[id, file]], isSeries: false });
     if (title?.kind !== "series" || title.isWeb) continue;
     const known = series.get(titleId);

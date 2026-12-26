@@ -38,7 +38,7 @@ const {
   stoppedIn,
 } = await import("../src/watching.ts");
 
-const title = (kind: "series" | "movie", name: string): TitleEntry =>
+const title = (kind: "series" | "movie" | "other", name: string): TitleEntry =>
   unpackTitle(
     packTitle({ kind, name, genres: [], userFields: [], createdAt: 0 } as unknown as Parameters<
       typeof packTitle
@@ -299,6 +299,33 @@ test("a web series without numbers is continued too", () => {
   const web = { ...library, files: videos };
   const [found] = continueWatching(web, items({ title_show: { "f:a": 5 } }), noDiscs);
   expect(found).toMatchObject({ target: show, next: { id: "b" } });
+});
+
+test("a group of different videos plays one after the other, and is watched once all are", () => {
+  const group: LibraryIndex = {
+    ...library,
+    titles: new Map([["film", title("other", "Dana Finch")]]),
+    files: new Map(
+      ["a", "b"].map((id) => [id, file({ titleId: "film", path: `${id}.mkv`, height: 480 })]),
+    ),
+  };
+  const played = (marks: ProfileItems) => {
+    commands(group, {
+      profile: { ref },
+      partners: [],
+      items: marks,
+      ready: true,
+      shared: {},
+      whole: noDiscs,
+    } as unknown as Watching).playItem(film);
+    return play.mock.lastCall![0] as object;
+  };
+  const some = items({ title_film: { "f:a": 5 } });
+  const all = items({ title_film: { "f:a": 5, "f:b": 6 } });
+  expect(played(new Map())).toMatchObject({ file: { id: "a" } });
+  expect(played(some)).toMatchObject({ file: { id: "b" } });
+  expect(played(all)).toMatchObject({ file: { id: "a" } });
+  expect([some, all].map((marks) => isWatched(group, marks, film))).toEqual([false, true]);
 });
 
 test("an ignored episode is not the next one, and does not count as unwatched", () => {

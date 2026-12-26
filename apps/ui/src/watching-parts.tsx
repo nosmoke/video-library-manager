@@ -139,7 +139,8 @@ export function ItemActions({
   const resumes = stopped !== null && !isNext && canResume(player);
   // There is no button to resume on the website.
   const isSecond = can("play") && resumes;
-  const part = series && stopped ? `${partLabel(library, stopped.file)} ` : "";
+  const part =
+    stopped && stopped.file.type === "episode" ? `${partLabel(library, stopped.file)} ` : "";
   const toggles = [
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
     ["Favorite", ICONS.star, item?.favoriteAt != null, act.toggleFavorite],

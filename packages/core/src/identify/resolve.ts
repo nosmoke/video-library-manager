@@ -228,11 +228,12 @@ export function withoutDetails(title: Title, now: number): Title {
 export async function namedTitle(
   fields: Pick<Title, "kind" | "name" | "year" | "performer" | "source"> & Partial<Title>,
   role: FileRole,
-  fileId: string,
+  /** Null for several videos that share a page. */
+  fileId: string | null,
   catalog: TitleFinder,
   now: number,
 ): Promise<{ titleId: string; newTitle: Title | null }> {
-  const alone = standsAlone(fields.kind, role);
+  const alone = fileId !== null && standsAlone(fields.kind, role);
   const known = alone ? undefined : catalog.withName(fields, fields.name);
   if (known) return { titleId: known, newTitle: null };
   return {

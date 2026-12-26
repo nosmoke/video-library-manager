@@ -2,6 +2,7 @@ import {
   isDiscOnly,
   isFilmSeries,
   isMusicGroup,
+  videosIn,
   type FilmSeries,
   type Item,
   type MusicGroup,
@@ -62,7 +63,7 @@ export function subtitle(item: Item): string {
     item.performer,
     item.year,
     item.kind === "series" && item.seasons > 0 && plural(item.seasons, "season"),
-    item.isWeb && item.seasons === 0 && item.unnumbered > 0 && plural(item.unnumbered, "video"),
+    item.seasons === 0 && videosIn(item) > 0 && plural(videosIn(item), "video"),
     item.kind === null && "Not identified",
   ]
     .filter(Boolean)
