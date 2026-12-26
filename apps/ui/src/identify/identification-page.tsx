@@ -18,6 +18,7 @@ import { updateLocalSettings, useLocalSettings } from "../local-settings.ts";
 import { native, openLink } from "../platform.ts";
 import { href } from "../route.ts";
 import { identifier, useRunnerState } from "./identifier.ts";
+import { plural } from "../text.ts";
 import { asIdentifyError, type Reason } from "./problem.ts";
 import { unidentified } from "./runner.ts";
 import { changeSharedSettings, useSharedSettings } from "../shared-settings.ts";
@@ -44,6 +45,7 @@ const WORKING = {
   refreshing: "Updating titles",
   listing: "Looking for web series in YouTube",
   scoring: "Looking up scores and awards",
+  trailers: "Looking for trailers",
 };
 
 type Model = LocalSettings["identification"]["model"];
@@ -87,6 +89,10 @@ export function IdentificationPage() {
     const known = ids.flatMap((id) => whole.omdb.get(id) ?? []);
     return { all: ids.length, checked: known.length, found: known.filter(hasScore).length };
   }, [whole]);
+  const withTrailer = useMemo(
+    () => [...whole.trailers.values()].filter(({ ids }) => ids.length > 0).length,
+    [whole],
+  );
   const toReview = useMemo(
     () =>
       [...library.files].filter(
@@ -322,9 +328,10 @@ export function IdentificationPage() {
       <p>
         Optional, and free. With a key of your own, the app finds the playlist or channel of each
         web series, and its page shows the title and date of every video, also of those that you do
-        not have. Turn on YouTube Data API v3 in a Google Cloud project, create an API key there,
-        and restrict the key to that API. It is saved in your library, so your other devices can use
-        it too.
+        not have. It also searches for the trailers that TMDB lacks, and replaces those that stop
+        playing before you notice. Turn on YouTube Data API v3 in a Google Cloud project, create an
+        API key there, and restrict the key to that API. It is saved in your library, so your other
+        devices can use it too.
       </p>
       <div className="buttons">
         <button
@@ -348,11 +355,17 @@ export function IdentificationPage() {
           identifier.youtubeChanged();
         }}
       />
+      {withTrailer > 0 && (
+        <p>
+          {plural(withTrailer, "title")} without a trailer file {withTrailer === 1 ? "has" : "have"}{" "}
+          one from YouTube.
+        </p>
+      )}
       {youtubeProblem && settings?.youtubeKey && <p role="alert">{youtubeProblem}</p>}
       <p className="hint">
-        Only the names of web series are sent to YouTube, and nothing from YouTube goes to Claude.
-        What YouTube says is kept in your library for 30 days at most, and fetched again before
-        that. By saving a key you agree to{" "}
+        Only the names of web series, and the names and years of titles without a trailer, are sent
+        to YouTube, and nothing from YouTube goes to Claude. What YouTube says is kept in your
+        library for 30 days at most, and fetched again before that. By saving a key you agree to{" "}
         <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">
           YouTube’s terms
         </a>{" "}

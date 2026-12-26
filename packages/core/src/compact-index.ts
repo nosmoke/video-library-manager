@@ -39,6 +39,8 @@ export const indexShardSchema = z.looseObject({
   films: z.record(z.string(), z.string()).default({}),
   /** What OMDb says about each title, by its ID; see packOmdb. Only the index has it. */
   omdb: z.record(z.string(), z.string()).default({}),
+  /** The trailers in YouTube of each title, by its ID; see packTrailers. Only the index has them. */
+  trailers: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
 });
 export type IndexShard = z.infer<typeof indexShardSchema>;
