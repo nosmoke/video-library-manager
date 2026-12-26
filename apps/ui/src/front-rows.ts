@@ -29,6 +29,7 @@ export const HOME_SECTIONS: SectionId[] = [
   "web-series",
   "stand-up",
   "music",
+  "musicals",
   "shorts",
   "home-videos",
   "other",

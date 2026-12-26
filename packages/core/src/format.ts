@@ -323,6 +323,11 @@ export const titleSchema = z.looseObject({
    * reason.
    */
   isConcert: z.boolean().default(false),
+  /**
+   * For a movie: a recorded musical on a stage, so it is in Staged musicals and not in Movies. A mark
+   * for the same reason. No movie is this and a concert.
+   */
+  isMusical: z.boolean().default(false),
   /** The name to show. */
   name: z.string().min(1),
   originalName: z.string().nullable().default(null),

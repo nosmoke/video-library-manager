@@ -47,6 +47,7 @@ const NO_FILTER: Filter = { types: [], genres: [], languages: [], folders: [] };
 
 /** What a limit cannot tell apart, or what is shown together. */
 const TOGETHER: Partial<Record<TitleKind, string>> = {
+  movie: "Movies and staged musicals",
   series: "TV and web series",
   "music-video": "Music videos and concerts",
 };

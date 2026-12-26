@@ -39,6 +39,8 @@ export interface Item {
   isWeb: boolean;
   /** A recorded concert, which is of the kind "movie". */
   isConcert: boolean;
+  /** A recorded musical on a stage, which is of the kind "movie". */
+  isMusical: boolean;
   /** Music without a picture: none of its files is a video. */
   isAudioOnly: boolean;
   performer: string | null;
@@ -153,6 +155,7 @@ function fileItem(file: CatalogFile): Item {
     kind: null,
     isWeb: false,
     isConcert: false,
+    isMusical: false,
     isAudioOnly: isAudioFile(file.path),
     performer: null,
     album: null,
@@ -221,9 +224,11 @@ function titleItem(
     otherNames: otherNamesOf(title),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
-    isConcert: title.kind === "movie" && title.isConcert,
+    isConcert: title.kind === "movie" && title.isConcert && !title.isMusical,
+    isMusical: title.kind === "movie" && title.isMusical,
     isAudioOnly: main.length > 0 && main.every(({ path }) => isAudioFile(path)),
-    performer: title.performer,
+    // What was a concert before keeps its performer, for when a person moves it back.
+    performer: title.isMusical ? null : title.performer,
     album: title.album || null,
     albumYear: title.albumYear,
     year: title.year,

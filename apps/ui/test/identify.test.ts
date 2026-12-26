@@ -99,7 +99,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     setWebSeries: () => Promise.resolve(),
     saveGrouped: () => Promise.resolve(),
     askConcerts: () => Promise.resolve([]),
-    setConcerts: () => Promise.resolve(),
+    placeMovies: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
     saveNames: () => Promise.resolve(),
     saveNewTitles: () => Promise.resolve(),
@@ -1086,16 +1086,17 @@ test("the search for web series is repeated when it did not finish, and not when
   expect(ask).not.toHaveBeenCalled();
 });
 
-test("concerts are found among the movies once, and only the certain ones are moved", async () => {
+test("concerts and staged musicals are found once, and only the certain ones are moved", async () => {
   const askConcerts = vi.fn<Backend["askConcerts"]>(() =>
     Promise.resolve([
-      { n: 1, performer: "The Lanterns", confidence: 0.95 },
-      { n: 2, performer: null, confidence: 0.4 },
+      { n: 1, isMusical: true, performer: null, confidence: 0.9 },
+      { n: 2, isMusical: false, performer: "The Lanterns", confidence: 0.95 },
+      { n: 3, isMusical: true, performer: null, confidence: 0.4 },
     ]),
   );
-  const setConcerts = vi.fn<Backend["setConcerts"]>(() => Promise.resolve());
+  const placeMovies = vi.fn<Backend["placeMovies"]>(() => Promise.resolve());
   const concertsChecked = vi.fn<Backend["concertsChecked"]>(() => Promise.resolve());
-  const { backend } = fakeBackend({ askConcerts, setConcerts, concertsChecked });
+  const { backend } = fakeBackend({ askConcerts, placeMovies, concertsChecked });
   const { settings } = backend;
   backend.settings = async () => ({ ...(await settings()), findConcerts: true });
   askConcerts.mockRejectedValueOnce(new IdentifyError("claude-limit", "wait"));
@@ -1108,6 +1109,7 @@ test("concerts are found among the movies once, and only the certain ones are mo
       one: file("Lanterns Live/cd1.mkv", { titleId: "l" }),
       story: file("The Lanterns Story.mkv", { titleId: "s" }),
       known: file("Known.mkv", { titleId: "k" }),
+      musical: file("Musical.mkv", { titleId: "m" }),
       short: file("Lamp.mkv", { titleId: "lamp" }),
       junk: file("Junk.mkv", { titleId: "j" }),
       trailer: file("T-trailer.mkv", { titleId: "t", role: "trailer" }),
@@ -1116,7 +1118,9 @@ test("concerts are found among the movies once, and only the certain ones are mo
       h: title("Harbor"),
       l: title("Live"),
       s: title("Story"),
+      // Staged musicals were concerts before 0.9.45.
       k: title("Known", { isConcert: true }),
+      m: title("Musical", { isMusical: true }),
       lamp: title("Lamp", { kind: "short" }),
       j: title("Junk"),
       t: title("T"),
@@ -1125,13 +1129,25 @@ test("concerts are found among the movies once, and only the certain ones are mo
   );
   runner.update(movies, false);
   await runner.start();
-  expect(setConcerts).not.toHaveBeenCalled();
+  expect(placeMovies).not.toHaveBeenCalled();
   expect(concertsChecked).not.toHaveBeenCalled();
   await runner.start();
   expect(askConcerts.mock.lastCall).toEqual([
-    ["Movies/Harbor.mkv", "Movies/Lanterns Live/cd1.mkv", "Movies/The Lanterns Story.mkv"],
+    [
+      "Movies/Harbor.mkv",
+      "Movies/Known.mkv",
+      "Movies/Lanterns Live/cd1.mkv",
+      "Movies/The Lanterns Story.mkv",
+    ],
   ]);
-  expect(setConcerts.mock.calls).toEqual([[new Map([["l", "The Lanterns"]])]]);
+  expect(placeMovies.mock.calls).toEqual([
+    [
+      new Map([
+        ["k", { place: "musicals", performer: null }],
+        ["l", { place: "concerts", performer: "The Lanterns" }],
+      ]),
+    ],
+  ]);
   expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 

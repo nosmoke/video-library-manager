@@ -530,14 +530,17 @@ export async function setFilmSeries(
   });
 }
 
-/** Moves titles to another section. What a person chose stays, unless a person asks. */
-async function moveTitles(
+/**
+ * Moves titles to another section, by their marks. What a person chose stays, unless a person asks.
+ * `changeOf` gives all of these marks.
+ */
+async function moveTitles<Mark extends "isWeb" | "isConcert" | "isMusical">(
   store: Store,
   titleIds: string[],
-  field: "isWeb" | "isConcert",
+  marks: readonly Mark[],
   kind: Title["kind"],
   by: "user" | "claude",
-  changeOf: (title: Title, id: string) => Partial<Title>,
+  changeOf: (title: Title, id: string) => Partial<Title> & Pick<Title, Mark>,
   now: number,
 ): Promise<void> {
   if (titleIds.length === 0) return;
@@ -550,10 +553,14 @@ async function moveTitles(
       const title = titleSchema.safeParse(record.data()).data;
       if (title?.kind !== kind) continue;
       const wanted = changeOf(title, record.id);
-      if (by === "claude" && (title[field] === wanted[field] || title.userFields.includes(field)))
+      if (
+        by === "claude" &&
+        (marks.every((mark) => title[mark] === wanted[mark]) ||
+          marks.some((mark) => title.userFields.includes(mark)))
+      )
         continue;
       const userFields =
-        by === "user" ? [...new Set([...title.userFields, field])] : title.userFields;
+        by === "user" ? [...new Set([...title.userFields, ...marks])] : title.userFields;
       const change = { ...wanted, userFields, updatedAt: now };
       transaction.update(record.ref, change);
       index.title(record.id, { ...title, ...change });
@@ -569,28 +576,36 @@ export const setWebSeries = (
   isWeb: boolean,
   by: "user" | "claude",
   now = Date.now(),
-): Promise<void> => moveTitles(store, titleIds, "isWeb", "series", by, () => ({ isWeb }), now);
+): Promise<void> => moveTitles(store, titleIds, ["isWeb"], "series", by, () => ({ isWeb }), now);
+
+/** Where a movie is shown: the concerts are in Music videos. */
+export type MoviePlace = "movies" | "concerts" | "musicals";
+/** What says so. A person decides them together. */
+export const MOVIE_MARKS = ["isConcert", "isMusical"] as const;
 
 /**
- * Moves movies between Movies and the concerts in Music videos, by title with the performer. Null
- * keeps the performer that is known, and so does everything that Claude says about one.
+ * Moves movies between Movies, the concerts in Music videos and Staged musicals, by title with the
+ * performer. Null keeps the performer that is known, and so does everything that Claude says about one.
  */
-export const setConcerts = (
+export const placeMovies = (
   store: Store,
-  concerts: ReadonlyMap<string, string | null>,
-  isConcert: boolean,
+  movies: ReadonlyMap<string, { place: MoviePlace; performer: string | null }>,
   by: "user" | "claude",
   now = Date.now(),
 ): Promise<void> =>
   moveTitles(
     store,
-    [...concerts.keys()],
-    "isConcert",
+    [...movies.keys()],
+    MOVIE_MARKS,
     "movie",
     by,
     ({ performer }, id) => {
-      const named = concerts.get(id) ?? null;
-      return { isConcert, performer: by === "user" ? (named ?? performer) : (performer ?? named) };
+      const { place, performer: named } = movies.get(id)!;
+      return {
+        isConcert: place === "concerts",
+        isMusical: place === "musicals",
+        performer: by === "user" ? (named ?? performer) : (performer ?? named),
+      };
     },
     now,
   );

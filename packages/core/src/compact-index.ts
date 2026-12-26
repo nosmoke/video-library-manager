@@ -86,6 +86,8 @@ export interface TitleEntry {
   isWeb: boolean;
   /** A movie that is a recorded concert. */
   isConcert: boolean;
+  /** A movie that is a recorded musical on a stage. */
+  isMusical: boolean;
   /**
    * The playlist or channel in YouTube, or "" when a person wants none. A number says how many of its
    * videos there were when none was found, and null that nobody looked.
@@ -185,6 +187,7 @@ export function packTitle(title: Title): string {
     title.picture && (PICTURE_STATES.indexOf(title.picture.state) || null),
     title.episodeNames,
     title.minimumAge === null && isRatedByHand(title) ? 1 : null,
+    title.isMusical ? 1 : null,
   ]);
 }
 
@@ -222,6 +225,7 @@ export function unpackTitle(packed: string): TitleEntry {
     albumYear: number(at(23)),
     isWeb: at(21) === 1,
     isConcert: at(24) === 1,
+    isMusical: at(32) === 1,
     youtube: text(at(22)) ?? number(at(22)),
     tvdb: text(at(27)) ?? number(at(27)),
     picture: pictureOf(number(at(28)), number(at(29))),

@@ -34,7 +34,7 @@ export const cases: Case[] = readFileSync(new URL("names.tsv", import.meta.url),
     };
   });
 
-const STORED_AS: Record<string, string> = { web: "series", concert: "movie" };
+const STORED_AS: Record<string, string> = { web: "series", concert: "movie", musical: "movie" };
 
 export type Verdict = "right" | "wrong" | "asks";
 
@@ -47,6 +47,7 @@ export function judge(expected: Case, answer: Answer, link: FileLink): Verdict {
     answer.kind === (STORED_AS[expected.kind] ?? expected.kind) &&
     (answer.web === true) === (expected.kind === "web") &&
     (answer.concert === true) === (expected.kind === "concert") &&
+    (answer.musical === true) === (expected.kind === "musical") &&
     (expected.role === "*" ? answer.role !== "main" : answer.role === expected.role) &&
     (expected.titles[0] === "*" ||
       expected.titles.some((title) => given.includes(normalizeName(title)))) &&

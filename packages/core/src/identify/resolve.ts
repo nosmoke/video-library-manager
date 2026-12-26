@@ -281,7 +281,8 @@ export async function placeItem(
         : "series"
       : answer.kind;
   const isWeb = kind === "series" && answer.web === true;
-  const isConcert = kind === "movie" && answer.concert === true;
+  const isMusical = kind === "movie" && answer.musical === true;
+  const isConcert = kind === "movie" && answer.concert === true && !isMusical;
   const performer =
     kind === "stand-up" || kind === "music-video" || isConcert ? (answer.performer ?? null) : null;
 
@@ -296,6 +297,7 @@ export async function placeItem(
       newTitle.performer = performer;
       newTitle.isWeb = isWeb;
       newTitle.isConcert = isConcert;
+      newTitle.isMusical = isMusical;
     }
   }
   if (!titleId) {
@@ -304,6 +306,7 @@ export async function placeItem(
       kind,
       isWeb,
       isConcert,
+      isMusical,
       name: (alone && answer.label) || answer.title,
       year: answer.year ?? null,
       performer,

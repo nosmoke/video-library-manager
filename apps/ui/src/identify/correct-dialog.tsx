@@ -4,6 +4,7 @@ import {
   FILE_ROLES,
   TITLE_KINDS,
   CONCERT_LABEL,
+  MUSICAL_LABEL,
   WEB_SERIES_LABEL,
   createTmdb,
   createTvmaze,
@@ -34,15 +35,16 @@ import { asIdentifyError } from "./problem.ts";
 import {
   correctFiles,
   removeIfUnused,
-  setConcerts,
+  placeMovies,
   setWebSeries,
   takeMarksAlong,
+  MOVIE_MARKS,
   type Store,
   type Target,
 } from "./save.ts";
 import { useSharedSettings } from "../shared-settings.ts";
 
-export const KIND_NAMES: Record<TitleKind, string> = {
+const KIND_NAMES: Record<TitleKind, string> = {
   movie: "Movie",
   series: "TV series",
   short: "Short film",
@@ -66,31 +68,36 @@ const TMDB_TYPE: Partial<Record<TitleKind, TmdbType>> = {
   series: "tv",
 };
 
-/** Web series are stored as series and concerts as movies, but a person chooses between them. */
+/** Web series are stored as series, concerts and staged musicals as movies, but a person chooses between them. */
 const WEB = "web-series";
 const CONCERT = "concert";
-type KindChoice = TitleKind | typeof WEB | typeof CONCERT;
+const MUSICAL = "musical";
+type KindChoice = TitleKind | typeof WEB | typeof CONCERT | typeof MUSICAL;
 const KIND_CHOICES = TITLE_KINDS.flatMap((kind): KindChoice[] =>
-  kind === "series" ? [kind, WEB] : kind === "music-video" ? [kind, CONCERT] : [kind],
+  kind === "series" ? [kind, WEB] : kind === "music-video" ? [kind, CONCERT, MUSICAL] : [kind],
 );
 const CHOICE_NAMES: Record<KindChoice, string> = {
   ...KIND_NAMES,
   [WEB]: WEB_SERIES_LABEL,
   [CONCERT]: CONCERT_LABEL,
+  [MUSICAL]: MUSICAL_LABEL,
 };
 
 /** How a choice is stored. */
-type Stored = Pick<TitleEntry, "kind" | "isWeb" | "isConcert">;
+type Stored = Pick<TitleEntry, "kind" | "isWeb" | "isConcert" | "isMusical">;
 const storedAs = (choice: KindChoice): Stored => ({
-  kind: choice === WEB ? "series" : choice === CONCERT ? "movie" : choice,
+  kind: choice === WEB ? "series" : choice === CONCERT || choice === MUSICAL ? "movie" : choice,
   isWeb: choice === WEB,
   isConcert: choice === CONCERT,
+  isMusical: choice === MUSICAL,
 });
-const choiceOf = ({ kind, isWeb, isConcert }: Stored): KindChoice =>
-  isWeb ? WEB : isConcert ? CONCERT : kind;
-/** The mark that a person decides with this kind, if any. */
-const markOf = (kind: TitleKind) =>
-  kind === "series" ? ["isWeb"] : kind === "movie" ? ["isConcert"] : [];
+const choiceOf = ({ kind, isWeb, isConcert, isMusical }: Stored): KindChoice =>
+  isWeb ? WEB : isMusical ? MUSICAL : isConcert ? CONCERT : kind;
+/** What a title is, in the words of this dialog. */
+export const kindNameOf = (title: Stored): string => CHOICE_NAMES[choiceOf(title)];
+/** The marks that a person decides with this kind. */
+const marksOf = (kind: TitleKind): string[] =>
+  kind === "series" ? ["isWeb"] : kind === "movie" ? [...MOVIE_MARKS] : [];
 
 type Choice =
   | { from: "library"; id: string; title: TitleEntry }
@@ -170,7 +177,7 @@ async function targetFor(
   for (const [id, title] of library.titles) catalog.add(id, title);
   const now = Date.now();
   if (choice.from === "typed") {
-    const userFields = ["name", "year", "performer", ...markOf(typed.kind)];
+    const userFields = ["name", "year", "performer", ...marksOf(typed.kind)];
     const fields = { ...typed, source: "user" as const, userFields };
     return { ...(await namedTitle(fields, role, fileId, catalog, now)), episodes: null };
   }
@@ -192,7 +199,8 @@ async function targetFor(
   newTitle.performer = typed.performer;
   newTitle.isWeb = typed.isWeb;
   newTitle.isConcert = typed.isConcert;
-  newTitle.userFields = markOf(typed.kind);
+  newTitle.isMusical = typed.isMusical;
+  newTitle.userFields = marksOf(typed.kind);
   return {
     titleId: await titleIdFor(details),
     newTitle,
@@ -234,7 +242,7 @@ export function CorrectDialog({
   const [kindChoice, setKind] = useState<KindChoice>(
     asSeries ? WEB : current ? choiceOf(current) : "movie",
   );
-  const { kind, isWeb, isConcert } = storedAs(kindChoice);
+  const { kind, isWeb, isConcert, isMusical } = storedAs(kindChoice);
   const performs = kind === "music-video" || kind === "stand-up" || isConcert;
   const roles = new Set(fileIds.map((id) => library.files.get(id)?.role ?? "main"));
   // A series with its trailers, for example: each file stays what it is.
@@ -292,6 +300,7 @@ export function CorrectDialog({
         kind,
         isWeb,
         isConcert,
+        isMusical,
         name: name.trim(),
         year: numberOrNull(year),
         performer: (performs && performer.trim()) || null,
@@ -326,9 +335,14 @@ export function CorrectDialog({
         known?.kind === "movie" &&
         // A trailer says nothing about where its movie belongs.
         (role ?? "main") === "main" &&
-        (known.isConcert !== isConcert || (typed.performer ?? known.performer) !== known.performer)
-      )
-        await setConcerts(store, new Map([[target.titleId, typed.performer]]), isConcert, "user");
+        (known.isConcert !== isConcert ||
+          known.isMusical !== isMusical ||
+          (typed.performer ?? known.performer) !== known.performer)
+      ) {
+        const place = isMusical ? "musicals" : isConcert ? "concerts" : "movies";
+        const { performer: named } = typed;
+        await placeMovies(store, new Map([[target.titleId, { place, performer: named }]]), "user");
+      }
       if (kind === "series") {
         // Of videos that had a page each; a series that was wrong keeps its marks by episode.
         const from = fileIds.flatMap((id): [string, string][] => {

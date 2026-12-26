@@ -68,6 +68,8 @@ const answerSchema = z.object({
   web: z.boolean().optional(),
   /** Only for a movie: it is a recorded concert. */
   concert: z.boolean().optional(),
+  /** Only for a movie: it is a recorded musical on a stage. */
+  musical: z.boolean().optional(),
   role: z.enum(FILE_ROLES),
   title: text,
   originalTitle: text.optional(),
@@ -99,6 +101,7 @@ const jsonSchema = (more: Record<string, unknown>) => ({
           kind: { enum: [...TITLE_KINDS] },
           web: { type: "boolean" },
           concert: { type: "boolean" },
+          musical: { type: "boolean" },
           role: { enum: [...FILE_ROLES] },
           title: { type: "string" },
           originalTitle: { type: "string" },
@@ -129,10 +132,13 @@ export const RETRY_JSON_SCHEMA = jsonSchema({ choice: { type: "string" } });
 export const WEB_SERIES = `A web series is a series of videos made for the internet and shown on a channel such as one on YouTube or on the makers' own site, for example Epic Rap Battles of History or How It Should Have Ended. Each of its videos is an episode with role "main", even when it is about a movie, retells it or parodies its trailer. Videos of one web series often share a folder or a part of their names, such as "Name - Subject" or "Subject by Name". A series made for television or for a streaming service such as Netflix is not a web series.`;
 
 /** What a concert is, for every question about them. */
-export const CONCERT = `A concert is a recording of music that is performed, as a whole show or most of one: a concert, a tour, a festival, an orchestra, a session such as MTV Unplugged or one in a studio without an audience, or an opera, ballet or musical on a stage. A film made mostly of a band or singer performing or rehearsing is a concert too, even with some interviews or a story around it. Not concerts are a documentary that tells about musicians, and a feature film with actors that tells a story, even one full of music, such as Bohemian Rhapsody or the movie version of a musical or an opera.`;
+export const CONCERT = `A concert is a recording of music that is performed, as a whole show or most of one: a concert, a tour, a festival, an orchestra, a session such as MTV Unplugged or one in a studio without an audience, or an opera or ballet on a stage. A film made mostly of a band or singer performing or rehearsing is a concert too, even with some interviews or a story around it. Not concerts are a musical on a stage, a documentary that tells about musicians, and a feature film with actors that tells a story, even one full of music, such as Bohemian Rhapsody or the movie version of a musical or an opera.`;
 
-/** When `CONCERT` last changed, to look through the movies again that were looked through before. */
-export const CONCERT_CHANGED_AT = Date.UTC(2026, 11, 25, 11);
+/** What a staged musical is, for every question about them. */
+export const STAGED_MUSICAL = `A staged musical is a recording of a musical that is performed on a stage, as a whole show or most of one, for example Hamilton (2020) or a filmed Broadway or West End production. A musical performed in a concert hall or live for television, such as an anniversary concert of Les Misérables, is a staged musical too, and so is one for children. Not staged musicals are the movie version of a musical, such as Les Misérables (2012), an opera or a ballet, a play without songs, and a concert with songs from several musicals.`;
+
+/** When `CONCERT` or `STAGED_MUSICAL` last changed, to look through the movies again that were looked through before. */
+export const CONCERT_CHANGED_AT = Date.UTC(2026, 11, 26, 17);
 
 export const INSTRUCTIONS = `You identify the videos of a personal library from their file and folder names.
 
@@ -141,7 +147,7 @@ The message is a JSON array. Each entry has "n" and "path". "episodes" means the
 Return exactly one item for every entry, with the same "n":
 
 - kind: what the video is, or for an extra, what it belongs to.
-  - movie: a feature film, including documentaries and whole concerts
+  - movie: a feature film, including documentaries, whole concerts and staged musicals
   - series: anything with episodes, including miniseries, anime and web series
   - short: a short film that stands alone, and is not one of a web series
   - music-video: one song, official or live; a whole concert is a movie
@@ -151,6 +157,7 @@ Return exactly one item for every entry, with the same "n":
   A path that ends in .m4a is music without a picture. Its kind is always music-video and its role "main". The title is the name of the song, without the number of the track, and the performer is often the name of a folder.
 - web: true for a web series, and left out for everything else. ${WEB_SERIES}
 - concert: true for a movie that is a concert, and left out for everything else. ${CONCERT}
+- musical: true for a movie that is a staged musical, and left out for everything else. ${STAGED_MUSICAL}
 - role: "main" for the video itself, including other cuts and copies. Otherwise the kind of extra: trailer (also teasers and TV spots), featurette, behind-the-scenes (also making-of), deleted-scene, or other-extra (interviews, bloopers, samples).
 - title: the official title without year, quality or release group. For a series, the name of the series and not of the episode, and exactly the same one for all its videos. For an extra, the title of the movie or series it belongs to. For a music video, the name of the song. For stand-up, the name of the special. Give the English title when there is a well-known one, and otherwise the original.
 - originalTitle: the title in its original language and script, only if it differs from title.
@@ -197,13 +204,17 @@ export function retryQuestionFor(retries: Retry[]): string {
   return JSON.stringify(
     retries.map(
       (
-        { item, previous: { kind, web, concert, role, title, originalTitle, year }, choices = [] },
+        {
+          item,
+          previous: { kind, web, concert, musical, role, title, originalTitle, year },
+          choices = [],
+        },
         n,
       ) => ({
         n,
         path: pathOf(item.files[0]!),
         ...(item.isSeries ? { episodes: item.files.length } : {}),
-        previous: { kind, web, concert, role, title, originalTitle, year },
+        previous: { kind, web, concert, musical, role, title, originalTitle, year },
         ...(choices.length > 0 ? { choices } : {}),
       }),
     ),

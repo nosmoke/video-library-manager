@@ -5,13 +5,14 @@ import { AWARDS, awardsIn, type OmdbFacts } from "./omdb-facts.ts";
 import { languageName, SOUNDS, trackLanguages, trackSounds } from "./tracks.ts";
 
 export const SECTIONS = {
-  movies: (item: Item) => item.kind === "movie" && !item.isConcert,
+  movies: (item: Item) => item.kind === "movie" && !item.isConcert && !item.isMusical,
   series: (item: Item) => item.kind === "series" && !item.isWeb,
   "web-series": (item: Item) => item.isWeb,
   shorts: (item: Item) => item.kind === "short",
   /** The titles that have trailers, so that a trailer leads to its movie. */
   trailers: (item: Item) => item.trailers > 0,
   music: (item: Item) => item.kind === "music-video" || item.isConcert,
+  musicals: (item: Item) => item.isMusical,
   "stand-up": (item: Item) => item.kind === "stand-up",
   "home-videos": (item: Item) => item.kind === "home-video",
   other: (item: Item) => item.kind === "other" || item.kind === null,
@@ -29,14 +30,19 @@ export const KIND_LABELS: Record<TitleKind, string> = {
 };
 export const WEB_SERIES_LABEL = "Web series";
 export const CONCERT_LABEL = "Concert";
+export const MUSICAL_LABEL = "Staged musical";
 
 /** What an item is, for people. */
 export const kindLabel = ({
   kind,
   isWeb,
   isConcert,
-}: Pick<Item, "kind" | "isWeb" | "isConcert">): string | null =>
-  isWeb ? WEB_SERIES_LABEL : isConcert ? CONCERT_LABEL : kind && KIND_LABELS[kind];
+  isMusical,
+}: Pick<Item, "kind" | "isWeb" | "isConcert" | "isMusical">): string | null => {
+  if (isWeb) return WEB_SERIES_LABEL;
+  if (isMusical) return MUSICAL_LABEL;
+  return isConcert ? CONCERT_LABEL : kind && KIND_LABELS[kind];
+};
 
 /**
  * What the height says about the quality. Wide movies are cut at the top and
