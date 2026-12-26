@@ -27,6 +27,7 @@ import {
   type OmdbFound,
   packTitle,
   parseEpisode,
+  isWider,
   reviewByName,
   SETTLED_BY_NAME,
   profileItemSchema,
@@ -398,13 +399,16 @@ export type Numbered = EpisodeNumber & {
   titleId: string;
   episodeEnd?: number;
   reason?: NonNullable<NamedPlace["reason"]>;
+  /** Only adds episodes to the one that a person confirmed. Without it, their videos stay. */
+  isAddition?: boolean;
 };
 
 /** Writes needed for one call of saveNumbers, at most, with the marks of a few profiles. */
 export const writesForNumbers = (files: number): number => writesFor(files, 0) + 8;
 
 /**
- * Saves the places of episodes that follow from their names, but never over a person's. What was
+ * Saves the places of episodes that follow from their names, but never over a person's, except to
+ * add episodes to it. What was
  * watched stays with its video.
  */
 export async function saveNumbers(
@@ -436,21 +440,30 @@ export async function saveNumbers(
       const index = new IndexChanges();
       const places = new Map<string, Pick<VideoFile, "season" | "episode" | "episodeEnd">>();
       const next = new Map<string, VideoFile>();
-      for (const { fileId, titleId, season, episode, episodeEnd = null, reason = null } of part) {
+      for (const {
+        fileId,
+        titleId,
+        season,
+        episode,
+        episodeEnd = null,
+        reason = null,
+        isAddition = false,
+      } of part) {
         const file = files.get(fileId);
         if (!file) continue;
-        if (file.titleId !== titleId || file.identifiedBy === "user") {
+        const place = { season, episode, episodeEnd };
+        const isOpen = isAddition ? isWider(file, place) : file.identifiedBy !== "user";
+        if (file.titleId !== titleId || !isOpen) {
           // The index did not know. Bring that up to date, or this is tried at every start.
           index.file(fileId, file);
           continue;
         }
-        const place = { season, episode, episodeEnd };
         const change = {
           ...place,
-          ...(reason === "other-name" || reason === "unsure"
+          ...(isAddition || reason === "other-name" || reason === "unsure"
             ? {}
             : { confidence: Math.max(file.confidence ?? 0, TITLE_CONFIDENCE) }),
-          ...reviewByName(file, reason),
+          ...(isAddition ? {} : reviewByName(file, reason)),
           updatedAt: now,
         };
         transaction.set(at(store, "files", fileId), change, { merge: true });

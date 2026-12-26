@@ -39,8 +39,11 @@ export interface NamedVideo {
   /** The numbers that it has now. They are a hint where several episodes have one name. */
   season: number | null;
   episode: number | null;
+  episodeEnd?: number | null;
   /** Tells whether it has one chapter of a story or all of them. */
   durationSeconds?: number | null;
+  /** A person said which episode it is. */
+  isByHand?: boolean;
 }
 
 export interface NamedPlace extends EpisodeNumber {
@@ -49,6 +52,7 @@ export interface NamedPlace extends EpisodeNumber {
    * Null when the name and the numbers agree, or when there are no numbers in the file name.
    * "unsure" when only the beginning of the listed name is in the file name, or when that is the
    * name of a whole story and the length does not tell whether all of its chapters are there.
+   * "other-name" also when that is so for one of the episodes in a file.
    */
   reason: Extract<ReviewReason, "other-number" | "other-name" | "unsure"> | null;
 }
@@ -419,6 +423,21 @@ export function changeByName(file: Placed, place: NamedPlace): NamedPlace | null
   return file.needsReview ? null : place;
 }
 
+/** Whether `place` only adds episodes to the one that a video has. */
+export function isWider(
+  file: Pick<VideoFile, "season" | "episode" | "episodeEnd">,
+  { season, episode, episodeEnd }: Pick<NamedPlace, "season" | "episode" | "episodeEnd">,
+): boolean {
+  return (
+    file.episode !== null &&
+    file.episodeEnd === null &&
+    episodeEnd !== null &&
+    file.season === season &&
+    file.episode >= episode &&
+    file.episode <= episodeEnd
+  );
+}
+
 /** Whether a person has to look at a video, after its name was compared. */
 export function reviewByName(
   { needsReview, reviewReason }: Pick<VideoFile, "needsReview" | "reviewReason">,
@@ -432,12 +451,20 @@ export function reviewByName(
 /** Several episodes in a row. */
 type Run = EpisodeNumber & { episodeEnd: number };
 
-/** A story in several episodes: "The Mill: Chapter One", "The Mill: Chapter Two" and so on. */
-interface Story extends Run {
-  /** Minutes of the longest chapter and of all together, or null when one is not known. */
+/** Minutes of the longest episode and of all together, or null when one is not known. */
+interface Minutes {
   longest: number | null;
   total: number | null;
 }
+
+function minutesOf(episodes: readonly EpisodeInfo[]): Minutes {
+  const minutes = episodes.map(({ runtimeMinutes }) => runtimeMinutes || null);
+  if (!minutes.every((each) => each !== null)) return { longest: null, total: null };
+  return { longest: Math.max(...minutes), total: minutes.reduce((sum, each) => sum + each, 0) };
+}
+
+/** A story in several episodes: "The Mill: Chapter One", "The Mill: Chapter Two" and so on. */
+type Story = Run & Minutes;
 
 /** "The Mill: Chapter One", "The Mill, Part 1", "The Mill (1)". */
 const CHAPTER = /^(.+?)[\s:,;(–—-]+(?:(?:part|pt|chapter|episode)\b[\s.:]*|(?<=\())(\w+)\)?$/i;
@@ -464,16 +491,13 @@ function storiesOf(episodes: readonly EpisodeInfo[], shows: string[]): Map<strin
       story.push(next.one);
     }
     if (story.length < 2) continue;
-    const minutes = story.map(({ runtimeMinutes }) => runtimeMinutes || null);
-    const isKnown = minutes.every((each) => each !== null);
     found.set(plain, [
       ...(found.get(plain) ?? []),
       {
         season: one.season,
         episode: one.episode,
         episodeEnd: one.episode + story.length - 1,
-        longest: isKnown ? Math.max(...minutes) : null,
-        total: isKnown ? minutes.reduce((sum, each) => sum + each, 0) : null,
+        ...minutesOf(story),
       },
     ]);
   }
@@ -484,7 +508,7 @@ function storiesOf(episodes: readonly EpisodeInfo[], shows: string[]): Map<strin
 const LONGEST_STORY = 1.5;
 
 /** Whether a video is as long as a whole story or as one chapter. Null when that is not clear. */
-function lengthOf(video: NamedVideo, { longest, total }: Story): "story" | "chapter" | null {
+function lengthOf(video: NamedVideo, { longest, total }: Minutes): "story" | "chapter" | null {
   if (!video.durationSeconds || longest === null || total === null) return null;
   const minutes = video.durationSeconds / 60;
   if (minutes < (longest + total) / 2) return "chapter";
@@ -615,6 +639,51 @@ export function placesByName(
     );
   };
 
+  const airedOn = new Map<string, EpisodeInfo[]>();
+  for (const one of episodes)
+    if (one.airDate) airedOn.set(one.airDate, [...(airedOn.get(one.airDate) ?? []), one]);
+
+  /**
+   * The same when the list has another name for some of the parts: "The Mill - The Shed" where it
+   * has "The Mill" and "The Barn". Those must then be all that came out on that day, in the order
+   * of the file, and the length must not be that of a single episode.
+   */
+  const dayIn = (video: NamedVideo): Run | null => {
+    const { after, before } = titlesOf(video.path, shows);
+    const title = after ?? before;
+    if (title === null) return null;
+    const later = saysLater(video.path);
+    for (const between of BETWEEN) {
+      const parts = title.split(between).filter((part) => isTellingName(withoutShow(part, shows)));
+      if (parts.length < 2) continue;
+      const hits = parts.map((part) =>
+        matchesOf(part).filter((one) => isStrong(one) && one.isLater === later),
+      );
+      const runs = [...airedOn.values()].flatMap((day): Run[] => {
+        const all = day.toSorted((a, b) => a.episode - b.episode);
+        const [first] = all;
+        if (!first || first.season === 0 || all.length !== parts.length) return [];
+        const isRow = all.every(
+          (one, i) =>
+            one.season === first.season &&
+            one.episode === first.episode + i &&
+            byNumber.has(episodeKey(one)),
+        );
+        if (!isRow || lengthOf(video, minutesOf(all)) === "chapter") return [];
+        const named = hits.filter((found, i) =>
+          found.some(({ at, isTitle }) => isTitle && episodeKey(at) === episodeKey(all[i]!)),
+        );
+        // A part with the name of an episode of another day is not only another name.
+        const isOther = hits.some((found) => found.length > 0 && !named.includes(found));
+        if (isOther || named.length * 2 < parts.length) return [];
+        const { season, episode } = first;
+        return [{ season, episode, episodeEnd: episode + parts.length - 1 }];
+      });
+      if (runs.length > 0) return runs.length === 1 ? runs[0]! : null;
+    }
+    return null;
+  };
+
   const runsOf = (parts: string[], later: boolean): Run[] => {
     if (parts.length < 2) return [];
     const hits = parts.map((part) => {
@@ -739,6 +808,32 @@ export function placesByName(
     const one = closest(left) ?? closest(inSeason);
     if (one) places.set(id, { ...one.at, episodeEnd: null, reason: "other-number" });
     else if (otherwise) places.set(id, otherwise);
+  }
+
+  // Files with several episodes, of which the list has some under another name. No other video may
+  // be one of those.
+  const placed = videos.map((video) => {
+    const at = (video.isByHand ? null : places.get(video.id)) ?? video;
+    const { season, episode } = at;
+    const end = at.episodeEnd ?? null;
+    const keys = season === null || episode === null ? [] : keysOf({ season, episode, episodeEnd: end, reason: null }); // prettier-ignore
+    return { video, keys };
+  });
+  const days = placed.flatMap(({ video }) => {
+    const numbers = parseEpisode(video.path);
+    if (!numbers || numbers.episodeEnd !== null || places.get(video.id)?.episodeEnd) return [];
+    const run = dayIn(video);
+    return run ? [{ video, numbers, run, keys: keysOf({ ...run, reason: null }) }] : [];
+  });
+  for (const { video, numbers, run, keys } of days) {
+    // Another copy has the same names, so it gets the same episodes.
+    const copies = new Set(days.flatMap((one) => (one.keys[0] === keys[0] ? [one.video.id] : [])));
+    const isTaken = placed.some(
+      (other) => !copies.has(other.video.id) && other.keys.some((key) => keys.includes(key)),
+    );
+    if (isTaken) continue;
+    const isOwn = episodeKey(run) === episodeKey(numbers);
+    places.set(video.id, { ...run, reason: isOwn ? "other-name" : "other-number" });
   }
 
   // Two translations of the same names: enough of them agree with their numbers, and none is that

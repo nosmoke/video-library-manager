@@ -84,6 +84,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -108,6 +109,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     saveNames: () => Promise.resolve(),
     saveNewTitles: () => Promise.resolve(),
     namesChecked: () => Promise.resolve(),
+    pairsChecked: () => Promise.resolve(),
     webSeriesChecked: () => Promise.resolve(),
     save: (found) => {
       saved.push(...found.flatMap((item) => item.links.map(({ fileId }) => fileId)));
@@ -253,7 +255,7 @@ test("Claude reads a name again when TMDB has nothing that fits", async () => {
         country: "US",
         groupWebSeries: false,
         findCovers: false,
-        findConcerts: false, findNames: false,
+        findConcerts: false, findNames: false, findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -329,6 +331,7 @@ test("Claude checks the shows that TVmaze found, and an old series is renewed on
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -642,6 +645,7 @@ test("lists of film series are fetched when missing or old, and removed when not
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -697,6 +701,7 @@ test("what is only on disc gets a page, without asking Claude", async () => {
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -757,6 +762,7 @@ test("titles that an older version saved are looked up once more for what is mis
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: null,
@@ -932,6 +938,39 @@ test("names win over numbers once, and what a person decided stays", async () =>
   expect(episodes).toHaveBeenCalledTimes(2);
   await start({ confirmed, byHand, more: own("Mills 1x02 The Glass Barn.mkv", 1, 2) });
   expect(episodes).toHaveBeenCalledTimes(3);
+});
+
+test("a video that a person confirmed with one of its episodes gets the other too, once", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const pairsChecked = vi.fn<Backend["pairsChecked"]>(() => Promise.resolve());
+  const episodes = ["Otters on Watch", "Garden Party", "Snowball", "Moon at Noon"].map(
+    (name, i) => ({ season: 1, episode: i + 1, name, airDate: `2001-01-0${i < 2 ? 1 : 2}` }),
+  ) as Awaited<ReturnType<Backend["episodes"]>>;
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(episodes), saveNumbers, pairsChecked }); // prettier-ignore
+  const settings = await backend.settings();
+  let findPairs = true;
+  backend.settings = () => Promise.resolve({ ...settings, findPairs });
+  const byHand = (path: string, episode: number) =>
+    file(path, { titleId: "show", type: "episode", season: 1, episode, identifiedBy: "user" });
+  const start = async () => {
+    const runner = new Runner();
+    runner.connect(backend);
+    const files = {
+      one: byHand("Mills 1x01 Otter Rescue - Garden Party.mkv", 2),
+      // The person says that it is another episode than its name does.
+      other: byHand("Mills 1x02 Snowball - Moon at Noon.mkv", 9),
+    };
+    runner.update(library(files, { show: title("Mills", { kind: "series" }) }), false);
+    await runner.start();
+    expect(runner.getState().problem).toBeNull();
+  };
+  await start();
+  findPairs = false;
+  await start();
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "one", titleId: "show", season: 1, episode: 1, episodeEnd: 2, isAddition: true }],
+  ]);
+  expect(pairsChecked).toHaveBeenCalledTimes(1);
 });
 
 test("new videos follow the name of the episode, also in a folder that is known", async () => {
@@ -1932,6 +1971,7 @@ describe("OMDb", () => {
         findCovers: false,
         findConcerts: false,
         findNames: false,
+        findPairs: false,
         youtube: null,
         tvdb: null,
         omdb: { title: lookUp },
@@ -2188,6 +2228,7 @@ describe("trailers", () => {
           findCovers: false,
           findConcerts: false,
           findNames: false,
+          findPairs: false,
           youtube: hasKey ? youtube : null,
           tvdb: null,
           omdb: null,

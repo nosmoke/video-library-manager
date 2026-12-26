@@ -387,6 +387,37 @@ test("numbers found by an episode's title are saved, but never over a person's",
   expect(await save.readEpisodes(store, "nothing")).toEqual([]);
 });
 
+test("a video that a person confirmed only gets more episodes, and its mark counts for all", async () => {
+  const own = { titleId: "t", type: "episode", identifiedBy: "user", confidence: 1, season: 1 };
+  await addFile("pair", { ...own, episode: 2 });
+  await addFile("decided", { ...own, episode: 5 });
+  await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_t"), {
+    watched: { s1e2: 5, "f:pair": 5 }, updatedAt: 1,
+  }); // prettier-ignore
+  const files = new Map(
+    await Promise.all(
+      ["pair", "decided"].map(
+        async (id) => [id, entryOf(fileSchema.parse(await read("files", id)))] as const,
+      ),
+    ),
+  );
+  const number = { titleId: "t", season: 1, episode: 1, episodeEnd: 2, isAddition: true };
+  await save.saveNumbers(
+    store,
+    ["pair", "decided"].map((fileId) => ({ fileId, ...number })),
+    files,
+    9,
+  );
+  expect(await read("files", "pair")).toMatchObject({
+    episode: 1, episodeEnd: 2, identifiedBy: "user", confidence: 1,
+  }); // prettier-ignore
+  expect(await fileEntry("pair")).toMatchObject({ episode: 1, episodeEnd: 2, isByHand: true, needsReview: false }); // prettier-ignore
+  expect(await read("files", "decided")).toMatchObject({ episode: 5 });
+  const { watched } = (await read("profiles", "p", "items", "title_t"))!;
+  expect(watched).toEqual({ s1e1: 5, s1e2: 5, "f:pair": 5 });
+});
+
 test("two videos change places by their names, with their marks, and go to the review", async () => {
   const own = { titleId: "t", type: "episode", identifiedBy: "claude", confidence: 0.8, season: 1 };
   await addFile("a", { ...own, episode: 1 });

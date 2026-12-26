@@ -29,6 +29,7 @@ import {
   afterLast,
   findYoutubeList,
   isCurrent,
+  isWider,
   LookupError,
   findTitle,
   lookAgain,
@@ -132,6 +133,8 @@ export interface Backend {
     findConcerts: boolean;
     /** Whether series that were identified before may have a better English name. */
     findNames: boolean;
+    /** Whether videos that a person confirmed with one episode may have several. */
+    findPairs: boolean;
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load" | "searchVideos" | "playable"> | null;
     /** Null without a key. */
@@ -163,6 +166,8 @@ export interface Backend {
   saveNames(names: ReadonlyMap<string, TmdbNames | null>): Promise<void>;
   /** Remembers, for every device, that all series were looked through. */
   namesChecked(): Promise<void>;
+  /** Remembers, for every device, that all videos that a person confirmed were looked through. */
+  pairsChecked(): Promise<void>;
   /** Audio tracks and subtitles, without the files that are out of reach. Never fails. */
   tracks(files: [string, FileEntry][]): Promise<ReadonlyMap<string, Tracks>>;
   save(found: Identified[]): Promise<void>;
@@ -410,8 +415,19 @@ export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileE
   return found;
 }
 
+/** The episodes of a series that a person decided. No other video is taken for one of them. */
+const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =>
+  [...library.files].filter(
+    ([id, file]) =>
+      file.titleId === titleId &&
+      file.type === "episode" &&
+      file.isByHand &&
+      !file.missing &&
+      !library.ignored.has(id),
+  );
+
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 2;
+const NAME_RULES = 3;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -923,6 +939,7 @@ export class Runner {
     await update(() => this.#findTrailers(backend, settings, active));
     // Then what new features need from the videos that are identified already.
     await update(() => this.#numberByTitle(backend, active));
+    if (settings.findPairs) await update(() => this.#findPairs(backend, active));
     await update(() => this.#findRevivals(backend, settings, active));
     await update(() => this.#completeLists(backend, settings, active));
     if (settings.groupWebSeries)
@@ -1165,7 +1182,7 @@ export class Runner {
         const places = placesByName(
           [name, originalName, englishName, listedName],
           await backend.episodes(titleId),
-          files.map(([id, file]) => ({ ...file, id })),
+          [...files, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
         );
         const found = files.flatMap(([fileId, file]): Numbered[] => {
           const place = places.get(fileId);
@@ -1191,6 +1208,51 @@ export class Runner {
       }
       for (const [id] of files) this.#compared.add(id);
     }
+  }
+
+  /**
+   * Videos that a person confirmed before 0.9.54 could only have one episode, also when they name
+   * several. Those get the others too, once. What a person decides after that stays.
+   */
+  async #findPairs(backend: Backend, active: () => boolean): Promise<void> {
+    const library = this.#library!;
+    const series = new Set(
+      [...library.files.values()].flatMap((file) =>
+        file.titleId &&
+        file.type === "episode" &&
+        file.isByHand &&
+        file.episode !== null &&
+        file.episodeEnd === null &&
+        !file.missing &&
+        library.titles.has(file.titleId) &&
+        parseEpisode(file.path)
+          ? [file.titleId]
+          : [],
+      ),
+    );
+    const others = namedEpisodes(library);
+    for (const titleId of series) {
+      if (!active()) return;
+      this.#needRoom(0, 1);
+      const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
+      const own = byHand(library, titleId);
+      const places = placesByName(
+        [name, originalName, englishName, listedName],
+        await backend.episodes(titleId),
+        [...own, ...(others.get(titleId) ?? [])].map(([id, file]) => ({ ...file, id })),
+      );
+      const found = own.flatMap(([fileId, file]): Numbered[] => {
+        const place = places.get(fileId);
+        if (!place || place.episodeEnd === null || !isWider(file, place)) return [];
+        const { season, episode, episodeEnd } = place;
+        return [{ fileId, titleId, season, episode, episodeEnd, isAddition: true }];
+      });
+      if (found.length === 0) continue;
+      this.#needRoom(writesForNumbers(found.length), 2 * found.length);
+      if (!active()) return;
+      await backend.saveNumbers(found, library.files);
+    }
+    if (active()) await backend.pairsChecked();
   }
 
   /**

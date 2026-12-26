@@ -144,6 +144,60 @@ describe("the name of an episode decides", () => {
     ]);
   });
 
+  describe("a file with two episodes, of which the list has one under another name", () => {
+    const [first, second, third] = ["2001-01-01", "2001-01-08", "2001-01-15"];
+    const pairs = (...more: [number, number, string, string?][]) =>
+      list(
+        [1, 1, "The Lost Kite", first], [1, 2, "Baking With Ben", first],
+        [1, 3, "Otters on Watch", second], [1, 4, "Rosa's Garden Party", second],
+        [1, 5, "Snowball", third], [1, 6, "Moon at Noon", third],
+        ...more,
+      ).map((one) => ({ ...one, runtimeMinutes: 15 })); // prettier-ignore
+    const at = (
+      name: string,
+      minutes: number | null = 24,
+      more: string[] = [],
+      among = pairs(),
+    ) => {
+      const videos = [name, ...more].map((one, i) => ({
+        id: String(i), path: `Kite Street - ${one}.mp4`, season: null, episode: null,
+        durationSeconds: minutes && minutes * 60,
+      })); // prettier-ignore
+      const place = placesByName(["Kite Street"], among, videos).get("0");
+      return place && [place.episode, place.episodeEnd, place.reason];
+    };
+
+    test("has both when they are all of one day", () => {
+      expect(at("1x02 - Otter Rescue - Rosa's Garden Party")).toEqual([3, 4, "other-number"]);
+      expect(at("1x03 - Snowball - Moon in the Daytime")).toEqual([5, 6, "other-number"]);
+      expect(at("1x03 - Snowball - Moon in the Daytime", null)).toEqual([5, 6, "other-number"]);
+      // The number is right, but a person should see the other name.
+      expect(at("1x01 - The Lost Kite - Cake Day")).toEqual([1, 2, "other-name"]);
+      const copy = ["1x02 - Otter Rescue - Rosa's Garden Party (copy)"];
+      expect(at("1x02 - Otter Rescue - Rosa's Garden Party", 24, copy)).toEqual([3, 4, "other-number"]); // prettier-ignore
+    });
+
+    test("has one when something speaks against it", () => {
+      // The file is as long as one episode.
+      expect(at("1x02 - Otter Rescue - Rosa's Garden Party", 14)?.[1]).toBeNull();
+      // Another video is the other episode.
+      expect(at("1x02 - Otter Rescue - Rosa's Garden Party", 24, ["1x03 - Otters on Watch"])?.[1]).toBeNull(); // prettier-ignore
+      const videos = [
+        { id: "a", path: "Kite Street - 1x02 - Otter Rescue - Rosa's Garden Party.mp4", season: 1, episode: 4 },
+        { id: "b", path: "Kite Street - 1x09 - Snowball.mp4", season: 1, episode: 3, isByHand: true },
+      ]; // prettier-ignore
+      expect(placesByName(["Kite Street"], pairs(), videos).get("a")?.episodeEnd).toBeNull();
+      // The names are in the wrong order, or the other part is an episode of another day.
+      expect(at("1x02 - Rosa's Garden Party - Otter Rescue")?.[1]).toBeNull();
+      expect(at("1x02 - The Lost Kite - Rosa's Garden Party")?.[1]).toBeNull();
+      // Neither name is known.
+      expect(at("1x02 - Otter Rescue - Tea for Two")?.[1]).toBeNull();
+      // More came out on that day.
+      const many = pairs([1, 7, "Late Show", second]);
+      expect(at("1x02 - Otter Rescue - Rosa's Garden Party", 24, [], many)?.[1]).toBeNull();
+    });
+  });
+
   describe("another translation of the names", () => {
     const names: [listed: string, inFile: string][] = [
       ["The Child of the Winter Moon", "Born in the Cold"],
