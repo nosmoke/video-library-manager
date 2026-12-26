@@ -15,6 +15,7 @@ import {
   sharedEndings,
   showsFrom,
   withoutShow,
+  withoutTail,
 } from "./episode-titles.ts";
 import { EPISODE_NUMBERS, normalizeName, parseEpisode, splitPath } from "./names.ts";
 
@@ -703,7 +704,7 @@ export function placesByName(
   const oddName = oddNames(episodes, paths, shows);
   const titled = (path: string, title: string) =>
     closest(matchesOf(title).filter((one) => one.isTitle && one.isLater === saysLater(path)));
-  const left: { id: string; plain: string }[] = [];
+  const left: { id: string; path: string; plain: string }[] = [];
   for (const video of unnumbered) {
     const exact = episodeByTitle(video.path, [...names], episodes, video, endings);
     if (exact) {
@@ -722,8 +723,13 @@ export function placesByName(
           closest(
             matchesOf(name).filter((one) => one.isSame && one.isLater === saysLater(video.path)),
           )?.at);
+    // With what is in brackets, because "(2014)" and "(1998)" are two different films.
+    const short = withoutTail(title, endings);
     const sure =
-      oddName(video.path) ?? known(before) ?? known(titleAfterFolder(video.path, title, shows));
+      oddName(video.path) ??
+      known(before) ??
+      known(titleAfterFolder(video.path, title, shows)) ??
+      known(short);
     if (sure) {
       places.set(video.id, { ...sure, episodeEnd: null, reason: null });
       continue;
@@ -735,21 +741,41 @@ export function placesByName(
     }
     const one = titled(video.path, title);
     if (one) places.set(video.id, { ...one.at, episodeEnd: null, reason: null });
-    else left.push({ id: video.id, plain: withoutShow(before ?? withoutRemarks(title), shows) });
+    else {
+      const plain = withoutShow(before ?? short ?? withoutRemarks(title), shows);
+      left.push({ id: video.id, path: video.path, plain });
+    }
   }
 
-  // "The Mill" can be "The Mill and the Hidden Wheel", but also the one before it, so a person
-  // should look. It must be the only one of both, and no other video can be that episode.
-  const all = new Set([...places.values()].flatMap(keysOf));
-  for (const { id, plain } of left) {
-    if (plain.length < 4 || !isTellingName(plain)) continue;
-    if (left.some((other) => other.id !== id && other.plain === plain)) continue;
+  // Two guesses that a person should look at. "The Mill" can be "The Mill and the Hidden Wheel",
+  // but also the one before it. "Harbor Special Part 2" can be "Harbor 2". There must be only one
+  // such episode and one such video, and no other video can be that episode.
+  const guessOf = (path: string, plain: string): EpisodeNumber | null => {
     const longer = listed.filter(({ name }) => withoutShow(name, shows).startsWith(`${plain} `));
-    const [one] = longer;
-    if (longer.length !== 1 || !withoutShow(one!.name, shows).startsWith(`${plain} and the `))
-      continue;
-    if (!all.has(episodeKey(one!.at)))
-      places.set(id, { ...one!.at, episodeEnd: null, reason: "unsure" });
-  }
+    if (longer.length > 0)
+      return longer.length === 1 &&
+        withoutShow(longer[0]!.name, shows).startsWith(`${plain} and the `)
+        ? longer[0]!.at
+        : null;
+    const file = wordsOf(plain);
+    if (file.numbers.length === 0) return null;
+    const inside = listed.filter(
+      ({ forms: { whole, isLater } }) =>
+        whole.words.length > 1 &&
+        whole.numbers.join() === file.numbers.join() &&
+        missing(whole, file).length === 0 &&
+        missing(file, whole).length === 1 &&
+        isLater === saysLater(path),
+    );
+    return inside.length === 1 ? inside[0]!.at : null;
+  };
+  const all = new Set([...places.values()].flatMap(keysOf));
+  const guesses = left.flatMap(({ id, path, plain }) => {
+    const at = plain.length >= 4 && isTellingName(plain) ? guessOf(path, plain) : null;
+    return at && !all.has(episodeKey(at)) ? [{ id, at }] : [];
+  });
+  for (const { id, at } of guesses)
+    if (guesses.every((other) => other.id === id || other.at !== at))
+      places.set(id, { ...at, episodeEnd: null, reason: "unsure" });
   return places;
 }

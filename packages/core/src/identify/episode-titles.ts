@@ -86,6 +86,8 @@ const ENDING_FILES = 5;
 /** What many files of one show have after their titles, by the names without brackets. */
 export interface SharedEndings {
   endings: ReadonlySet<string>;
+  /** Shorter ends of those, which files with other words before them have: "Told by Cats". */
+  tails: ReadonlySet<string>;
   /** Names that differ only in brackets, such as two films of one name with their years. */
   repeated: ReadonlySet<string>;
 }
@@ -111,14 +113,26 @@ export function sharedEndings(paths: readonly string[]): SharedEndings {
       before.set(ending, known);
     }
   }
+  const endings = [...before].flatMap(([ending, { files, words }]) =>
+    files >= ENDING_FILES && words.size * 2 > files ? [ending] : [],
+  );
   return {
-    endings: new Set(
-      [...before].flatMap(([ending, { files, words }]) =>
-        files >= ENDING_FILES && words.size * 2 > files ? [ending] : [],
-      ),
+    endings: new Set(endings),
+    tails: new Set(
+      endings.flatMap((ending) => {
+        const words = ending.split(" ");
+        return words.slice(ENDING_WORDS).map((_, i) => words.slice(i + 1).join(" "));
+      }),
     ),
     repeated: new Set([...wholes].flatMap(([bare, { size }]) => (size > 1 ? [bare] : []))),
   };
+}
+
+/** The name without words that many files have after the title, or null when it has none of them. */
+export function withoutTail(name: string, { tails }: SharedEndings): string | null {
+  const words = normalizeName(name).split(" ");
+  const at = words.findIndex((_, i) => i > 0 && tails.has(words.slice(i).join(" ")));
+  return at < 0 ? null : words.slice(0, at).join(" ");
 }
 
 /** Like `fileKeys`, for a name whose ending many files share. */

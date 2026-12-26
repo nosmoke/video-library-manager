@@ -258,6 +258,24 @@ describe("names without numbers that need another look", () => {
   });
 });
 
+test("one more word beside the same number is a guess that a person should see", () => {
+  const usual = ["Rain", "Kite", "Harbor", "Snowfall", "Lantern", "Marble"];
+  const files = usual.map((name) => `${name} in 9 Minutes and Told by Cats.mp4`);
+  const among = list([1, 1, "Red Mill 1"], [1, 2, "Red Mill 2"], [1, 3, "Orchard Bleak"], [1, 4, "Orchard Bright"], [1, 5, "Timber"], [1, 6, "Old Road (1951)"]); // prettier-ignore
+  const findIn = (path: string, more: string[] = []) =>
+    findAll([path, ...files, ...more], among, ["9 Minute Theatre"])[0];
+  // The end is shorter than that of the other files.
+  expect(findIn("Red Mill Medley Part 2 Told by Cats.mp4")).toEqual([1, 2, "unsure"]);
+  expect(findIn("Timber Told by Cats.mp4")).toEqual([1, 5, null]);
+  expect(findIn("Old Road (1951) Told by Cats.mp4")).toEqual([1, 6, null]);
+  expect(findIn("Old Road (2005) Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Part 3 Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Told by Cats.mp4")).toBeNull();
+  expect(findIn("Red Mill Medley Part 2 Told by Cats.mp4", ["Red Mill 2.mp4"])).toBeNull();
+  // Two episodes fit, and nothing says which it is.
+  expect(findIn("Orchard in 9 Minutes and Told by Cats.mp4")).toBeNull();
+});
+
 describe("episodes that only have a number for a name", () => {
   const files = (tail: (n: number) => string) =>
     [1, 2, 3].map((n) => `Red Mill_ Digital Series - Episode ${tail(n)} (1080p).mp4`);
