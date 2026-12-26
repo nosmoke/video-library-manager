@@ -1133,10 +1133,10 @@ main.named h1 {
     width: auto;
   }
   /* The place needs room for its words, so the other buttons go below it, together with About. */
-  .now-buttons .item-actions:has(.resume) {
+  .now-buttons .item-actions:has(.resume, .mark-next) {
     display: contents;
   }
-  .now-buttons .item-actions .resume {
+  .now-buttons .item-actions :is(.resume, .mark-next) {
     flex: 1 0 100%;
   }
   /* Only the quick filters stay while the posters scroll. */

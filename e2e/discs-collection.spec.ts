@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   discShardOf,
   episodeListSchema,
+  episodeOutline,
   fileSchema,
   packDisc,
   titleSchema,
@@ -278,9 +279,49 @@ test("each season of a series that is only on disc can be marked", async ({ page
   await fill(library, { titles, files: others, episodes }, titles.keys());
   await page.goto("/#/title/harbor");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  // Only the second season is on disc, so that is what comes next.
   await button("Watched Part 1.1").click();
-  await expect(page.getByText("Next is S1 E2, which is not in your library.")).toBeVisible();
+  await expect(page.getByText("Next is S2 E1, which is on disc.")).toContainText(
+    "Not in your library before that: S1 E2.",
+  );
   await button("Watched all of Season 1").click();
   await expect(button("Watched Part 1.2")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Next is S2 E1, which is on disc.")).toBeVisible();
+});
+
+test("Home continues a series on disc, and marks its next episode as watched", async ({ page }) => {
+  // The outline is what the app knows without opening the page.
+  const outline = episodeOutline(harbor.episodes, false, Date.now());
+  const known = new Map(titles).set("harbor", { ...titles.get("harbor")!, outline });
+  const episodes = new Map([["harbor", harbor]]);
+  await fill(library, { titles: known, files, episodes }, titles.keys());
+  await page.goto("/#/title/harbor");
+  const mark = (number: string) =>
+    page.getByRole("button", { name: `Mark ${number} as watched`, exact: true });
+  await expect(page.getByText("Part 1.1")).toBeVisible();
+  // The first episode is a video.
+  await expect(mark("S1 E1")).toHaveCount(0);
+  await page.getByRole("button", { name: "Watched Part 1.1", exact: true }).click();
+  await expect(mark("S2 E1")).toBeVisible();
+
+  await page.goto("/#/home");
+  const row = page.getByRole("tab", { name: "Continue watching" });
+  await row.click();
+  const now = page.locator(".front-row .now");
+  await expect(now.getByRole("heading")).toHaveText("The Harbor");
+  await expect(now.locator(".facts")).toContainText("Next: S2 E1 on disc");
+  // It fits on one line, and beside or above the other buttons.
+  const box = await mark("S2 E1").boundingBox();
+  expect(box!.height).toBeLessThan(60);
+  await mark("S2 E1").click();
+  await expect(page.getByText("Marked The Harbor S2 E1 as watched")).toBeVisible();
+  await expect(now.locator(".facts")).toContainText("Next: S2 E2 on disc");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(now.locator(".facts")).toContainText("Next: S2 E1 on disc");
+  await mark("S2 E1").click();
+  await mark("S2 E2").click();
+  // The next one is not out yet.
+  await expect(row).toHaveCount(0);
+  await page.goto("/#/title/harbor");
+  await expect(page.getByText(/Next is S2 E3, expected on/)).toBeVisible();
 });
