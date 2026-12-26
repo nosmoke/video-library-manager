@@ -113,7 +113,8 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
               Shortened texts from <Outside href="https://www.wikipedia.org">Wikipedia</Outside>,
               licensed under{" "}
               <Outside href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Outside>
-              , and facts from <Outside href="https://www.wikidata.org">Wikidata</Outside>
+              , and facts from <Outside href="https://www.wikidata.org">Wikidata</Outside> and{" "}
+              <Outside href="https://musicbrainz.org">MusicBrainz</Outside>
             </span>
           </Credit>
           <Credit role="Font of the titles">

@@ -60,6 +60,7 @@ const library: LibraryIndex = {
   ]),
   films: new Map(),
   omdb: new Map(),
+  albums: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
 };

@@ -1,4 +1,5 @@
 import {
+  albumStamp,
   LookupError,
   OmdbLimit,
   answerFromName,
@@ -58,6 +59,7 @@ const library = (
     titles: new Map(Object.entries(titles)),
     films: new Map(),
     omdb: new Map(),
+    albums: new Map(),
     ignored: new Set(ignored),
     ignoredMarks: { files: {}, folders: [], kept: {} },
   }) as LibraryIndex;
@@ -128,6 +130,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     covers: () => Promise.resolve(new Map()),
     saveCovers: () => Promise.resolve(),
     coversChecked: () => Promise.resolve(),
+    checkAlbum: () => Promise.reject(new LookupError("offline", "Away.")),
+    saveAlbums: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveTvdb: () => Promise.resolve(),
@@ -1743,6 +1747,50 @@ test("without a free search of the web, the video itself still gives a picture",
   runner.update(library({ a: file("A.mkv", { titleId: "a" }) }, { a: title("A") }), false);
   await runner.findPictures(true);
   expect(savePictures.mock.calls[0]![0]).toMatchObject([{ titleId: "a", chosen: 0 }]);
+});
+
+test("each album folder is checked once, and a MusicBrainz out of reach holds up nothing", async () => {
+  const track = (name: string) =>
+    title(name, { kind: "music-video", performer: "Ada Reed", song: { lookedAt: 1, cover: null } });
+  const now = library(
+    {
+      a: { ...file("Ada Reed/Winter/01 Snow.m4a"), titleId: "a", hasThumbnail: true },
+      b: { ...file("Ada Reed/Autumn/01 Rain.m4a"), titleId: "b", hasThumbnail: true },
+    },
+    { a: track("Snow"), b: track("Rain") },
+  );
+  const saved: string[] = [];
+  let isAway = false;
+  const checkAlbum = vi.fn<Backend["checkAlbum"]>((folder) =>
+    isAway
+      ? Promise.reject(new LookupError("offline", "Away."))
+      : Promise.resolve({
+          of: albumStamp(folder), checkedAt: Date.now(), result: "fits", releaseGroup: null, year: null, misfits: [],
+        }),
+  ); // prettier-ignore
+  const { backend } = fakeBackend({
+    checkAlbum,
+    saveAlbums: (found) => {
+      saved.push(...found.keys());
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(saved).toEqual(["r/ada reed/autumn", "r/ada reed/winter"]);
+  expect(checkAlbum).toHaveBeenCalledTimes(2);
+
+  isAway = true;
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(checkAlbum).toHaveBeenCalledTimes(3);
+  expect(runner.getState().problem).toBeNull();
+  runner.stop();
 });
 
 describe("OMDb", () => {
