@@ -100,6 +100,13 @@ export function IdentificationPage() {
     else identifier.stop();
   };
   const active = identification.on && (!problem || retryAt !== null);
+  const restOfScores = !active
+    ? "The rest waits until you start identification above."
+    : waitsForScan
+      ? "The rest waits, as shown at the top."
+      : problem && retryAt !== null
+        ? `The rest comes after the next try: ${time.format(retryAt)}.`
+        : "The rest comes next.";
 
   return (
     <>
@@ -259,6 +266,7 @@ export function IdentificationPage() {
           {scored.checked.toLocaleString()} of {scored.all.toLocaleString()} titles were looked up,
           and {scored.found.toLocaleString()} of them have a score.
           {omdbLimit && " Today’s free lookups are used. It goes on by itself."}
+          {scored.checked < scored.all && !omdbLimit && !omdbProblem && ` ${restOfScores}`}
         </p>
       )}
       {omdbProblem && settings?.omdbKey && <p role="alert">{omdbProblem} What was found stays.</p>}

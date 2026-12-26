@@ -330,7 +330,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   key allows 1,000 lookups a day. One lookup has everything about a title, by its number in IMDb, which TMDB
   or TVmaze knows. So nothing is matched by name, and songs and web series without a source have no scores.
 - In a check, a famous movie had all three scores, and a famous series had no Metacritic score.
-- Scores are looked up before new videos are identified, because they need few writes. Those of titles from
+- Since 0.9.41, scores are looked up first in each run, because they need few writes and no Claude. Before, a
+  limit that another update reached ended the run before them, each time. Those of titles from
   this year or the last come again every 30 days, and others every 180. When the lookups of a day are used,
   everything else goes on.
 - OMDb fills in an age rating, plot, genres, directors, actors or poster only when TMDB and TVmaze have none,
