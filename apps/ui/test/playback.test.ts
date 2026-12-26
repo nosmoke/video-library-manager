@@ -29,7 +29,7 @@ const local = localSettingsSchema.parse({
   deviceId: "pc",
   rootLocations: { root: "\\\\PC\\Media" },
 });
-const profile = { db: {} as never, uid: "u", profileId: "p" };
+const viewers = [{ db: {} as never, uid: "u", profileId: "p" }] as const;
 const report = (openSeconds: number): PlaybackReport => ({
   openSeconds,
   handedOver: false,
@@ -49,7 +49,7 @@ beforeEach(() => {
 
 test("a video is found in this PC's own folder, and its viewing is saved", async () => {
   native.playbackReport.mockResolvedValue(report(900));
-  const { ended } = await play({ profile, file, local });
+  const { ended } = await play({ viewers, file, local });
   expect(await ended).toBe("watched");
   expect(native.playVideo).toHaveBeenCalledWith(
     "\\\\PC\\Media",
@@ -57,15 +57,15 @@ test("a video is found in this PC's own folder, and its viewing is saved", async
     local.player,
     null,
   );
-  expect(endViewing).toHaveBeenCalledWith(profile, "h", file, report(900), true, null);
+  expect(endViewing).toHaveBeenCalledWith(viewers, "h", file, report(900), true, null);
   expect(native.playbackSaved).toHaveBeenCalledWith(7);
 });
 
 test("the shared threshold decides", async () => {
   native.playbackReport.mockResolvedValue(report(500));
   const shared = sharedSettingsSchema.parse({ watchedThreshold: 0.5 });
-  expect(await (await play({ profile, file, local, shared })).ended).toBe("watched");
-  expect(await (await play({ profile, file, local })).ended).toBe("partly");
+  expect(await (await play({ viewers, file, local, shared })).ended).toBe("watched");
+  expect(await (await play({ viewers, file, local })).ended).toBe("partly");
 });
 
 test("the place where a long video was stopped is saved, but not of a disc or an extra", async () => {
@@ -73,7 +73,7 @@ test("the place where a long video was stopped is saved, but not of a disc or an
   native.playbackReport.mockResolvedValue(stopped);
   const placeOf = async (more: object) => {
     await (
-      await play({ profile, file: { ...file, ...more }, local, start: 60 })
+      await play({ viewers, file: { ...file, ...more }, local, start: 60 })
     ).ended;
     return endViewing.mock.lastCall![5] as unknown;
   };
@@ -94,7 +94,7 @@ test("only MPC and VLC can start in the middle", () => {
 
 test("a look at a video leaves no trace, and still lets the app close", async () => {
   native.playbackReport.mockResolvedValue(report(990));
-  const { ended } = await play({ profile: null, file, local });
+  const { ended } = await play({ viewers: null, file, local });
   await ended;
   expect(startViewing).not.toHaveBeenCalled();
   expect(endViewing).not.toHaveBeenCalled();
@@ -103,19 +103,19 @@ test("a look at a video leaves no trace, and still lets the app close", async ()
 
 test("a video that did not start is not in the history", async () => {
   native.playVideo.mockRejectedValue({ code: "player-missing", detail: "x" });
-  const error = await play({ profile, file, local }).catch((failure: unknown) => failure);
+  const error = await play({ viewers, file, local }).catch((failure: unknown) => failure);
   expect(describePlayFailure(error)).toContain("media player was not found");
   expect(startViewing).not.toHaveBeenCalled();
 
   const elsewhere = { ...file, rootId: "other" };
-  await expect(play({ profile, file: elsewhere, local })).rejects.toThrow("folder-unknown");
+  await expect(play({ viewers, file: elsewhere, local })).rejects.toThrow("folder-unknown");
 });
 
 test("the app may close even when saving fails", async () => {
   vi.spyOn(console, "error").mockReturnValue();
   native.playbackReport.mockResolvedValue(report(1));
   endViewing.mockRejectedValue(new Error("refused"));
-  const { ended } = await play({ profile, file, local });
+  const { ended } = await play({ viewers, file, local });
   await expect(ended).rejects.toThrow("refused");
   expect(native.playbackSaved).toHaveBeenCalledWith(7);
 });

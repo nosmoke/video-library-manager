@@ -91,6 +91,61 @@ test("each profile has its own favorites, wishlist and history", async ({ page }
   await expect(names(page)).toHaveText(["סרט לדוגמה"]);
 });
 
+test("two profiles watch together until it is turned off", async ({ page }) => {
+  const library = await openLibrary(page);
+  const person = (name: string, createdAt: number) => ({
+    name, color: "#e0678f", createdAt, updatedAt: createdAt,
+  }); // prettier-ignore
+  await write({
+    [`${library}/index/00`]: {
+      titles: { movie: JSON.stringify([0, "Example Movie"]), two: JSON.stringify([0, "Second"]) },
+      files: {
+        m: JSON.stringify(["root", "m.mkv", 1, "movie", 0]),
+        n: JSON.stringify(["root", "n.mkv", 1, "two", 0]),
+      },
+      updatedAt: new Date(),
+    },
+    [`${library}/profiles/ben`]: person("Ben", Date.now() + 1000),
+  });
+  await go(page, "title/movie");
+  await page.keyboard.press("u");
+  const dialog = page.getByRole("dialog", { name: "Profiles" });
+  await dialog.getByRole("button", { name: "Watch together with Ben" }).click();
+  await expect(dialog.getByText(/^What you watch now is saved to .* and Ben\./)).toBeVisible();
+  expect(await dialog.evaluate((it) => it.scrollWidth <= it.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const button = page.getByRole("button", { name: /^Switch profile, now .*, together with Ben$/ });
+  await expect(button).toBeVisible();
+
+  const watched = page.getByRole("button", { name: "Watched", exact: true });
+  await watched.click();
+  await expect(page.getByText("Marked Example Movie as watched for you and Ben")).toBeVisible();
+  const viewings = async () => (await list(`${library}/profiles/ben/history`)).length;
+  await expect.poll(viewings).toBe(1);
+  // It is still on after a restart, and the shortcut turns it off.
+  await page.reload();
+  await expect(button).toBeVisible();
+  await page.keyboard.press("Shift+U");
+  await expect(page.getByText("Watching alone again")).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await go(page, "title/two");
+  await expect(page.getByRole("heading", { name: "Second" })).toBeVisible();
+  await watched.click();
+  await expect(page.getByText("Marked Second as watched", { exact: true })).toBeVisible();
+
+  // Switching to the other profile shows only what was watched together, and is alone.
+  await page.keyboard.press("Shift+U");
+  await expect(button).toBeVisible();
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Ben", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Switch profile, now Ben", exact: true }),
+  ).toBeVisible();
+  await go(page, "history");
+  await expect(page.locator(".rows li")).toHaveCount(1);
+  await expect(page.locator(".rows li")).toContainText("Example Movie");
+});
+
 test("marking a series can be undone, and Home offers the next episode", async ({ page }) => {
   const library = await open(page);
   await onItem(page, "title_series", "w");
@@ -167,6 +222,8 @@ test("the arrow keys choose a profile", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Edit Ben" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "Edit Cleo" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("button", { name: "Watch together with Cleo" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(choice("Cleo")).toBeFocused();
   await page.keyboard.press("ArrowDown");

@@ -74,3 +74,6 @@ export function formatPartialDay(date: string): string {
   if (date.length === 4) return date;
   return date.length === 7 ? months.format(new Date(`${date}-01T00:00:00Z`)) : formatDay(date);
 }
+
+const list = new Intl.ListFormat("en");
+export const listNames = (names: readonly string[]): string => list.format(names);

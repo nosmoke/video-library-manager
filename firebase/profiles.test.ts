@@ -86,7 +86,9 @@ const setFileWatched = (
     missing: false,
   }));
   const times = new Map([[one.id, watched ? Date.now() : null]]);
-  return profiles.saveWatched(ref, changeWatched(items, files, times), [one]);
+  return profiles.saveWatched([
+    { profile: ref, change: changeWatched(items, files, times), byHand: [one] },
+  ]);
 };
 const failed = (error: unknown) => {
   throw error;
@@ -118,6 +120,40 @@ test("two devices starting at once make one first profile", async () => {
   ]);
   const saved = await getDocs(collection(a, libraryPath(UID, "profiles")));
   expect(saved.docs.map((record) => record.get("name") as unknown)).toEqual(["Ann"]);
+});
+
+test("whoever watches together gets the same viewing, place and marks", async () => {
+  const db = device();
+  const both = [profile(db, "ann"), profile(db, "ben")] as const;
+  const stopped = {
+    openSeconds: 900,
+    handedOver: false,
+    playedSeconds: 800,
+    furthestSeconds: 850,
+    stoppedSeconds: 850,
+    durationSeconds: 6000,
+  };
+  const place = { seconds: 850, durationSeconds: 6000 };
+  const viewing = profiles.startViewing(both, file(), "pc");
+  await viewing.saved;
+  await profiles.endViewing(both, viewing.id, file(), stopped, false, place);
+
+  const [ann, ben] = [follow(db, "ann"), follow(db, "ben")];
+  for (const one of [ann, ben])
+    await one.has((items) => items.get("title_t")?.stopped["f:f"]?.seconds === 850);
+  expect(ben.get()!.get("title_t")!.stopped).toEqual(ann.get()!.get("title_t")!.stopped);
+  const histories = await Promise.all(both.map((one) => profiles.readHistory(one)));
+  expect(histories[0]!.entries).toMatchObject([{ watchedSeconds: 800, completed: false }]);
+  expect(histories[1]!.entries).toEqual(histories[0]!.entries);
+
+  await profiles.endViewing(both, viewing.id, file(), stopped, true);
+  for (const one of [ann, ben])
+    await one.has((items) => items.get("title_t")?.watched.main !== undefined);
+  // By this time, marks that were made together are known.
+  expect(ben.get()!.get("title_t")!.watched).toEqual(ann.get()!.get("title_t")!.watched);
+  expect(ben.get()!.get("title_t")!.stopped).toEqual({});
+  ann.stop();
+  ben.stop();
 });
 
 test("profiles stay separate", async () => {
@@ -202,14 +238,14 @@ test("a viewing is in the history from its start, and marks the video when long 
     durationSeconds: 100,
   };
   const seen = follow(db);
-  const viewing = profiles.startViewing(profile(db), file(), "pc");
+  const viewing = profiles.startViewing([profile(db)], file(), "pc");
   await viewing.saved;
   const [started] = (await profiles.readHistory(profile(db))).entries;
   expect(started).toMatchObject({ fileId: "f", titleId: "t", watchKey: "main", completed: false });
 
-  await profiles.endViewing(profile(db), viewing.id, file(), report, false);
+  await profiles.endViewing([profile(db)], viewing.id, file(), report, false);
   expect(seen.get()!.size).toBe(0);
-  await profiles.endViewing(profile(db), viewing.id, file(), report, true);
+  await profiles.endViewing([profile(db)], viewing.id, file(), report, true);
   await seen.has((items) => items.get("title_t")?.watched.main !== undefined);
   const { entries } = await profiles.readHistory(profile(db));
   expect(entries).toHaveLength(1);
@@ -231,7 +267,7 @@ test("where a video was stopped is saved with one write, and forgotten when it i
   const seen = follow(elsewhere);
   const stopOnAnotherPc = () => seen.get()?.get("title_t")?.stopped["f:f"];
   const end = (completed: boolean, where: typeof place | null) =>
-    profiles.endViewing(profile(here), "h", file(), report, completed, where);
+    profiles.endViewing([profile(here)], "h", file(), report, completed, where);
 
   await end(false, place);
   await seen.has(() => stopOnAnotherPc()?.seconds === 2590);
@@ -255,7 +291,7 @@ test("where a video was stopped is saved with one write, and forgotten when it i
 
 test("marking by hand adds one entry, and unmarking removes only that one", async () => {
   const db = device();
-  await profiles.startViewing(profile(db), file(), "pc").saved;
+  await profiles.startViewing([profile(db)], file(), "pc").saved;
   const early = targetKey({ type: "file", id: "f" });
   await setFileWatched(profile(db), new Map(), file({ titleId: null }), true);
   const seen = follow(db);
@@ -282,13 +318,13 @@ test("each copy of a movie has its own mark, place and entry in the history", as
     furthestSeconds: 95, stoppedSeconds: 95, durationSeconds: 100,
   }; // prettier-ignore
   const watched = () => Object.keys(seen.get()?.get("title_t")?.watched ?? {}).toSorted();
-  await profiles.endViewing(profile(db), "h", cut, report, true);
+  await profiles.endViewing([profile(db)], "h", cut, report, true);
   await seen.has(() => watched().length === 2);
   expect(watched()).toEqual(["f:cut", "main"]);
   await setFileWatched(profile(db), seen.get()!, other, true, [cut]);
   await seen.has(() => watched().length === 3);
   const place = { seconds: 2590, durationSeconds: 6000 };
-  await profiles.endViewing(profile(db), "h2", other, report, false, place);
+  await profiles.endViewing([profile(db)], "h2", other, report, false, place);
   await seen.has((items) => items.get("title_t")?.stopped["f:other"] !== undefined);
 
   await setFileWatched(profile(db), seen.get()!, other, false, [cut]);

@@ -11,6 +11,9 @@ import {
 } from "@vlm/core";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DiscsContext, useDiscCollection } from "./discs.ts";
+import { listNames } from "./text.ts";
+import { useMarksOf } from "./marks-of.ts";
+import { useTogether } from "./together.ts";
 import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
 import { CatalogContext, useCatalog } from "./catalog.ts";
@@ -121,6 +124,13 @@ export function WatchingProvider({
     );
   }, [db, uid, profileId]);
 
+  const { partners, setPartners } = useTogether(uid, profileId, profiles);
+  const partnerMarks = useMarksOf(
+    db,
+    uid,
+    useMemo(() => partners.map(({ id }) => id), [partners]),
+  );
+
   const library = useWholeLibrary();
   const collection = useDiscCollection(db, uid);
   // It makes the pages of what is only on disc.
@@ -148,6 +158,19 @@ export function WatchingProvider({
         ? markCopies(marks.items, (id) => filesOf(library, { type: "title", id }))
         : { items: marks?.items ?? EMPTY, unclear: [] },
     [library, marks],
+  );
+  const allPartners = useMemo(
+    () =>
+      db && uid
+        ? partners.map((partner, index) => {
+            const own = partnerMarks?.[index] ?? EMPTY;
+            const { items } = library.ready
+              ? markCopies(own, (id) => filesOf(library, { type: "title", id }))
+              : { items: own };
+            return { ...partner, ref: { db, uid, profileId: partner.id }, items };
+          })
+        : [],
+    [db, uid, partners, partnerMarks, library],
   );
   const marksOwner = marks?.profileId ?? null;
   const settled = useRef(new Set<string>());
@@ -199,20 +222,41 @@ export function WatchingProvider({
   const watching = useMemo((): Watching | null => {
     if (!db || !uid) return null;
     // Never show the marks of one profile under the name of another.
-    const ready = marks !== null && marks.profileId === profileId;
+    const isOwn = marks !== null && marks.profileId === profileId;
     return {
       profile: current && { ...current, ref: { db, uid, profileId: current.id } },
       profiles,
       choose: (id) => {
+        if (id !== profileId) setPartners([]);
         localStorage.setItem(chosenKey(uid), id);
         setChoice({ uid, id });
       },
-      items: ready ? allMarks : EMPTY,
-      ready,
+      partners: allPartners,
+      setPartners: (ids) => {
+        // Whoever chose a partner has said who they are too, and is not asked at the next start.
+        if (profileId !== null) localStorage.setItem(chosenKey(uid), profileId);
+        setPartners(ids);
+      },
+      items: isOwn ? allMarks : EMPTY,
+      // What the partners have watched already must be known before anything is marked.
+      ready: isOwn && partnerMarks !== null,
       shared,
       whole,
     };
-  }, [db, uid, current, profileId, profiles, marks, allMarks, shared, whole]);
+  }, [
+    db,
+    uid,
+    current,
+    profileId,
+    profiles,
+    allPartners,
+    partnerMarks,
+    setPartners,
+    marks,
+    allMarks,
+    shared,
+    whole,
+  ]);
 
   return (
     <WatchingContext value={watching}>
@@ -334,6 +378,26 @@ function Shortcuts({ watching }: { watching: Watching }) {
       group: "App",
       keys: ["u"],
       run: openProfiles,
+    },
+    {
+      id: "watch-together",
+      label: "Watch together or alone",
+      group: "App",
+      keys: ["shift+u"],
+      available: watching.profiles.length > 1,
+      run: () => {
+        const { profile, profiles, partners } = watching;
+        const others = profiles.filter(({ id }) => id !== profile?.id);
+        // With several others, somebody has to choose.
+        if (partners.length === 0 && others.length > 1) {
+          openProfiles();
+          return;
+        }
+        const next = partners.length > 0 ? [] : others;
+        watching.setPartners(next.map(({ id }) => id));
+        const names = listNames(next.map(({ name }) => name));
+        notify({ text: names ? `Watching together with ${names}` : "Watching alone again" });
+      },
     },
   ]);
   return null;

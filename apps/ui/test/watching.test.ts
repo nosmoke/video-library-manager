@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { packFile, packTitle, profileItemSchema, unpackFile, unpackTitle } from "@vlm/core";
-import type { FileEntry, ProfileItems, TitleEntry, WatchedChange } from "@vlm/core";
+import type { FileEntry, ProfileItems, TitleEntry } from "@vlm/core";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LibraryIndex } from "../src/library-index.ts";
+import type { WatchedSave } from "../src/profiles.ts";
 import type { Watching } from "../src/watching.ts";
 
 vi.stubGlobal("__PLATFORM__", "windows");
@@ -70,9 +71,12 @@ const items = (all: Record<string, Record<string, number>>): ProfileItems =>
     ]),
   );
 const ref = { db: {} as never, uid: "u", profileId: "p" };
-const act = (marks: ProfileItems) =>
+const partnerRef = { ...ref, profileId: "q" };
+/** With `partner`, someone who has these marks is watching too. */
+const act = (marks: ProfileItems, partner?: ProfileItems) =>
   commands(library, {
     profile: { ref },
+    partners: partner ? [{ name: "Ben", ref: partnerRef, items: partner }] : [],
     items: marks,
     ready: true,
     shared: {},
@@ -83,12 +87,14 @@ const lastNotice = () =>
   notify.mock.lastCall![0] as { text: string; actions?: { label: string; run: () => void }[] };
 
 const now = expect.any(Number) as number;
+const lastSaves = () => store.saveWatched.mock.lastCall![0] as WatchedSave[];
+/** What was saved last, by profile and record. */
+const savedToEach = () =>
+  Object.fromEntries(
+    lastSaves().map(({ profile, change }) => [profile.profileId, Object.fromEntries(change)]),
+  ) as Record<string, object>;
 /** What was saved last, by record. */
-const saved = () =>
-  Object.fromEntries(store.saveWatched.mock.lastCall![1] as WatchedChange) as Record<
-    string,
-    object
-  >;
+const saved = () => Object.fromEntries(lastSaves()[0]!.change) as Record<string, object>;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -98,7 +104,7 @@ beforeEach(() => {
 
 test("playing a movie takes the best copy, and a series its next episode", () => {
   act(new Map()).playItem(film);
-  expect(play.mock.lastCall![0]).toMatchObject({ profile: ref, file: { id: "hd" } });
+  expect(play.mock.lastCall![0]).toMatchObject({ viewers: [ref], file: { id: "hd" } });
   act(items({ title_show: { s1e1: 5 } })).playItem(show);
   expect(play.mock.lastCall![0]).toMatchObject({ file: { id: "e2" } });
   act(new Map()).playItem({ type: "file", id: "t" });
@@ -121,7 +127,7 @@ test("when nothing could be measured, the person is asked", async () => {
     .actions!.find(({ label }) => label === "Yes")!
     .run();
   expect(saved().title_show).toEqual({ s1e1: now, "f:e1": now });
-  expect(store.saveWatched.mock.lastCall![2]).toMatchObject([{ id: "e1" }]);
+  expect(lastSaves()[0]!.byHand).toMatchObject([{ id: "e1" }]);
 });
 
 test("a series is marked without its extras, and undo restores the earlier marks", () => {
@@ -136,7 +142,7 @@ test("a series is marked without its extras, and undo restores the earlier marks
   expect(lastNotice().text).toBe("Marked 2 episodes of Show as unwatched");
   expect(saved()).toEqual({ title_show: { s1e1: null, "f:e1": null, s1e2: null, "f:e2": null } });
   // Many at once do not go into the history.
-  expect(store.saveWatched.mock.lastCall![2]).toEqual([]);
+  expect(lastSaves()[0]!.byHand).toEqual([]);
   lastNotice().actions![0]!.run();
   expect(saved()).toEqual({ title_show: { s1e1: 5, "f:e1": 5, s1e2: 6, "f:e2": 6 } });
 });
@@ -308,11 +314,12 @@ test("a series that is only on disc can be marked as watched, and has nothing to
   const run = (marks: ProfileItems) =>
     commands(onDisc, {
       profile: { ref },
+      partners: [],
       items: marks,
       whole: { byKey: new Map([["title_box", item]]) },
     } as unknown as Watching);
   run(items({})).toggleWatched(target);
-  const change = store.saveWatched.mock.lastCall![1] as WatchedChange;
+  const { change } = lastSaves()[0]!;
   expect(Object.keys(change.get("title_box")!)).toEqual(["s1e1", "s1e2"]);
   const marks = items({ title_box: { s1e1: 1, s1e2: 1 } });
   expect(isWatched(onDisc, marks, target)).toBe(true);
@@ -320,4 +327,63 @@ test("a series that is only on disc can be marked as watched, and has nothing to
   run(marks).playItem(target);
   expect(notify).toHaveBeenLastCalledWith({ text: "You have Box only on disc" });
   expect(play).not.toHaveBeenCalled();
+});
+
+test("a video that is watched together is played for everyone", async () => {
+  play.mockResolvedValue({ ended: Promise.resolve("watched") });
+  await act(new Map(), new Map()).playFile({ ...library.files.get("hd")!, id: "hd" });
+  expect(play.mock.lastCall![0]).toMatchObject({ viewers: [ref, partnerRef] });
+  expect(notify.mock.calls.map(([notice]) => (notice as { text: string }).text)).toEqual([
+    "Opening Film in your player for you and Ben",
+    "Marked Film as watched for you and Ben",
+  ]);
+});
+
+test("marking by hand together adds what is new to each, and undo restores both", () => {
+  const mine = items({ title_show: { s1e1: 5, "f:e1": 5 } });
+  const theirs = items({ title_show: { s1e2: 3, "f:e2": 3 } });
+  act(mine, theirs).toggleWatched(show);
+  expect(savedToEach()).toEqual({
+    p: { title_show: { s1e2: now, "f:e2": now } },
+    q: { title_show: { s1e1: now, "f:e1": now } },
+  });
+  lastNotice().actions![0]!.run();
+  expect(savedToEach()).toEqual({
+    p: { title_show: { s1e2: null, "f:e2": null } },
+    q: { title_show: { s1e1: null, "f:e1": null } },
+  });
+});
+
+test("taking a mark away together leaves what the other had watched before", () => {
+  const mine = items({ title_film: { main: 9, "f:hd": 9 } });
+  act(mine, items({ title_film: { main: 4, "f:hd": 4 } })).toggleWatched(film);
+  expect(savedToEach()).toEqual({ p: { title_film: { main: null, "f:hd": null } } });
+  // This one was marked for both at once.
+  act(mine, mine).toggleWatched(film);
+  expect(savedToEach()).toEqual({
+    p: { title_film: { main: null, "f:hd": null } },
+    q: { title_film: { main: null, "f:hd": null } },
+  });
+  // The same goes for a movie without videos.
+  const gone = { type: "title", id: "gone" } as const;
+  act(items({ title_gone: { main: 9 } }), items({ title_gone: { main: 4 } })).toggleWatched(gone);
+  expect(savedToEach()).toEqual({ p: { title_gone: { main: null } } });
+});
+
+test("only a place where both stopped together is forgotten for both", () => {
+  const mine = stoppedAt({ title_film: { "f:hd": ["hd", 9] } });
+  const stopped = stoppedIn(library, mine, film)!;
+  const forgotten = () =>
+    store.setStop.mock.calls.map(([viewer]) => (viewer as typeof ref).profileId);
+  act(mine, stoppedAt({ title_film: { "f:hd": ["hd", 4] } })).forgetStop(stopped);
+  expect(forgotten()).toEqual(["p"]);
+  store.setStop.mockClear();
+  act(mine, mine).forgetStop(stopped);
+  expect(forgotten()).toEqual(["p", "q"]);
+});
+
+test("the wishlist and favorites stay with the profile that chose them", () => {
+  act(new Map(), new Map()).toggleFavorite(film);
+  expect(store.setMark).toHaveBeenCalledTimes(1);
+  expect(store.setMark.mock.lastCall![0]).toEqual(ref);
 });
