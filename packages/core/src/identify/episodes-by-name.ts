@@ -376,6 +376,22 @@ function oddNames(episodes: readonly EpisodeInfo[], paths: readonly string[], sh
   };
 }
 
+/** "Mills" is a part of the name of the show "The Old Mills". Files often have only such a part. */
+const isPartOfShow = (title: string, shows: string[]): boolean => {
+  const plain = normalizeName(title);
+  return shows.some((show) =>
+    [show, `${show}s`].some((name) => ` ${name} `.includes(` ${plain} `)),
+  );
+};
+
+/** All that follows the numbers in the name of a file, without what describes the copy. */
+function restAfterNumbers(path: string): string {
+  const { stem } = splitPath(path);
+  const found = EPISODE_NUMBERS.map((pattern) => pattern.exec(stem)).find(Boolean);
+  if (!found) return "";
+  return normalizeName(` ${stem.slice(found.index + found[0].length)}`.replace(RELEASE, ""));
+}
+
 /** What the name of a file says beside the numbers, the most certain first. */
 function titlesOf(path: string, shows: string[]): { after: string | null; before: string | null } {
   const { stem } = splitPath(path);
@@ -810,6 +826,26 @@ export function placesByName(
     if (!numbers || listed.length === 0) return { is: "nothing" };
     const own = { season: numbers.season, episode: numbers.episode };
     const { after, before } = titlesOf(video.path, shows);
+    // A name such as ".380" says nothing by itself, but it does beside the number of its episode.
+    const rest = restAfterNumbers(video.path);
+    const isNumber = /^\d+$/.test(rest) && Number(rest) !== own.episode;
+    if (isNumber && numbers.episodeEnd === null) {
+      const listedOwn = episodes.find((one) => episodeKey(one) === episodeKey(own))?.name;
+      if (listedOwn && normalizeName(listedOwn) === rest) return place(own, null);
+    }
+    if (after === null && before !== null && isPartOfShow(before, shows)) {
+      // Before 0.9.56, such a file went to the episode that has the name of the show.
+      const { season, episode } = video;
+      const isMoved =
+        season !== null &&
+        episode !== null &&
+        numbers.episodeEnd === null &&
+        episodeKey({ season, episode }) !== episodeKey(own) &&
+        matchesOf(before).some(
+          ({ at, isTitle }) => isTitle && episodeKey(at) === episodeKey({ season, episode }),
+        );
+      return isMoved ? place(own, null) : { is: "nothing" };
+    }
     const title = after ?? before;
     if (title === null) return { is: "nothing" };
     if (numbers.episodeEnd !== null) return placeRun(video.path, title, own, numbers.episodeEnd);
