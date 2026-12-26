@@ -2,6 +2,13 @@
  * The library as people see it: one item for every title, with what its files
  * say about it, and one for every file that has not been identified yet.
  */
+import {
+  albumsBySong,
+  folderAlbums,
+  type AlbumCheck,
+  type AlbumFolder,
+  type SongAlbum,
+} from "./album-folders.ts";
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
@@ -43,9 +50,13 @@ export interface Item {
   /** Music without a picture: none of its files is a video. */
   isAudioOnly: boolean;
   performer: string | null;
-  /** The album of a song. */
+  /** The album of a song, by the folder of its music file or else by Wikipedia. */
   album: string | null;
   albumYear: number | null;
+  /** Null when its folder is not that of an album. */
+  albumFolder: AlbumFolder | null;
+  /** The record of the song is about this very album, and may have a text about it. */
+  hasAlbumText: boolean;
   year: number | null;
   language: string | null;
   genres: string[];
@@ -160,6 +171,8 @@ function fileItem(file: CatalogFile): Item {
     performer: null,
     album: null,
     albumYear: null,
+    albumFolder: null,
+    hasAlbumText: false,
     year: null,
     language: null,
     genres: [],
@@ -213,6 +226,7 @@ function titleItem(
   files: CatalogFile[],
   physical: Physical | null,
   omdb: OmdbFacts | null,
+  songAlbum: SongAlbum | undefined,
   youtubeTrailers: readonly string[],
 ): Item {
   const target: ItemTarget = { type: "title", id };
@@ -232,6 +246,9 @@ function titleItem(
     performer: title.performer,
     album: title.album || null,
     albumYear: title.albumYear,
+    albumFolder: null,
+    hasAlbumText: Boolean(title.album),
+    ...songAlbum,
     year: title.year,
     language: title.language,
     genres: title.genres,
@@ -299,6 +316,8 @@ export function buildCatalog(
   /** The discs of each title; see physicalCopies. */
   physical: ReadonlyMap<string, Physical> = new Map(),
   omdb: ReadonlyMap<string, OmdbFacts> = new Map(),
+  /** Whether the songs of a folder are on its album; see folderAlbums. */
+  albums: ReadonlyMap<string, AlbumCheck> = new Map(),
   trailers: ReadonlyMap<string, TrailerFacts> = new Map(),
   now = Date.now(),
 ): Catalog {
@@ -332,6 +351,7 @@ export function buildCatalog(
   }
   for (const siblings of filesOf.values())
     siblings.sort((a, b) => alphabetical.compare(a.path, b.path));
+  const songAlbums = albumsBySong(folderAlbums(titles, files, ignored), albums);
   for (const [id, title] of titles) {
     const own = filesOf.get(id);
     if (own || !ignoredTitles.has(id))
@@ -342,6 +362,7 @@ export function buildCatalog(
           own ?? [],
           physical.get(id) ?? null,
           factsFor(title, omdb.get(id)),
+          songAlbums.get(id),
           trailersFor(title, trailers.get(id), now),
         ),
       );

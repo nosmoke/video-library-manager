@@ -1,3 +1,4 @@
+export * from "./album-folders.ts";
 export * from "./backup.ts";
 export * from "./browse.ts";
 export * from "./capabilities.ts";

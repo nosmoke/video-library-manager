@@ -125,7 +125,12 @@ allowed account can read these counts, so the rules refuse any field that is not
   were looked up before 0.8.13. Only what has a cover is written. It becomes null again when the archive
   was out of reach, so that songs without a cover get another look.
 - Albums and performers have no records. `music.ts` works them out from the index: an album by the
-  number in its cover, or else by its name and performer.
+  number in its cover, or else by its name and performer. For music files, the folder decides which album it
+  is; see `album-folders.ts`. So `album` in the index can differ from what is shown.
+- `albums` in the index is a map from a folder of music files, as the ID of its library folder and its path in
+  lower case, to what MusicBrainz said about its songs; see `AlbumCheck`. Only the index has it, so saving any
+  number of folders costs up to 32 writes. `of` is a stamp of the album and its songs. When it is not
+  `albumStamp` of the folder any more, the folder is checked again.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.

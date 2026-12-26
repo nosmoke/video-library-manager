@@ -5,6 +5,7 @@
 import {
   indexShardSchema,
   libraryPath,
+  unpackAlbumCheck,
   unpackFile,
   unpackFilms,
   unpackOmdb,
@@ -13,6 +14,7 @@ import {
   withOmdb,
 } from "@vlm/core";
 import type {
+  AlbumCheck,
   FileEntry,
   FilmList,
   IgnoredMarks,
@@ -46,6 +48,8 @@ export interface LibraryIndex {
   films: ReadonlyMap<number, FilmList>;
   /** What OMDb says, by title. The titles have what they lacked from it already. */
   omdb: ReadonlyMap<string, OmdbFacts>;
+  /** Whether songs are on the album of their folder, by the key of the folder. */
+  albums: ReadonlyMap<string, AlbumCheck>;
   /** The trailers in YouTube, by title; use trailersFor. */
   trailers: ReadonlyMap<string, TrailerFacts>;
   /** The IDs of the files that are ignored, themselves or with their folder. See ignored.ts. */
@@ -61,6 +65,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   files: new Map(),
   films: new Map(),
   omdb: new Map(),
+  albums: new Map(),
   trailers: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
@@ -71,6 +76,7 @@ export interface Shard {
   files: [string, FileEntry][];
   films: [number, FilmList][];
   omdb: [string, OmdbFacts][];
+  albums: [string, AlbumCheck][];
   trailers: [string, TrailerFacts][];
 }
 
@@ -94,9 +100,10 @@ export function unpackShard(data: DocumentData): Shard {
         files: unpackAll(shard.files, unpackFile),
         films: unpackAll(shard.films, unpackFilms).map(([id, list]) => [Number(id), list]),
         omdb: unpackAll(shard.omdb, unpackOmdb),
+        albums: unpackAll(shard.albums, unpackAlbumCheck),
         trailers: unpackAll(shard.trailers, unpackTrailers),
       }
-    : { titles: [], files: [], films: [], omdb: [], trailers: [] };
+    : { titles: [], files: [], films: [], omdb: [], albums: [], trailers: [] };
 }
 
 /** The newest change the server has sent this device, and how many records there were. */
@@ -147,6 +154,7 @@ export function openLibraryIndex(
     files: new Map([...shards.values()].flatMap((shard) => shard.files)),
     films: new Map([...shards.values()].flatMap((shard) => shard.films)),
     omdb: new Map([...shards.values()].flatMap((shard) => shard.omdb)),
+    albums: new Map([...shards.values()].flatMap((shard) => shard.albums)),
     trailers: new Map([...shards.values()].flatMap((shard) => shard.trailers)),
   });
 
