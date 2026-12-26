@@ -52,7 +52,8 @@ import { SeriesNote, TvdbCredit } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
 import { toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
-import { setConcerts, setWebSeries } from "./identify/save.ts";
+import { PictureButton } from "./identify/change-picture.tsx";
+import { placeMovies, setWebSeries, type MoviePlace } from "./identify/save.ts";
 import { services } from "./firebase.ts";
 import { notify, reportFailure } from "./notices.tsx";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
@@ -66,6 +67,7 @@ import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 import { useWantedEpisode, withoutEpisode, type Wanted } from "./wanted-episode.ts";
+import { YoutubeTrailer } from "./trailer.tsx";
 import { YoutubeButton } from "./youtube-dialog.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
@@ -184,9 +186,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
 
   const section = item.isWeb
     ? "web-series"
-    : item.isConcert
-      ? "music"
-      : item.kind && SECTION_OF[item.kind];
+    : item.isMusical
+      ? "musicals"
+      : item.isConcert
+        ? "music"
+        : item.kind && SECTION_OF[item.kind];
   const inSection = (genre: string) =>
     new URLSearchParams({ genre, ...(item.isConcert ? { view: "concerts" } : {}) });
   const resolution = quality(item.height);
@@ -247,8 +251,9 @@ function Details({ item, route }: { item: Item; route: Route }) {
                 first={<WhoSeesThis target={item.target} name={item.name} />}
               >
                 <FilmSeriesButton item={item} />
-                <MoveButton item={item} />
+                <MoveButtons item={item} />
                 <YoutubeButton item={item} files={files} />
+                {isTitle && <PictureButton item={item} files={files} />}
               </CorrectButtons>
             )}
             {!item.owned && (
@@ -309,6 +314,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
         ) : (
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
+            <YoutubeTrailer item={item} title="Trailers" />
             <Extras files={files.filter((file) => isExtra(file.role))} />
             {song && <AboutSong song={song} />}
           </>
@@ -318,32 +324,60 @@ function Details({ item, route }: { item: Item; route: Route }) {
   );
 }
 
-/** Moves a series to the web and back, or a movie to the concerts. Identification leaves it there. */
-function MoveButton({ item }: { item: Item }) {
+type Place = MoviePlace | "series" | "web-series";
+const PLACE_NAMES: Record<Place, string> = {
+  movies: "Movies",
+  concerts: "Concerts",
+  musicals: "Staged musicals",
+  series: "TV series",
+  "web-series": "Web series",
+};
+
+/**
+ * Moves a series to the web and back, or a movie to the concerts or the staged musicals. Identification
+ * leaves it there.
+ */
+function MoveButtons({ item }: { item: Item }) {
   const { uid } = useLibrary();
   const isSeries = item.kind === "series";
   if (!isSeries && item.kind !== "movie") return null;
-  const isMarked = isSeries ? item.isWeb : item.isConcert;
-  const nameOf = (marked: boolean) =>
-    isSeries ? (marked ? "Web series" : "TV series") : marked ? "Concerts" : "Movies";
-  const move = (marked: boolean) => {
+  const places: Place[] = isSeries ? ["series", "web-series"] : ["movies", "concerts", "musicals"];
+  const current: Place = isSeries
+    ? item.isWeb
+      ? "web-series"
+      : "series"
+    : item.isMusical
+      ? "musicals"
+      : item.isConcert
+        ? "concerts"
+        : "movies";
+  const move = (from: Place, to: Place) => {
     if (!services || !uid) return;
     const { id } = item.target;
     const store = { db: services.db, uid };
-    (isSeries
-      ? setWebSeries(store, [id], marked, "user")
-      : setConcerts(store, new Map([[id, null]]), marked, "user")
+    (to === "series" || to === "web-series"
+      ? setWebSeries(store, [id], to === "web-series", "user")
+      : placeMovies(store, new Map([[id, { place: to, performer: null }]]), "user")
     ).catch(reportFailure("This change could not be saved. Try again in a moment."));
     notify({
-      text: `Moved ${item.name} to ${nameOf(marked)}`,
-      actions: [{ label: "Undo", run: () => move(!marked) }],
+      text: `Moved ${item.name} to ${PLACE_NAMES[to]}`,
+      actions: [{ label: "Undo", run: () => move(to, from) }],
     });
   };
-  return <button onClick={() => move(!isMarked)}>Move to {nameOf(!isMarked)}</button>;
+  return places
+    .filter((place) => place !== current)
+    .map((place) => (
+      <button key={place} onClick={() => move(current, place)}>
+        Move to {PLACE_NAMES[place]}
+      </button>
+    ));
 }
 
 /** When a song came out, and on which album. */
-function SongFacts({ item, song: { released, album } }: { item: Item; song: Song }) {
+function SongFacts({ item, song }: { item: Item; song: Song | null | undefined }) {
+  const released = song?.released;
+  // The folder of a music file can name another album than Wikipedia, or the only one.
+  const album = item.album ?? song?.album?.name;
   const page = musicOf(useCatalog()).albumOf.get(item.key);
   return (
     <>
@@ -359,12 +393,10 @@ function SongFacts({ item, song: { released, album } }: { item: Item; song: Song
           <dd>
             <a
               href={
-                page
-                  ? musicHref(page)
-                  : href("search", null, new URLSearchParams({ q: album.name }))
+                page ? musicHref(page) : href("search", null, new URLSearchParams({ q: album }))
               }
             >
-              <bdi>{album.name}</bdi>
+              <bdi>{album}</bdi>
             </a>
           </dd>
         </>
@@ -422,10 +454,10 @@ function People({ item, song }: { item: Item; song: Song | null | undefined }) {
   ] as const;
   const isEmpty = roles.every(([, names]) => names.length === 0);
   const hasSuccess = item.omdb?.awards != null || item.omdb?.boxOffice != null;
-  if (isEmpty && !hasSuccess && !song?.released && !song?.album) return null;
+  if (isEmpty && !hasSuccess && !song?.released && !song?.album && !item.album) return null;
   return (
     <dl className="people">
-      {song && <SongFacts item={item} song={song} />}
+      <SongFacts item={item} song={song} />
       {roles.map(
         ([role, names]) =>
           names.length > 0 && (
@@ -681,6 +713,10 @@ function Series({
           })}
         </FileList>
       )}
+      <YoutubeTrailer
+        item={item}
+        title={view.seasons.length > 0 ? "Whole series: trailers" : "Trailers"}
+      />
       <Extras files={view.extras} about={view.seasons.length > 0 ? "Whole series" : undefined} />
       {typeof library.titles.get(titleId)?.tvdb === "string" && <TvdbCredit />}
       {youtube && (

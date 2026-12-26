@@ -1,5 +1,6 @@
 /** The one runner of this app, connected to Claude Code, TVmaze, TMDB and the database. */
 import {
+  createMusicBrainz,
   createOmdb,
   createTmdb,
   createTvdb,
@@ -8,6 +9,7 @@ import {
   createYoutube,
   LookupError,
   libraryPath,
+  pacificDay,
   mustFindConcerts,
   noSong,
   withCover,
@@ -33,6 +35,7 @@ import { Runner, type Backend } from "./runner.ts";
 import {
   readEpisodes,
   readSongs,
+  saveAlbums,
   saveCovers,
   saveFilms,
   saveGrouped,
@@ -44,11 +47,12 @@ import {
   saveRefreshed,
   saveRetried,
   saveOmdb,
+  saveTrailers,
   saveSongs,
   saveStills,
   saveTvdb,
   saveYoutube,
-  setConcerts,
+  placeMovies,
   setWebSeries,
   titlesToRefresh,
   youtubeToRefresh,
@@ -100,9 +104,34 @@ function comparedList(): Backend["comparedNames"] {
   };
 }
 
+const SEARCHES_KEY = "vlm.trailerSearches";
+/** YouTube allows 100 a day. The others are for web series, and for a person. */
+const MOST_SEARCHES = 70;
+
+function trailerSearches(): Backend["trailerSearches"] {
+  const today = () => pacificDay(new Date());
+  const used = (): number => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SEARCHES_KEY) ?? "null") as {
+        day: string;
+        count: number;
+      } | null;
+      return saved?.day === today() ? Number(saved.count) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    left: () => MOST_SEARCHES - used(),
+    use: () =>
+      localStorage.setItem(SEARCHES_KEY, JSON.stringify({ day: today(), count: used() + 1 })),
+  };
+}
+
 function backendFor(store: Store): Backend {
   // Remembers performers and albums, which many songs share.
   const wikipedia = createWikipedia();
+  const musicBrainz = createMusicBrainz();
   let hasMissedCovers = false;
   return {
     async settings() {
@@ -147,7 +176,7 @@ function backendFor(store: Store): Backend {
     saveGrouped: (group) => saveGrouped(store, group),
     webSeriesChecked: () => changeSharedSettings(store, { webSeriesCheckedAt: Date.now() }),
     askConcerts,
-    setConcerts: (concerts) => setConcerts(store, concerts, true, "claude"),
+    placeMovies: (movies) => placeMovies(store, movies, "claude"),
     concertsChecked: () => changeSharedSettings(store, { concertsCheckedAt: Date.now() }),
     saveNewTitles: (found) => saveNewTitles(store, found),
     saveNames: (names) => saveNames(store, names),
@@ -210,6 +239,8 @@ function backendFor(store: Store): Backend {
       await changeSharedSettings(store, { coversCheckedAt: Date.now() });
       hasMissedCovers = false;
     },
+    checkAlbum: (folder) => musicBrainz.checkAlbum(folder),
+    saveAlbums: (found) => saveAlbums(store, found),
     async toRefresh() {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);
@@ -217,6 +248,8 @@ function backendFor(store: Store): Backend {
     saveTvdb: (titleId, list, files) => saveTvdb(store, titleId, list, files),
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveOmdb: (found) => saveOmdb(store, found),
+    saveTrailers: (found) => saveTrailers(store, found),
+    trailerSearches: trailerSearches(),
     saveFilms: (lists) => saveFilms(store, lists),
     youtubeDue: () => youtubeToRefresh(store, 50),
     saveYoutube: (titleId, result) => saveYoutube(store, titleId, result, "app"),

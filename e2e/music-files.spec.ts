@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fileSchema, titleSchema } from "@vlm/core";
-import { clearDatabase } from "./emulator.ts";
+import { clearDatabase, ownerId } from "./emulator.ts";
 import { fill, openLibrary } from "./library.ts";
 
 const song = (name: string) =>
@@ -70,4 +70,37 @@ test("with a video of the same song, only the music file is marked", async ({ pa
   await expect(page.locator(".file-list li", { hasText: "02 Rain.m4a" })).toContainText(
     "Audio only",
   );
+});
+
+test("songs without a known album are on that of their folder", async ({ page, isMobile }) => {
+  const unknown = (name: string) =>
+    titleSchema.parse({ ...song(name), song: { lookedAt: 1, album: null } });
+  const own = new Map([
+    ["fog", unknown("Fog")],
+    ["hail", unknown("Hail")],
+    ["wind", unknown("Wind")],
+  ]);
+  const folder = "Ada Reed/2002 - Harbor (Deluxe)";
+  const songs = new Map([
+    ["f-fog", file("fog", `${folder}/2. Fog.m4a`, atmos)],
+    ["f-hail", file("hail", `${folder}/1. Hail.m4a`, atmos)],
+    ["f-wind", file("wind", "Ada Reed - Wind.mkv")],
+  ]);
+  await fill(
+    `libraries/${await ownerId()}`,
+    { titles: own, files: songs, episodes: new Map() },
+    own.keys(),
+  );
+  await page.goto("/#/music?show=wall&view=albums");
+  await expect(page.locator("main .card-name")).toHaveText(["Harbor", "Wind"]);
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({
+      path: `${process.env.VLM_SCREENSHOTS}/album-folder-${isMobile ? "phone" : "desktop"}.png`,
+    });
+  await page.locator("main .card").first().click();
+  await expect(page.locator(".facts").first()).toContainText("2002");
+  await expect(page.locator(".file-list .file-name")).toHaveText(["Hail", "Fog"]);
+  await page.locator(".file-list .file-name").first().click();
+  await page.locator("dl.people").getByRole("link", { name: "Harbor" }).click();
+  await expect(page.getByRole("heading", { name: "Harbor", level: 1 })).toBeVisible();
 });

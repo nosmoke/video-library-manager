@@ -1,7 +1,7 @@
 /** Music videos by album and by performer, and the concerts of a performer. */
+import { nameId, performerId } from "./album-folders.ts";
 import { SECTIONS, sortItems, type SortId } from "./browse.ts";
 import { withoutArticle, type Catalog, type Item } from "./catalog.ts";
-import { normalizeName } from "./identify/names.ts";
 import { withoutGuests } from "./identify/wikipedia.ts";
 import { albumOfCover } from "./posters.ts";
 
@@ -11,7 +11,7 @@ interface Group {
   /** In the address of its page. */
   id: string;
   name: string;
-  /** In the order they came out. */
+  /** In the order they came out, and those of an album folder first, in the order of their files. */
   videos: Item[];
   /** The one whose cover, or still image, stands for all of them. */
   pictured: Item;
@@ -47,9 +47,8 @@ const byName = (a: { name: string }, b: { name: string }) =>
 export const byYear = (a: { name: string; year: number | null }, b: typeof a): number =>
   (a.year ?? 9999) - (b.year ?? 9999) || byName(a, b);
 
-/** A name of signs only has no simple form. */
-const idOf = (name: string) => normalizeName(name) || name;
-const performerId = ({ performer }: Item) => performer && idOf(withoutGuests(performer));
+const byTrack = (a: Item, b: Item): number =>
+  (a.albumFolder?.position ?? 1e9) - (b.albumFolder?.position ?? 1e9) || byYear(a, b);
 
 /** The spelling that most of them have. */
 function commonest(names: string[]): string {
@@ -83,17 +82,22 @@ const bestPicture = (videos: Item[], isPreferred: (video: Item) => unknown): Ite
 function findMusic(items: readonly Item[]): Music {
   const videos = items.filter((item) => SECTIONS.music(item) && item.owned);
   const nameKey = (item: Item) =>
-    item.album === null ? null : `${performerId(item) ?? ""}/${idOf(item.album)}`;
+    item.album === null
+      ? null
+      : `${(item.albumFolder ? item.albumFolder.performer : performerId(item)) ?? ""}/${nameId(item.album)}`;
+  // The cover of a song in a folder can be that of another album or of a single.
+  const numberOf = ({ albumFolder, posterPath }: Item) =>
+    albumFolder ? albumFolder.releaseGroup : albumOfCover(posterPath);
   // MusicBrainz tells albums of the same name apart, and knows the one that several performers share.
   // The name only serves videos without a cover, which join the others of their album.
   const numbers = new Map<string, string>();
   for (const item of videos) {
-    const [number, name] = [albumOfCover(item.posterPath), nameKey(item)];
+    const [number, name] = [numberOf(item), nameKey(item)];
     if (number && name && !numbers.has(name)) numbers.set(name, number);
   }
   const albumId = (item: Item) => {
     const name = nameKey(item);
-    return name && (albumOfCover(item.posterPath) ?? numbers.get(name) ?? name);
+    return name && (numberOf(item) ?? numbers.get(name) ?? name);
   };
   const albums = inOrder(
     collect(videos.map((item) => [albumId(item), item])).map(([id, own]): Album => {
@@ -109,8 +113,10 @@ function findMusic(items: readonly Item[]): Music {
           performers.size === 1 && own[0]!.performer
             ? commonest(own.map(({ performer }) => withoutGuests(performer!)))
             : null,
-        videos: own.toSorted(byYear),
-        pictured: bestPicture(own.toSorted(byYear), ({ posterPath }) => albumOfCover(posterPath)),
+        videos: own.toSorted(byTrack),
+        pictured: bestPicture(own.toSorted(byYear), (video) =>
+          video.hasAlbumText ? albumOfCover(video.posterPath) : null,
+        ),
       };
     }),
   );

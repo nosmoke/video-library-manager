@@ -14,8 +14,15 @@ import {
   notInList,
   packFile,
   packFilms,
+  packAlbumCheck,
+  indexShardSchema,
   packOmdb,
+  packTrailers,
+  unpackTrailers,
+  withoutBroken,
+  type TrailerFacts,
   omdbFacts,
+  type AlbumCheck,
   type OmdbFacts,
   type OmdbFound,
   packTitle,
@@ -85,11 +92,21 @@ const at = ({ db, uid }: Store, name: string, id: string) => doc(db, libraryPath
 class IndexChanges {
   readonly #shards = new Map<
     string,
-    Record<"titles" | "files" | "films" | "omdb", Record<string, string | FieldValue>>
+    Record<
+      "titles" | "files" | "films" | "omdb" | "albums" | "trailers",
+      Record<string, string | FieldValue>
+    >
   >();
 
   #in(id: string) {
-    const shard = this.#shards.get(shardOf(id)) ?? { titles: {}, files: {}, films: {}, omdb: {} };
+    const shard = this.#shards.get(shardOf(id)) ?? {
+      titles: {},
+      files: {},
+      films: {},
+      omdb: {},
+      albums: {},
+      trailers: {},
+    };
     this.#shards.set(shardOf(id), shard);
     return shard;
   }
@@ -105,8 +122,14 @@ class IndexChanges {
   omdb(titleId: string, facts: OmdbFacts | null): void {
     this.#in(titleId).omdb[titleId] = facts ? packOmdb(facts) : deleteField();
   }
+  album(key: string, check: AlbumCheck | null): void {
+    this.#in(key).albums[key] = check ? packAlbumCheck(check) : deleteField();
+  }
+  trailers(titleId: string, facts: TrailerFacts | null): void {
+    this.#in(titleId).trailers[titleId] = facts ? packTrailers(facts) : deleteField();
+  }
   write(transaction: Transaction, store: Store): void {
-    for (const [shard, { titles, files, films, omdb }] of this.#shards)
+    for (const [shard, { titles, files, films, omdb, albums, trailers }] of this.#shards)
       transaction.set(
         at(store, "index", shard),
         {
@@ -114,6 +137,8 @@ class IndexChanges {
           ...(Object.keys(files).length > 0 ? { files } : {}),
           ...(Object.keys(films).length > 0 ? { films } : {}),
           ...(Object.keys(omdb).length > 0 ? { omdb } : {}),
+          ...(Object.keys(albums).length > 0 ? { albums } : {}),
+          ...(Object.keys(trailers).length > 0 ? { trailers } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -530,14 +555,17 @@ export async function setFilmSeries(
   });
 }
 
-/** Moves titles to another section. What a person chose stays, unless a person asks. */
-async function moveTitles(
+/**
+ * Moves titles to another section, by their marks. What a person chose stays, unless a person asks.
+ * `changeOf` gives all of these marks.
+ */
+async function moveTitles<Mark extends "isWeb" | "isConcert" | "isMusical">(
   store: Store,
   titleIds: string[],
-  field: "isWeb" | "isConcert",
+  marks: readonly Mark[],
   kind: Title["kind"],
   by: "user" | "claude",
-  changeOf: (title: Title, id: string) => Partial<Title>,
+  changeOf: (title: Title, id: string) => Partial<Title> & Pick<Title, Mark>,
   now: number,
 ): Promise<void> {
   if (titleIds.length === 0) return;
@@ -550,10 +578,14 @@ async function moveTitles(
       const title = titleSchema.safeParse(record.data()).data;
       if (title?.kind !== kind) continue;
       const wanted = changeOf(title, record.id);
-      if (by === "claude" && (title[field] === wanted[field] || title.userFields.includes(field)))
+      if (
+        by === "claude" &&
+        (marks.every((mark) => title[mark] === wanted[mark]) ||
+          marks.some((mark) => title.userFields.includes(mark)))
+      )
         continue;
       const userFields =
-        by === "user" ? [...new Set([...title.userFields, field])] : title.userFields;
+        by === "user" ? [...new Set([...title.userFields, ...marks])] : title.userFields;
       const change = { ...wanted, userFields, updatedAt: now };
       transaction.update(record.ref, change);
       index.title(record.id, { ...title, ...change });
@@ -569,28 +601,36 @@ export const setWebSeries = (
   isWeb: boolean,
   by: "user" | "claude",
   now = Date.now(),
-): Promise<void> => moveTitles(store, titleIds, "isWeb", "series", by, () => ({ isWeb }), now);
+): Promise<void> => moveTitles(store, titleIds, ["isWeb"], "series", by, () => ({ isWeb }), now);
+
+/** Where a movie is shown: the concerts are in Music videos. */
+export type MoviePlace = "movies" | "concerts" | "musicals";
+/** What says so. A person decides them together. */
+export const MOVIE_MARKS = ["isConcert", "isMusical"] as const;
 
 /**
- * Moves movies between Movies and the concerts in Music videos, by title with the performer. Null
- * keeps the performer that is known, and so does everything that Claude says about one.
+ * Moves movies between Movies, the concerts in Music videos and Staged musicals, by title with the
+ * performer. Null keeps the performer that is known, and so does everything that Claude says about one.
  */
-export const setConcerts = (
+export const placeMovies = (
   store: Store,
-  concerts: ReadonlyMap<string, string | null>,
-  isConcert: boolean,
+  movies: ReadonlyMap<string, { place: MoviePlace; performer: string | null }>,
   by: "user" | "claude",
   now = Date.now(),
 ): Promise<void> =>
   moveTitles(
     store,
-    [...concerts.keys()],
-    "isConcert",
+    [...movies.keys()],
+    MOVIE_MARKS,
     "movie",
     by,
     ({ performer }, id) => {
-      const named = concerts.get(id) ?? null;
-      return { isConcert, performer: by === "user" ? (named ?? performer) : (performer ?? named) };
+      const { place, performer: named } = movies.get(id)!;
+      return {
+        isConcert: place === "concerts",
+        isMusical: place === "musicals",
+        performer: by === "user" ? (named ?? performer) : (performer ?? named),
+      };
     },
     now,
   );
@@ -1193,6 +1233,53 @@ export async function saveOmdb(
         if (title.success) index.omdb(id, omdbFacts(one, title.data));
       }),
     );
+    index.write(transaction, store);
+  });
+}
+
+/** Saves whether songs are on the albums of their folders, and removes what is null. Up to 32 writes. */
+export async function saveAlbums(
+  store: Store,
+  found: ReadonlyMap<string, AlbumCheck | null>,
+): Promise<void> {
+  await runTransaction(store.db, (transaction) => {
+    const index = new IndexChanges();
+    for (const [key, check] of found) index.album(key, check);
+    index.write(transaction, store);
+    return Promise.resolve();
+  });
+}
+
+/** Saves the trailers in YouTube, and removes what is null: up to 32 writes for any number of titles. */
+export async function saveTrailers(
+  store: Store,
+  found: ReadonlyMap<string, TrailerFacts | null>,
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const index = new IndexChanges();
+    for (const [id, facts] of found) index.trailers(id, facts);
+    index.write(transaction, store);
+    return Promise.resolve();
+  });
+}
+
+/** Remembers that these videos did not play, so that others are looked for. */
+export async function saveBrokenTrailers(
+  store: Store,
+  titleId: string,
+  broken: readonly string[],
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const shard = indexShardSchema.safeParse(
+      (await transaction.get(at(store, "index", shardOf(titleId)))).data(),
+    ).data;
+    const packed = shard?.trailers[titleId];
+    if (packed === undefined) return;
+    const facts = unpackTrailers(packed);
+    // They may have been replaced meanwhile.
+    if (!facts.ids.some((id) => broken.includes(id))) return;
+    const index = new IndexChanges();
+    index.trailers(titleId, withoutBroken(facts, broken));
     index.write(transaction, store);
   });
 }

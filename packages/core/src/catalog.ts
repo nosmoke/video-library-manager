@@ -2,6 +2,13 @@
  * The library as people see it: one item for every title, with what its files
  * say about it, and one for every file that has not been identified yet.
  */
+import {
+  albumsBySong,
+  folderAlbums,
+  type AlbumCheck,
+  type AlbumFolder,
+  type SongAlbum,
+} from "./album-folders.ts";
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
@@ -10,6 +17,7 @@ import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
 import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
+import { trailersFor, type TrailerFacts } from "./trailers.ts";
 import { isAudioFile } from "./paths.ts";
 import { episodesOf } from "./viewing.ts";
 
@@ -39,12 +47,18 @@ export interface Item {
   isWeb: boolean;
   /** A recorded concert, which is of the kind "movie". */
   isConcert: boolean;
+  /** A recorded musical on a stage, which is of the kind "movie". */
+  isMusical: boolean;
   /** Music without a picture: none of its files is a video. */
   isAudioOnly: boolean;
   performer: string | null;
-  /** The album of a song. */
+  /** The album of a song, by the folder of its music file or else by Wikipedia. */
   album: string | null;
   albumYear: number | null;
+  /** Null when its folder is not that of an album. */
+  albumFolder: AlbumFolder | null;
+  /** The record of the song is about this very album, and may have a text about it. */
+  hasAlbumText: boolean;
   year: number | null;
   language: string | null;
   genres: string[];
@@ -97,6 +111,8 @@ export interface Item {
   /** Those of a series whose episode is not known. */
   unnumbered: number;
   trailers: number;
+  /** Videos in YouTube, the best one first. Empty for a title that has a trailer file. */
+  youtubeTrailers: readonly string[];
   /** Trailers included. */
   extras: number;
 }
@@ -153,10 +169,13 @@ function fileItem(file: CatalogFile): Item {
     kind: null,
     isWeb: false,
     isConcert: false,
+    isMusical: false,
     isAudioOnly: isAudioFile(file.path),
     performer: null,
     album: null,
     albumYear: null,
+    albumFolder: null,
+    hasAlbumText: false,
     year: null,
     language: null,
     genres: [],
@@ -184,6 +203,7 @@ function fileItem(file: CatalogFile): Item {
     episodeNames: [],
     unnumbered: 0,
     trailers: 0,
+    youtubeTrailers: [],
     extras: 0,
   };
 }
@@ -209,10 +229,13 @@ function titleItem(
   files: CatalogFile[],
   physical: Physical | null,
   omdb: OmdbFacts | null,
+  songAlbum: SongAlbum | undefined,
+  youtubeTrailers: readonly string[],
 ): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
   const isSeries = title.kind === "series";
+  const trailers = files.filter((file) => file.role === "trailer").length;
   const placed = isSeries ? main.filter((file) => file.season !== null) : [];
   return {
     target,
@@ -221,11 +244,16 @@ function titleItem(
     otherNames: otherNamesOf(title),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
-    isConcert: title.kind === "movie" && title.isConcert,
+    isConcert: title.kind === "movie" && title.isConcert && !title.isMusical,
+    isMusical: title.kind === "movie" && title.isMusical,
     isAudioOnly: main.length > 0 && main.every(({ path }) => isAudioFile(path)),
-    performer: title.performer,
+    // What was a concert before keeps its performer, for when a person moves it back.
+    performer: title.isMusical ? null : title.performer,
     album: title.album || null,
     albumYear: title.albumYear,
+    albumFolder: null,
+    hasAlbumText: Boolean(title.album),
+    ...songAlbum,
     year: title.year,
     language: title.language,
     genres: title.genres,
@@ -272,7 +300,8 @@ function titleItem(
     seasons: new Set(placed.map((file) => file.season)).size,
     episodeNames: (isSeries && title.episodeNames) || [],
     unnumbered: isSeries ? main.filter((file) => episodesOf(file).length === 0).length : 0,
-    trailers: files.filter((file) => file.role === "trailer").length,
+    trailers,
+    youtubeTrailers: trailers > 0 ? [] : youtubeTrailers,
     extras: files.length - main.length,
   };
 }
@@ -292,6 +321,10 @@ export function buildCatalog(
   /** The discs of each title; see physicalCopies. */
   physical: ReadonlyMap<string, Physical> = new Map(),
   omdb: ReadonlyMap<string, OmdbFacts> = new Map(),
+  /** Whether the songs of a folder are on its album; see folderAlbums. */
+  albums: ReadonlyMap<string, AlbumCheck> = new Map(),
+  trailers: ReadonlyMap<string, TrailerFacts> = new Map(),
+  now = Date.now(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
   const held = new Set<string>();
@@ -323,11 +356,20 @@ export function buildCatalog(
   }
   for (const siblings of filesOf.values())
     siblings.sort((a, b) => alphabetical.compare(a.path, b.path));
+  const songAlbums = albumsBySong(folderAlbums(titles, files, ignored), albums);
   for (const [id, title] of titles) {
     const own = filesOf.get(id);
     if (own || !ignoredTitles.has(id))
       items.push(
-        titleItem(id, title, own ?? [], physical.get(id) ?? null, factsFor(title, omdb.get(id))),
+        titleItem(
+          id,
+          title,
+          own ?? [],
+          physical.get(id) ?? null,
+          factsFor(title, omdb.get(id)),
+          songAlbums.get(id),
+          trailersFor(title, trailers.get(id), now),
+        ),
       );
   }
 

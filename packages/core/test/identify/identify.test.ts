@@ -389,6 +389,7 @@ const tmdbWith = (...all: TmdbDetails[]): Sources["tmdb"] => ({
   episodes: () => Promise.resolve([]),
   films: () => Promise.resolve([]),
   imdbId: () => Promise.resolve(null),
+  trailers: () => Promise.resolve({ videos: [], companies: [] }),
 });
 const answer = (fields: Partial<Answer>): Answer => ({
   kind: "movie",

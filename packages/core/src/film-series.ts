@@ -38,7 +38,14 @@ export function findFilmSeries(
   for (const item of items) if (item.tmdb) pages.set(item.tmdb, item);
   const groups = new Map<string, Item[]>();
   for (const item of items) {
-    if (item.kind !== "movie" || item.isConcert || !item.owned || !item.filmSeries) continue;
+    if (
+      item.kind !== "movie" ||
+      item.isConcert ||
+      item.isMusical ||
+      !item.owned ||
+      !item.filmSeries
+    )
+      continue;
     const group = groups.get(item.filmSeries.id);
     if (group) group.push(item);
     else groups.set(item.filmSeries.id, [item]);

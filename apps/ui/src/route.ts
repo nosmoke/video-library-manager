@@ -55,6 +55,17 @@ export function currentStep(): Step {
   return step;
 }
 
+/**
+ * Adds a step for something that covers the page, so that Back closes it and the page stays. Close it
+ * with `history.back()` too, and listen to "popstate" to notice both.
+ */
+export function openLayer(): void {
+  const step = currentStep();
+  window.history.pushState(step, "");
+  // Forward from here leads nowhere.
+  sessionStorage.setItem(NEWEST_STEP, String(step.depth));
+}
+
 const listeners = new Set<() => void>();
 const notify = () => {
   currentStep();

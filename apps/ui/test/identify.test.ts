@@ -1,4 +1,5 @@
 import {
+  albumStamp,
   LookupError,
   OmdbLimit,
   answerFromName,
@@ -14,6 +15,7 @@ import {
   type NewPicture,
   type OmdbAnswer,
   type OmdbFound,
+  type TrailerFacts,
   type QuestionItem,
   type Sources,
 } from "@vlm/core";
@@ -58,6 +60,8 @@ const library = (
     titles: new Map(Object.entries(titles)),
     films: new Map(),
     omdb: new Map(),
+    albums: new Map(),
+    trailers: new Map(),
     ignored: new Set(ignored),
     ignoredMarks: { files: {}, folders: [], kept: {} },
   }) as LibraryIndex;
@@ -99,7 +103,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     setWebSeries: () => Promise.resolve(),
     saveGrouped: () => Promise.resolve(),
     askConcerts: () => Promise.resolve([]),
-    setConcerts: () => Promise.resolve(),
+    placeMovies: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
     saveNames: () => Promise.resolve(),
     saveNewTitles: () => Promise.resolve(),
@@ -112,6 +116,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     episodes: () => Promise.resolve([]),
     saveNumbers: () => Promise.resolve(),
     saveOmdb: () => Promise.resolve(),
+    saveTrailers: () => Promise.resolve(),
+    trailerSearches: { left: () => 0, use: () => {} },
     saveRetried: (found) =>
       Promise.resolve(new Set(found.flatMap(({ links }) => links.map(({ fileId }) => fileId)))),
     still: () => Promise.resolve({ width: 1, height: 1, jpegBase64: "" }),
@@ -128,6 +134,8 @@ function fakeBackend(change: Partial<Backend> = {}) {
     covers: () => Promise.resolve(new Map()),
     saveCovers: () => Promise.resolve(),
     coversChecked: () => Promise.resolve(),
+    checkAlbum: () => Promise.reject(new LookupError("offline", "Away.")),
+    saveAlbums: () => Promise.resolve(),
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveTvdb: () => Promise.resolve(),
@@ -424,7 +432,14 @@ test("updates for new features come before new videos, and one that fails holds 
     settings: async () => ({
       ...(await settings()),
       findConcerts: true,
-      sources: { tmdb: { search: () => Promise.resolve([]), details }, tvmaze: {} },
+      sources: {
+        tmdb: {
+          trailers: () => Promise.resolve({ videos: [], companies: [] }),
+          search: () => Promise.resolve([]),
+          details,
+        },
+        tvmaze: {},
+      },
     }),
     askConcerts: log("concerts", () => Promise.resolve([])),
     song: log("song", () => Promise.resolve(noSong(1))),
@@ -656,7 +671,9 @@ test("what is only on disc gets a page, without asking Claude", async () => {
         youtube: null,
         tvdb: null,
         omdb: null,
-        sources: { tmdb: { details } } as unknown as Sources,
+        sources: {
+          tmdb: { trailers: () => Promise.resolve({ videos: [], companies: [] }), details },
+        } as unknown as Sources,
       }),
     saveNewTitles: (found) => {
       saved.push(...found.map(({ newTitle }) => [newTitle.name, newTitle.isConcert] as never));
@@ -1086,16 +1103,17 @@ test("the search for web series is repeated when it did not finish, and not when
   expect(ask).not.toHaveBeenCalled();
 });
 
-test("concerts are found among the movies once, and only the certain ones are moved", async () => {
+test("concerts and staged musicals are found once, and only the certain ones are moved", async () => {
   const askConcerts = vi.fn<Backend["askConcerts"]>(() =>
     Promise.resolve([
-      { n: 1, performer: "The Lanterns", confidence: 0.95 },
-      { n: 2, performer: null, confidence: 0.4 },
+      { n: 1, isMusical: true, performer: null, confidence: 0.9 },
+      { n: 2, isMusical: false, performer: "The Lanterns", confidence: 0.95 },
+      { n: 3, isMusical: true, performer: null, confidence: 0.4 },
     ]),
   );
-  const setConcerts = vi.fn<Backend["setConcerts"]>(() => Promise.resolve());
+  const placeMovies = vi.fn<Backend["placeMovies"]>(() => Promise.resolve());
   const concertsChecked = vi.fn<Backend["concertsChecked"]>(() => Promise.resolve());
-  const { backend } = fakeBackend({ askConcerts, setConcerts, concertsChecked });
+  const { backend } = fakeBackend({ askConcerts, placeMovies, concertsChecked });
   const { settings } = backend;
   backend.settings = async () => ({ ...(await settings()), findConcerts: true });
   askConcerts.mockRejectedValueOnce(new IdentifyError("claude-limit", "wait"));
@@ -1108,6 +1126,7 @@ test("concerts are found among the movies once, and only the certain ones are mo
       one: file("Lanterns Live/cd1.mkv", { titleId: "l" }),
       story: file("The Lanterns Story.mkv", { titleId: "s" }),
       known: file("Known.mkv", { titleId: "k" }),
+      musical: file("Musical.mkv", { titleId: "m" }),
       short: file("Lamp.mkv", { titleId: "lamp" }),
       junk: file("Junk.mkv", { titleId: "j" }),
       trailer: file("T-trailer.mkv", { titleId: "t", role: "trailer" }),
@@ -1116,7 +1135,9 @@ test("concerts are found among the movies once, and only the certain ones are mo
       h: title("Harbor"),
       l: title("Live"),
       s: title("Story"),
+      // Staged musicals were concerts before 0.9.45.
       k: title("Known", { isConcert: true }),
+      m: title("Musical", { isMusical: true }),
       lamp: title("Lamp", { kind: "short" }),
       j: title("Junk"),
       t: title("T"),
@@ -1125,13 +1146,25 @@ test("concerts are found among the movies once, and only the certain ones are mo
   );
   runner.update(movies, false);
   await runner.start();
-  expect(setConcerts).not.toHaveBeenCalled();
+  expect(placeMovies).not.toHaveBeenCalled();
   expect(concertsChecked).not.toHaveBeenCalled();
   await runner.start();
   expect(askConcerts.mock.lastCall).toEqual([
-    ["Movies/Harbor.mkv", "Movies/Lanterns Live/cd1.mkv", "Movies/The Lanterns Story.mkv"],
+    [
+      "Movies/Harbor.mkv",
+      "Movies/Known.mkv",
+      "Movies/Lanterns Live/cd1.mkv",
+      "Movies/The Lanterns Story.mkv",
+    ],
   ]);
-  expect(setConcerts.mock.calls).toEqual([[new Map([["l", "The Lanterns"]])]]);
+  expect(placeMovies.mock.calls).toEqual([
+    [
+      new Map([
+        ["k", { place: "musicals", performer: null }],
+        ["l", { place: "concerts", performer: "The Lanterns" }],
+      ]),
+    ],
+  ]);
   expect(concertsChecked).toHaveBeenCalledTimes(1);
 });
 
@@ -1745,6 +1778,50 @@ test("without a free search of the web, the video itself still gives a picture",
   expect(savePictures.mock.calls[0]![0]).toMatchObject([{ titleId: "a", chosen: 0 }]);
 });
 
+test("each album folder is checked once, and a MusicBrainz out of reach holds up nothing", async () => {
+  const track = (name: string) =>
+    title(name, { kind: "music-video", performer: "Ada Reed", song: { lookedAt: 1, cover: null } });
+  const now = library(
+    {
+      a: { ...file("Ada Reed/Winter/01 Snow.m4a"), titleId: "a", hasThumbnail: true },
+      b: { ...file("Ada Reed/Autumn/01 Rain.m4a"), titleId: "b", hasThumbnail: true },
+    },
+    { a: track("Snow"), b: track("Rain") },
+  );
+  const saved: string[] = [];
+  let isAway = false;
+  const checkAlbum = vi.fn<Backend["checkAlbum"]>((folder) =>
+    isAway
+      ? Promise.reject(new LookupError("offline", "Away."))
+      : Promise.resolve({
+          of: albumStamp(folder), checkedAt: Date.now(), result: "fits", releaseGroup: null, year: null, misfits: [],
+        }),
+  ); // prettier-ignore
+  const { backend } = fakeBackend({
+    checkAlbum,
+    saveAlbums: (found) => {
+      saved.push(...found.keys());
+      return Promise.resolve();
+    },
+  });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(saved).toEqual(["r/ada reed/autumn", "r/ada reed/winter"]);
+  expect(checkAlbum).toHaveBeenCalledTimes(2);
+
+  isAway = true;
+  runner.connect(backend);
+  runner.update(now, false);
+  await runner.start();
+  await runner.start();
+  expect(checkAlbum).toHaveBeenCalledTimes(3);
+  expect(runner.getState().problem).toBeNull();
+  runner.stop();
+});
+
 describe("OMDb", () => {
   const settingsWith = (
     lookUp: (imdbId: string) => Promise<OmdbAnswer | null>,
@@ -1762,6 +1839,7 @@ describe("OMDb", () => {
         omdb: { title: lookUp },
         sources: {
           tmdb: {
+            trailers: () => Promise.resolve({ videos: [], companies: [] }),
             imdbId: imdbId.mockImplementation(({ id }: { id: number }) =>
               Promise.resolve(id === 9 ? null : `tt${id}`),
             ),
@@ -1953,5 +2031,178 @@ describe("OMDb", () => {
     );
     expect(odd.problem).toBeNull();
     expect(odd.saved).toHaveLength(19);
+  });
+});
+
+describe("trailers", () => {
+  const [A, B, C, D] = ["a", "b", "c", "d"].map((letter) => letter.repeat(11)) as [string, string, string, string]; // prettier-ignore
+  const inTmdb = (id: number, fields: object = {}) =>
+    title(`Lantern Hill ${id}`, {
+      year: 1990, filmSeries: {}, people: {}, art: {}, tmdb: { type: "movie", id, fetchedAt: 1 }, ...fields,
+    }); // prettier-ignore
+  const DAY = 24 * 3_600_000;
+
+  function setUp({
+    tmdb = {},
+    plays = [],
+    results = [],
+    hasKey = true,
+    searches = 10,
+  }: {
+    tmdb?: Record<number, string[]>;
+    plays?: string[];
+    results?: { id: string; name: string }[];
+    hasKey?: boolean;
+    searches?: number;
+  }) {
+    const inTmdbNow = vi.fn(({ id }: { id: number }) =>
+      Promise.resolve({
+        companies: ["Lantern Pictures"],
+        videos: (tmdb[id] ?? []).map((video) => ({
+          id: video,
+          isOfficial: true,
+          isTeaser: false,
+          isEnglish: true,
+        })),
+      }),
+    );
+    const youtube = {
+      search: () => Promise.resolve([]),
+      load: () => Promise.resolve(null),
+      searchVideos: vi.fn((_name: string) => Promise.resolve(results)),
+      playable: vi.fn((ids: readonly string[]) =>
+        Promise.resolve(
+          new Map(
+            ids
+              .filter((id) => plays.includes(id))
+              .map((id) => [id, { seconds: 120, isLimited: false, channel: null }]),
+          ),
+        ),
+      ),
+    };
+    let left = searches;
+    const saved = new Map<string, TrailerFacts | null>();
+    const { backend } = fakeBackend({
+      settings: () =>
+        Promise.resolve({
+          country: "US",
+          groupWebSeries: false,
+          findCovers: false,
+          findConcerts: false,
+          findNames: false,
+          youtube: hasKey ? youtube : null,
+          tvdb: null,
+          omdb: null,
+          sources: { tmdb: { trailers: inTmdbNow }, tvmaze: {} } as unknown as Sources,
+        }),
+      saveTrailers: (found) => {
+        for (const [id, facts] of found) saved.set(id, facts);
+        return Promise.resolve();
+      },
+      trailerSearches: { left: () => left, use: () => void left-- },
+    });
+    const runner = new Runner();
+    runner.connect(backend);
+    const run = async (now: LibraryIndex) => {
+      runner.update(now, false);
+      await runner.start();
+      expect(runner.getState().problem).toBeNull();
+    };
+    return { run, saved, youtube, inTmdbNow, runner };
+  }
+  const known = (change: Partial<TrailerFacts>): TrailerFacts => ({
+    of: "m1", checkedAt: Date.now(), ids: [], isFromSearch: false, searchedAt: 0, broken: [], ...change,
+  }); // prettier-ignore
+
+  test("only titles without a trailer file get one, and only one that plays", async () => {
+    const { run, saved, youtube, inTmdbNow } = setUp({
+      tmdb: { 1: [A, B, C], 2: [D] },
+      plays: [B, C, D],
+    });
+    const now = {
+      ...library(
+        {
+          own: file("Own trailer.mkv", { titleId: "own", role: "trailer" }),
+          lost: file("Lost trailer.mkv", { titleId: "lost", role: "trailer", status: "missing" }),
+        },
+        { a: inTmdb(1), own: inTmdb(3), lost: inTmdb(2), song: title("Song", { kind: "music-video", song: { lookedAt: 1 } }) },
+      ),
+      trailers: new Map([["own", known({ of: "m3", ids: [A] })], ["gone", known({})]]),
+    }; // prettier-ignore
+    await run(now);
+    expect([...saved.keys()].toSorted()).toEqual(["a", "gone", "lost", "own"]);
+    expect(saved.get("a")).toMatchObject({ of: "m1", ids: [B, C], isFromSearch: false });
+    expect(saved.get("lost")).toMatchObject({ ids: [D] });
+    expect(saved.get("own")).toBeNull();
+    expect(saved.get("gone")).toBeNull();
+    expect(youtube.searchVideos).not.toHaveBeenCalled();
+    // The library shows them only a moment later.
+    await run(now);
+    expect(inTmdbNow).toHaveBeenCalledTimes(2);
+  });
+
+  test("YouTube is searched for the rest, up to the limit of the day, and later for what is left", async () => {
+    const results = [
+      { id: A, name: "Lantern Hill 1 trailer reaction" },
+      { id: B, name: "Lantern Hill 1 (1990) Official Trailer" },
+    ];
+    const { run, saved, youtube, runner } = setUp({ results, plays: [A, B], searches: 1 });
+    const titles = { a: inTmdb(1), z: inTmdb(2) };
+    await run(library({ f: file("a.mkv", { titleId: "a", type: "movie", identifiedBy: "user" }) }, titles)); // prettier-ignore
+    expect(youtube.searchVideos.mock.calls).toEqual([["Lantern Hill 1 1990 official trailer"]]);
+    expect(saved.get("a")).toMatchObject({ ids: [B], isFromSearch: true });
+    expect(saved.get("a")!.searchedAt).toBeGreaterThan(0);
+    expect(saved.get("z")).toMatchObject({ ids: [], searchedAt: 0 });
+    runner.stop();
+
+    // The next day.
+    const next = setUp({ results: [{ id: C, name: "Lantern Hill 2 Trailer" }], plays: [C] });
+    const later = { ...library({}, titles), trailers: new Map([...saved] as [string, TrailerFacts][]) }; // prettier-ignore
+    await next.run(later);
+    // It knows of the key only after the first run has read the settings.
+    await next.run(later);
+    expect([...next.saved.keys()]).toEqual(["z"]);
+    expect(next.saved.get("z")).toMatchObject({ ids: [C] });
+  });
+
+  test("links are checked again after three weeks, and one that did not play is replaced at once", async () => {
+    const { run, saved } = setUp({ tmdb: { 1: [A, B], 2: [A, C], 3: [A] }, plays: [A, B] });
+    await run({
+      ...library({}, { a: inTmdb(1), b: inTmdb(2), c: inTmdb(3), fresh: inTmdb(4) }),
+      trailers: new Map([
+        ["a", known({ checkedAt: 0, broken: [A] })],
+        ["b", known({ of: "m2", checkedAt: Date.now() - 22 * DAY, ids: [C] })],
+        ["c", known({ of: "m3", checkedAt: Date.now() - 22 * DAY, ids: [B], broken: [A] })],
+        ["fresh", known({ of: "m4", checkedAt: Date.now() - 20 * DAY, ids: [D] })],
+      ]),
+    });
+    expect([...saved.keys()].toSorted()).toEqual(["a", "b", "c"]);
+    expect(saved.get("a")).toMatchObject({ ids: [B], broken: [A] });
+    expect(saved.get("b")).toMatchObject({ ids: [A] });
+    // YouTube says that it plays now.
+    expect(saved.get("c")).toMatchObject({ ids: [A], broken: [] });
+  });
+
+  test("without a key, TMDB alone is used, and what a search found goes in time", async () => {
+    const { run, saved } = setUp({ tmdb: { 1: [A, B] }, hasKey: false });
+    const searched = (days: number, of: string) =>
+      known({
+        of,
+        ids: [C],
+        isFromSearch: true,
+        searchedAt: 1,
+        checkedAt: Date.now() - days * DAY,
+      });
+    const now = {
+      ...library({}, { a: inTmdb(1), kept: inTmdb(2), old: inTmdb(3) }),
+      trailers: new Map([
+        ["kept", searched(22, "m2")],
+        ["old", searched(29, "m3")],
+      ]),
+    };
+    await run(now);
+    expect(saved.get("a")).toMatchObject({ ids: [A, B] });
+    expect(saved.has("kept")).toBe(false);
+    expect(saved.get("old")).toMatchObject({ ids: [], isFromSearch: false });
   });
 });

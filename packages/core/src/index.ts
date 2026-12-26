@@ -1,3 +1,4 @@
+export * from "./album-folders.ts";
 export * from "./backup.ts";
 export * from "./browse.ts";
 export * from "./capabilities.ts";
@@ -33,5 +34,6 @@ export * from "./usage.ts";
 export * from "./scan.ts";
 export * from "./statistics.ts";
 export * from "./tracks.ts";
+export * from "./trailers.ts";
 export * from "./video-names.ts";
 export * from "./viewing.ts";

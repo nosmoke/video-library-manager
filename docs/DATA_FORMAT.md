@@ -87,11 +87,15 @@ allowed account can read these counts, so the rules refuse any field that is not
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
 - `isConcert` of a movie puts it in Music videos instead of Movies, and is a mark for the same reason.
   `performer` says whose concert it is. The limits of a profile count it as a music video. When a person
-  chose, `isConcert` is in `userFields`.
+  chose, `isConcert` is in `userFields`, and `isMusical` too since 0.9.45.
+- `isMusical` of a movie puts it in Staged musicals instead of Movies, and is a mark for the same reason. A
+  movie is never this and a concert. The limits of a profile count it as a movie. Its `performer` can be left
+  from when it was a concert, and is not shown. One of the two marks in `userFields` is enough: a person then
+  decided where the movie is.
 - `concertsCheckedAt` in `settings/shared` is null until the runner has looked for concerts among the
   movies that were identified before 0.8.16. It looks again when the time is before `CONCERT_CHANGED_AT`,
-  because what counts as a concert has changed since. Only the concerts are written, and a doubtful one
-  stays in Movies.
+  because what counts as a concert or a staged musical has changed since. Only those that move are written,
+  and a doubtful one stays where it is.
 - The videos of a web series rarely have numbers, and need no review for that. They are listed by the
   date in the file name, or else by name, and are watched under `f:{fileId}`. The ID of a web series
   that no source has follows from its name alone, without the year.
@@ -125,7 +129,12 @@ allowed account can read these counts, so the rules refuse any field that is not
   were looked up before 0.8.13. Only what has a cover is written. It becomes null again when the archive
   was out of reach, so that songs without a cover get another look.
 - Albums and performers have no records. `music.ts` works them out from the index: an album by the
-  number in its cover, or else by its name and performer.
+  number in its cover, or else by its name and performer. For music files, the folder decides which album it
+  is; see `album-folders.ts`. So `album` in the index can differ from what is shown.
+- `albums` in the index is a map from a folder of music files, as the ID of its library folder and its path in
+  lower case, to what MusicBrainz said about its songs; see `AlbumCheck`. Only the index has it, so saving any
+  number of folders costs up to 32 writes. `of` is a stamp of the album and its songs. When it is not
+  `albumStamp` of the folder any more, the folder is checked again.
 - `outline` of a series holds its regular episodes in short, and `episodeOutline` explains how. It is
   also in the index, so that the page of missing episodes reads nothing else. Save it whenever
   `episodes/` is saved. Null means that nobody looked, and the runner then does so once.
@@ -141,6 +150,12 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `of` in such an entry is what was looked up. When it is not `omdbSource` of the title any more, the title
   was corrected: nothing of the entry is shown, and the runner looks again. Entries of titles that are gone
   are removed at the next lookup.
+- `trailers` in the index is a map from the ID of a title to its trailers in YouTube; see `trailers.ts`. Only
+  the index has it. `of` works as in `omdb`. Show them with `trailersFor`, which leaves out what is of another
+  title, and what came from a search in YouTube more than 30 days ago, because its rules ask for that.
+- A title with a trailer file has no entry, and loses the one it had at the next lookup.
+- `broken` in such an entry holds the videos that did not play on some device. When none is left, `checkedAt`
+  is 0, and the runner then looks for others soon.
 - `isUnrated` in the index says that a person gave a title no age rating, so that OMDb fills none in.
 - `tmdb.refreshAt` says when a title is fetched again, `tvmaze.refreshAt` when it is not in TMDB, or
   `tvdb.refreshAt` when it is in neither. The
@@ -324,7 +339,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Settings are in it only when `BACKUP_SETTINGS` lists them, so that a new key or password is never in a
   file by mistake. Think of that list when adding a setting, and of `backup-records.ts` when adding a
   collection.
-- Not in it: keys, the PIN, what is from OMDb (which is looked up again), `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
+- Not in it: keys, the PIN, what is from OMDb and the trailers in YouTube (which are looked up again), `youtube/` (which may be kept for only 30 days), `thumbnails/`, `pictures/`, `devices/`,
   `usage/`, and the index, which is made again from the records.
 - `planRestore` compares the backup with the index, so that only what differs is written. Running it
   again after an interruption therefore does only the rest. Keep it that way.

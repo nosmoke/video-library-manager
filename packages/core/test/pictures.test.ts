@@ -3,9 +3,11 @@ import {
   bestPicture,
   buildCatalog,
   chooseMoments,
+  chooseMore,
   fileSchema,
   maySearch,
   packFile,
+  partsToLookAt,
   packTitle,
   pagesQuestion,
   readPages,
@@ -67,6 +69,42 @@ test("moments with the name come first, then other titles, and then the video it
     { seconds: 40, from: "title", showsName: false },
     { seconds: 900, from: "video", showsName: false },
   ]);
+});
+
+test("more pictures are of other moments each time, clear ones, and none that is shown", () => {
+  const rounds = [0, 1, 2].map((round) => partsToLookAt(round, 0.4));
+  const all = rounds.flat();
+  expect(new Set(all.map((part) => part.toFixed(3))).size).toBe(all.length);
+  for (const parts of rounds) {
+    expect(parts).toEqual(parts.toSorted((a, b) => a - b));
+    expect(parts[0]).toBeGreaterThanOrEqual(0.02);
+    expect(parts.at(-1)).toBeLessThan(0.93);
+    // Every part of the video is looked at in each round.
+    for (const [i, part] of parts.slice(1).entries()) expect(part - parts[i]!).toBeLessThan(0.15);
+  }
+
+  const moments = [
+    moment(100, []),
+    moment(300, [], { brightness: 0.02 }),
+    moment(400, [], { contrast: 0.01 }),
+    moment(500, [line("Where were you last night?", { top: 0.85 })], { contrast: 0.4 }),
+    moment(600, []),
+    moment(604, [], { contrast: 0.1 }),
+    moment(700, [line("Silent Harbor")]),
+  ];
+  expect(chooseMore(moments, named("Silent Harbor"), [104])).toEqual([
+    { seconds: 500, from: "video" },
+    { seconds: 600, from: "video" },
+    { seconds: 700, from: "title" },
+  ]);
+  // With enough others, those with words are left out.
+  const many = [...moments, ...[800, 900, 1000, 1100].map((at) => moment(at, []))];
+  expect(chooseMore(many, named("Silent Harbor"), []).map(({ seconds }) => seconds)).toEqual([
+    100, 600, 800, 900, 1000, 1100,
+  ]);
+  // All moments of a short clip are close to each other.
+  const clip = [2, 6, 10].map((at) => moment(at, []));
+  expect(chooseMore(clip, named("Silent Harbor"), [2])).toHaveLength(2);
 });
 
 const picture = (

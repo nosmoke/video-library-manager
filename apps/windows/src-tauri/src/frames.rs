@@ -64,15 +64,26 @@ fn brightness_and_contrast(picture: &RgbImage) -> (f32, f32) {
     (mean, spread.sqrt())
 }
 
-/// What can be seen at several moments. Empty when Windows cannot decode this
-/// video, and an error when the file is out of reach.
+/// The moments that a person's click asked for, as parts of the video from 0 to 1.
+fn moments_at(parts: &[f64], duration: f64) -> Vec<f64> {
+    let inside = parts.iter().filter(|part| (0.0..1.0).contains(*part));
+    inside.map(|part| part * duration).collect()
+}
+
+/// What can be seen at several moments: at these parts of the video, or else
+/// where a title is likely. Empty when Windows cannot decode this video, and an
+/// error when the file is out of reach.
 #[tauri::command]
-pub async fn read_frames(path: PathBuf) -> Result<Vec<Frame>, String> {
-    on_video(path, |path| {
+pub async fn read_frames(path: PathBuf, parts: Option<Vec<f64>>) -> Result<Vec<Frame>, String> {
+    on_video(path, move |path| {
         let started = Instant::now();
         let mut frames: Vec<Frame> = Vec::new();
         let mut last = -1.0;
-        decode::each(path, moments, |seconds, picture| {
+        let wanted = |duration| match &parts {
+            Some(parts) => moments_at(parts, duration),
+            None => moments(duration),
+        };
+        decode::each(path, wanted, |seconds, picture| {
             // Several moments can lead to the same picture.
             if seconds != last {
                 last = seconds;
@@ -320,6 +331,14 @@ mod tests {
     }
 
     #[test]
+    fn parts_outside_the_video_are_left_out() {
+        assert_eq!(
+            moments_at(&[0.0, 0.25, 1.0, -1.0, f64::NAN], 200.0),
+            [0.0, 50.0]
+        );
+    }
+
+    #[test]
     fn a_plain_picture_has_no_contrast() {
         let gray = RgbImage::from_pixel(50, 50, image::Rgb([128, 128, 128]));
         let (brightness, contrast) = brightness_and_contrast(&gray);
@@ -328,7 +347,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_file_is_not_a_damaged_one() {
-        assert!(read_frames("no such file.mp4".into()).await.is_err());
+        assert!(read_frames("no such file.mp4".into(), None).await.is_err());
     }
 
     #[cfg(windows)]
@@ -342,7 +361,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn the_moment_with_the_title_is_found() {
-        let frames = read_frames(sample("title.mp4")).await.unwrap();
+        let frames = read_frames(sample("title.mp4"), None).await.unwrap();
         assert!(frames.len() >= 4, "{frames:?}");
         let with_text: Vec<_> = frames.iter().filter(|f| f.contrast > 0.05).collect();
         assert!(!with_text.is_empty(), "{frames:?}");
@@ -357,7 +376,21 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
+    async fn other_moments_are_looked_at_when_asked() {
+        let path = sample("title.mp4");
+        let frames = read_frames(path.clone(), Some(vec![0.05, 0.5]))
+            .await
+            .unwrap();
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert!(frames[0].seconds < 4.0 && frames[1].seconds >= 3.9);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
     async fn a_damaged_video_has_no_frames() {
-        assert!(read_frames(sample("damaged.mp4")).await.unwrap().is_empty());
+        assert!(read_frames(sample("damaged.mp4"), None)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
