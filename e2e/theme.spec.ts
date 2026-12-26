@@ -78,3 +78,29 @@ test("a page takes its colors from the poster, and gives them back", async ({ pa
   expect(await color("--poster-hue")).toBe("");
   expect(await ground(page)).toBe(LIGHT);
 });
+
+test("one font draws all Hebrew letters of a large title", async ({ page }) => {
+  const library = await openLibrary(page);
+  const name = "אבגדהוזחטיכלמנסעפצקרשת ךםןףץ";
+  const title = titleSchema.parse({
+    kind: "movie", name, year: 2003, source: "claude", createdAt: 1, updatedAt: 1,
+  }); // prettier-ignore
+  await fill(library, { titles: new Map([["m", title]]), files: new Map(), episodes: new Map() }, [
+    "m",
+  ]);
+  const session = await page.context().newCDPSession(page);
+  await session.send("DOM.enable");
+  await session.send("CSS.enable");
+  /** The fonts that really drew the text, which its style does not tell. */
+  const fonts = async (selector: string) => {
+    const { root } = await session.send("DOM.getDocument");
+    const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const used = await session.send("CSS.getPlatformFontsForNode", { nodeId });
+    return used.fonts
+      .filter((font) => font.glyphCount > 1)
+      .map((font) => `${font.familyName}${font.isCustomFont ? "" : " of the system"}`);
+  };
+  await page.goto("/#/title/m");
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect.poll(() => fonts("h1")).toEqual([expect.stringMatching(/^Heebo\b(?!.*system)/)]);
+});
