@@ -67,6 +67,7 @@ import { Icon, useIsPhone } from "./shell.tsx";
 import { fileName, itemName, localDay } from "./watching.ts";
 import { FileActions, ItemActions } from "./watching-parts.tsx";
 import { useWantedEpisode, withoutEpisode, type Wanted } from "./wanted-episode.ts";
+import { YoutubeTrailer } from "./trailer.tsx";
 import { YoutubeButton } from "./youtube-dialog.tsx";
 
 const SECTION_OF: Record<TitleKind, SectionId> = {
@@ -311,6 +312,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
         ) : (
           <>
             <Copies files={files.filter((file) => !isExtra(file.role))} />
+            <YoutubeTrailer item={item} title="Trailers" />
             <Extras files={files.filter((file) => isExtra(file.role))} />
             {song && <AboutSong song={song} />}
           </>
@@ -683,6 +685,10 @@ function Series({
           })}
         </FileList>
       )}
+      <YoutubeTrailer
+        item={item}
+        title={view.seasons.length > 0 ? "Whole series: trailers" : "Trailers"}
+      />
       <Extras files={view.extras} about={view.seasons.length > 0 ? "Whole series" : undefined} />
       {typeof library.titles.get(titleId)?.tvdb === "string" && <TvdbCredit />}
       {youtube && (

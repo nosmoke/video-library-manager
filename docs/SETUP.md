@@ -45,7 +45,8 @@ An OMDb key is optional and free, and adds scores, awards and box office. Read
 [OMDb's terms](https://www.omdbapi.com/legal.htm) first, then
 [create the key](https://www.omdbapi.com/apikey.aspx) with the type "FREE" and open the link in the e-mail.
 
-A YouTube key is optional, and shows the titles and dates of all videos of a web series.
+A YouTube key is optional. It shows the titles and dates of all videos of a web series, and finds trailers
+that TMDB lacks.
 [Turn on YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) in a
 Google Cloud project, such as the one behind Firebase. Then
 [create an API key](https://console.cloud.google.com/apis/credentials) and restrict it to that API. Leave

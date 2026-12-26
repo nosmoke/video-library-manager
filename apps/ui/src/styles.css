@@ -1483,6 +1483,50 @@ dialog {
 dialog::backdrop {
   background: var(--veil);
 }
+/* The whole window. Nothing may lie over the player, so the button is above it. */
+.trailer {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  color: #fff;
+  background: #000;
+  border: 0;
+  outline: none;
+}
+.trailer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.trailer header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(0.4rem, env(safe-area-inset-top)) 0.75rem 0.4rem;
+}
+.trailer h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trailer iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.no-trailer {
+  place-self: center;
+  padding: 1rem;
+  text-align: center;
+}
+.no-trailer a {
+  color: inherit;
+}
 .sheet {
   width: 100%;
   max-width: none;
