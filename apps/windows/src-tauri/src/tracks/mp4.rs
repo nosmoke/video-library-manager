@@ -1,6 +1,6 @@
 //! MP4, MOV, M4V and M4A, which are made of boxes inside boxes (ISO/IEC 14496-12).
 
-use super::{dolby, invalid, text, Audio, Subtitles, Tracks};
+use super::{dolby, invalid, picture, text, Audio, Hdr, Subtitles, Tracks};
 use std::io::{self, Read, Seek, SeekFrom};
 
 #[derive(Clone, Copy)]
@@ -98,6 +98,10 @@ fn read_track(input: &mut (impl Read + Seek), track: Part, tracks: &mut Tracks) 
     let kind = handler.get(8..12)?;
     // "text" is left out: those are chapter names.
     let is_audio = kind == b"soun";
+    if kind == b"vide" {
+        tracks.hdr = tracks.hdr.max(hdr(&description(input, media)));
+        return None;
+    }
     if !is_audio
         && ![b"sbtl", b"subt", b"subp", b"clcp"]
             .iter()
@@ -109,11 +113,7 @@ fn read_track(input: &mut (impl Read + Seek), track: Part, tracks: &mut Tracks) 
     let title = find(input, track, &[b"udta", b"name"])
         .and_then(|part| load(input, part))
         .and_then(|data| text(&data));
-    let format = find(input, media, &[b"minf", b"stbl", b"stsd"])
-        .and_then(|part| load(input, part))
-        // Version, flags and the number of descriptions come first; one is enough.
-        .and_then(|data| Some(data.get(8..)?.to_vec()))
-        .unwrap_or_default();
+    let format = description(input, media);
     let name = format.get(4..8).unwrap_or_default();
     if is_audio {
         let (codec, channels) = audio_format(name, &format);
@@ -144,6 +144,33 @@ fn read_track(input: &mut (impl Read + Seek), track: Part, tracks: &mut Tracks) 
         });
     }
     Some(())
+}
+
+/// What the format of a track is.
+fn description(input: &mut (impl Read + Seek), media: Part) -> Vec<u8> {
+    find(input, media, &[b"minf", b"stbl", b"stsd"])
+        .and_then(|part| load(input, part))
+        // Version, flags and the number of descriptions come first; one is enough.
+        .and_then(|data| Some(data.get(8..)?.to_vec()))
+        .unwrap_or_default()
+}
+
+fn hdr(format: &[u8]) -> Option<Hdr> {
+    let is_dolby_vision = matches!(
+        format.get(4..8)?,
+        b"dvh1" | b"dvhe" | b"dvav" | b"dva1" | b"dav1"
+    ) || format.windows(4).any(picture::is_dolby_vision);
+    if is_dolby_vision {
+        return Some(Hdr::DolbyVision);
+    }
+    // The primary colors come first, and in VP9 the profile, level and depth before them.
+    let color = inside(format, b"colr")
+        .filter(|data| data.starts_with(b"nclx") || data.starts_with(b"nclc"))
+        .and_then(|data| Some(u16::from_be_bytes([*data.get(6)?, *data.get(7)?]).into()))
+        .or_else(|| Some(u64::from(*inside(format, b"vpcC")?.get(8)?)));
+    color
+        .and_then(picture::from_transfer)
+        .or_else(|| picture::from_configuration(inside(format, b"hvcC")?))
 }
 
 fn language(input: &mut (impl Read + Seek), media: Part) -> Option<String> {
@@ -414,6 +441,37 @@ mod tests {
             audio_format(b"alac", &format[..36]),
             (Some("ALAC"), Some(2))
         );
+    }
+
+    #[test]
+    fn dolby_vision_is_told_by_its_name_or_its_details() {
+        let format = |name: &[u8], details: &[u8]| {
+            let mut data = vec![0; 86];
+            data[4..8].copy_from_slice(name);
+            data.extend(details);
+            data
+        };
+        let color = b"\0\0\0\x13colrnclx\0\x09\0\x10\0\x09\0";
+        let vision = b"\0\0\0\x20dvvC\x01\0";
+        for (data, expected) in [
+            (format(b"dvh1", b""), Some(Hdr::DolbyVision)),
+            (
+                format(b"hvc1", &[&color[..], vision].concat()),
+                Some(Hdr::DolbyVision),
+            ),
+            (format(b"hvc1", color), Some(Hdr::Hdr)),
+            (
+                format(
+                    b"vp09",
+                    b"\0\0\0\x14vpcC\x01\0\0\0\x02\x33\xA2\x09\x10\x09\0\0",
+                ),
+                Some(Hdr::Hdr),
+            ),
+            (format(b"avc1", b""), None),
+            (Vec::new(), None),
+        ] {
+            assert_eq!(hdr(&data), expected, "{data:?}");
+        }
     }
 
     #[test]

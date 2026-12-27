@@ -2,7 +2,7 @@
 import {
   findDuplicates,
   isAudioFile,
-  quality,
+  describeQuality,
   targetKey,
   trackNames,
   type DuplicateFile,
@@ -208,7 +208,7 @@ function Copy({
         facts={[
           place,
           isAudioFile(files[0]!.path) && AUDIO_ONLY,
-          quality(height),
+          describeQuality({ height, hdr: files[0]!.hdr }),
           { text: size === null ? "Size not known" : formatBytes(size), isStrong: size !== null },
           durationSeconds && formatDuration(durationSeconds),
           files.length > 1 && plural(files.length, "part"),

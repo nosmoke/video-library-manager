@@ -11,6 +11,7 @@ import {
   type Content,
   type FileEntry,
   type FileFacts,
+  type Hdr,
   type LibraryRoot,
   type Outcome,
 } from "@vlm/core";
@@ -34,6 +35,7 @@ class World {
   tracksRead: string[] = [];
   /** The sound of a video that is not in stereo. */
   sound: Record<string, { channels: number; atmos: boolean }> = {};
+  hdr: Record<string, Hdr> = {};
   locked = new Set<string>();
   opened: string[] = [];
 
@@ -175,6 +177,7 @@ class World {
       : {
           audio: [{ language: "eng", codec: "AAC", channels: 2, title: null, ...this.sound[path] }],
           subtitles: [],
+          hdr: this.hdr[path] ?? null,
         };
   /** Another content also has another time. */
   private time = (text: string) => [...text].reduce((sum, c) => sum + c.charCodeAt(0), 0);
@@ -508,6 +511,33 @@ test("videos that an older version read are looked at once more for Dolby Atmos"
     "b.Atmos.mkv": "en 5.1 Atmos",
     "c.mkv": "en 5.1",
     "stereo.mkv": "en 2.0",
+  });
+  world.tracksRead = [];
+  await world.scan();
+  expect(world.tracksRead).toEqual([]);
+});
+
+test("videos that an older version read are looked at once more for HDR", async () => {
+  world.disks["D:\\V"] = { "a.mkv": "x", "b.mkv": "yy", "c.HDR.mkv": "zzz", "old.mkv": "w" };
+  await world.scan();
+  for (const facts of world.memory.get("u")!.facts.values()) delete facts.hdrRead;
+  for (const [id, file] of world.database)
+    world.database.set(id, { ...file, height: file.path === "old.mkv" ? 480 : 1080 });
+  world.scanner.setLibrary(new Map(world.database));
+  world.hdr = { "a.mkv": "dolby-vision", "c.HDR.mkv": "hdr", "old.mkv": "hdr" };
+  world.batches = [];
+
+  expect(await world.scan()).toMatchObject({ tracks: 2 });
+  // A video in SD is not opened, and only those that have it are written.
+  expect(world.tracksRead[0]).toBe("c.HDR.mkv");
+  expect(world.tracksRead.toSorted()).toEqual(["a.mkv", "b.mkv", "c.HDR.mkv"]);
+  expect(world.batches).toEqual([2]);
+  const found = [...world.database.values()].map(({ path, hdr }) => [path, hdr]);
+  expect(Object.fromEntries(found)).toEqual({
+    "a.mkv": "dolby-vision",
+    "b.mkv": null,
+    "c.HDR.mkv": "hdr",
+    "old.mkv": null,
   });
   world.tracksRead = [];
   await world.scan();

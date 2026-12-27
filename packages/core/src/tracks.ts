@@ -3,7 +3,7 @@
  * video a separate subtitle file belongs to, and gives the short form for the
  * compact index.
  */
-import type { AudioTrack, SubtitleTrack, VideoFile } from "./format.ts";
+import type { AudioTrack, Hdr, SubtitleTrack, VideoFile } from "./format.ts";
 import { pathKey } from "./paths.ts";
 
 /** What the native part reads from inside a video. Languages are as the file writes them. */
@@ -23,10 +23,12 @@ export interface TracksInside {
     forced: boolean;
     hearingImpaired: boolean;
   }[];
+  /** Missing when a version that did not know it read the file. */
+  hdr?: Hdr | null;
 }
 
-/** The fields of a `files/` record that describe its tracks. */
-export type Tracks = Pick<VideoFile, "audio" | "subtitles">;
+/** The fields of a `files/` record that describe its tracks, and the picture as far as they tell. */
+export type Tracks = Pick<VideoFile, "audio" | "subtitles" | "hdr">;
 
 export const UNKNOWN_LANGUAGE = "und";
 
@@ -211,7 +213,7 @@ export function matchSubtitles(
 
 /** Joins what is inside a video with the subtitle files beside it. */
 export function describeTracks(inside: TracksInside | null, files: SubtitleTrack[] = []): Tracks {
-  if (!inside) return { audio: null, subtitles: files.length > 0 ? files : null };
+  if (!inside) return { audio: null, subtitles: files.length > 0 ? files : null, hdr: null };
   return {
     audio: inside.audio.map((track) => ({
       ...track,
@@ -226,6 +228,7 @@ export function describeTracks(inside: TracksInside | null, files: SubtitleTrack
       })),
       ...files,
     ],
+    hdr: inside.hdr ?? null,
   };
 }
 

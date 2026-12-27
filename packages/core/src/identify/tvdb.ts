@@ -5,6 +5,8 @@
  */
 import { z } from "zod";
 import type { EpisodeInfo } from "../format.ts";
+import { episodeByTitle, sharedEndings } from "./episode-titles.ts";
+import { placesByName, type NamedVideo } from "./episodes-by-name.ts";
 import { normalizeName } from "./names.ts";
 import { LookupError, dayFrom, list, maybeText, remembering } from "./tmdb.ts";
 
@@ -179,6 +181,30 @@ export interface TvdbChoice {
   id: number;
   /** Found by its name alone, so its episodes have to prove that it is the right one. */
   isGuess: boolean;
+  /** It also began when the series in the library did. Without that, a title has to prove a guess. */
+  isSameYear: boolean;
+}
+
+/**
+ * Whether the name of a video has the title of an episode in this list. Numbers prove nothing: many
+ * series have a first season with five episodes, and series of other countries share names in
+ * translation.
+ */
+export function hasTitleFrom(
+  episodes: EpisodeInfo[],
+  names: readonly (string | null)[],
+  videos: readonly Omit<NamedVideo, "id">[],
+): boolean {
+  const endings = sharedEndings(videos.map(({ path }) => path));
+  if (videos.some(({ path }) => episodeByTitle(path, [...names], episodes, {}, endings)))
+    return true;
+  // These are compared by their titles too, although they have numbers.
+  const places = placesByName(
+    names,
+    episodes,
+    videos.map((video, i) => ({ ...video, id: String(i) })),
+  );
+  return [...places.values()].some(({ reason }) => reason === null || reason === "other-number");
 }
 
 const MOST_GUESSES = 3;
@@ -188,18 +214,23 @@ export async function tvdbChoices(
   tvdb: Pick<Tvdb, "search">,
   { names, year, isWeb, tvdb: ids }: WantedSeries,
 ): Promise<TvdbChoice[]> {
-  const known = [...new Set(ids)].flatMap((id) => (id ? [{ id, isGuess: false }] : []));
+  const known = [...new Set(ids)].flatMap((id) =>
+    id ? [{ id, isGuess: false, isSameYear: false }] : [],
+  );
   if (known.length > 0) return known;
   const wanted = new Set(names.flatMap((name) => (name && normalizeName(name)) || []));
-  const found = new Set<number>();
+  const found = new Map<number, boolean>();
   for (const name of new Set(names)) {
     if (!name) continue;
     for (const result of await tvdb.search(name)) {
       if (!result.names.some((one) => wanted.has(normalizeName(one)))) continue;
       // When a web series began is mostly a guess.
-      const isOther = !isWeb && year && result.year && Math.abs(year - result.year) > 1;
-      if (!isOther) found.add(result.id);
+      const isKnown = year !== null && result.year !== null;
+      const isSameYear = isKnown && Math.abs(year - result.year!) <= 1;
+      if (isWeb || !isKnown || isSameYear) found.set(result.id, isSameYear);
     }
   }
-  return [...found].slice(0, MOST_GUESSES).map((id) => ({ id, isGuess: true }));
+  return [...found]
+    .slice(0, MOST_GUESSES)
+    .map(([id, isSameYear]) => ({ id, isGuess: true, isSameYear }));
 }

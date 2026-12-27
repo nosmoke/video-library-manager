@@ -212,6 +212,10 @@ export const subtitleTrackSchema = z.looseObject({
 });
 export type SubtitleTrack = z.infer<typeof subtitleTrackSchema>;
 
+/** More colors and brighter lights than in other videos. The index stores the position, so only append. */
+export const HDR_KINDS = ["hdr", "dolby-vision"] as const;
+export type Hdr = (typeof HDR_KINDS)[number];
+
 /** files/{fileId}: one video file on disk. */
 export const fileSchema = z.looseObject({
   rootId: id,
@@ -224,6 +228,8 @@ export const fileSchema = z.looseObject({
   durationSeconds: z.number().positive().nullable().default(null),
   width: count.nullable().default(null),
   height: count.nullable().default(null),
+  /** Null for other videos, and also when nobody has looked. */
+  hdr: z.enum(HDR_KINDS).nullable().default(null).catch(null),
   /**
    * Null when nothing is known: not read yet, or a format that cannot be read.
    * An empty list means that there are none.

@@ -50,6 +50,7 @@ import {
   saveTrailers,
   saveSongs,
   saveStills,
+  dropTvdb,
   saveTvdb,
   saveYoutube,
   placeMovies,
@@ -256,6 +257,7 @@ function backendFor(store: Store): Backend {
       const { ratingCountryChangedAt } = await readSharedSettings(store);
       return titlesToRefresh(store, 50, ratingCountryChangedAt);
     },
+    dropTvdb: (titleId, videos) => dropTvdb(store, titleId, videos),
     saveTvdb: (titleId, list, files) => saveTvdb(store, titleId, list, files),
     saveRefreshed: (fresh) => saveRefreshed(store, fresh),
     saveOmdb: (found) => saveOmdb(store, found),

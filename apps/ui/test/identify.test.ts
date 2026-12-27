@@ -143,6 +143,7 @@ function fakeBackend(change: Partial<Backend> = {}) {
     toRefresh: () => Promise.resolve([]),
     saveRefreshed: () => Promise.resolve(),
     saveTvdb: () => Promise.resolve(),
+    dropTvdb: () => Promise.resolve(),
     saveFilms: () => Promise.resolve(),
     youtubeDue: () => Promise.resolve([]),
     saveYoutube: () => Promise.resolve(),
@@ -199,7 +200,7 @@ test("ignored videos are not identified, get no still and are not reviewed", asy
 });
 
 test("tracks that are not known yet are saved together with the identification", async () => {
-  const tracks = { audio: [], subtitles: [] };
+  const tracks = { audio: [], subtitles: [], hdr: null };
   const read = vi.fn<Backend["tracks"]>(() => Promise.resolve(new Map([["a", tracks]])));
   const saved: Record<string, unknown> = {};
   const { backend } = fakeBackend({
@@ -1694,6 +1695,60 @@ test("series in the library with videos outside their list are looked for in The
   again.runner.update(library(more, looked(1)), false);
   await again.runner.start();
   expect(again.saveTvdb).toHaveBeenCalledTimes(1);
+});
+
+/** A series that shares its translated name with a foreign one, whose episodes have other titles. */
+const MISTY = ["הרי הערפל/הרי הערפל - פרק 1.mpg", "הרי הערפל/הרי הערפל - פרק 2 (720p).mp4"];
+const ofW = (paths: string[], numbered = true) =>
+  Object.fromEntries(
+    paths.map((path, i) => [`v${i}`, episode(path, numbered ? { season: 1, episode: i + 1 } : {})]),
+  );
+const foreign = [day("Pilot", 1, 1), day("The Mill", 1, 2), day("The Tower", 1, 3)];
+
+test("a list from TheTVDB needs more than the same name", async () => {
+  const lists = async (paths: string[], year: number | null, otherYear: number | null) => {
+    const search = () =>
+      Promise.resolve([{ id: 2, names: ["Other", "הרי הערפל"], year: otherYear }]);
+    const { runner, saveTvdb } = withTvdb({ search, episodes: () => Promise.resolve(foreign) });
+    const w = title("הרי הערפל", { kind: "series", year });
+    runner.update(library(ofW(paths), { w }), false);
+    await runner.start();
+    runner.connect(null);
+    expect(saveTvdb).toHaveBeenCalledTimes(1);
+    return saveTvdb.mock.calls[0]![1];
+  };
+  const list = { id: 2, isGuess: true, episodes: foreign };
+  expect(await lists(MISTY, null, 2012)).toBeNull();
+  expect(await lists(MISTY, 2000, 2012)).toBeNull();
+  expect(await lists(MISTY, 2012, 2012)).toEqual(list);
+  expect(await lists(["הרי הערפל - The Mill.mp4"], null, 2012)).toEqual(list);
+  expect(await lists(["הרי הערפל S01E02 The Mill.mp4"], null, 2012)).toEqual(list);
+});
+
+test("a list from TheTVDB that only the name spoke for is taken back once", async () => {
+  const dropped = async (paths: string[], fields: object = {}) => {
+    const dropTvdb = vi.fn<Backend["dropTvdb"]>(() => Promise.resolve());
+    const { backend } = fakeBackend({
+      dropTvdb,
+      episodes: () => Promise.resolve(foreign.map((one) => ({ ...one, airDate: "2012-03-15" }))),
+    });
+    const runner = new Runner();
+    runner.connect(backend);
+    const w = title("הרי הערפל", {
+      kind: "series", tvdb: { id: 2, videos: 0 }, outline: ["1x1-3"], episodeNames: ["1x1 Pilot\nThe Mill\nThe Tower"], ...fields,
+    }); // prettier-ignore
+    runner.update(library(ofW(paths), { w }), false);
+    await runner.start();
+    await runner.start();
+    runner.connect(null);
+    return dropTvdb.mock.calls;
+  };
+  expect(await dropped(MISTY)).toEqual([["w", 2]]);
+  // A person can have given it the right year before.
+  expect(await dropped(MISTY, { year: 2000 })).toEqual([["w", 2]]);
+  expect(await dropped(MISTY, { year: 2012 })).toEqual([]);
+  expect(await dropped(["הרי הערפל S01E02 The Mill.mp4"])).toEqual([]);
+  expect(await dropped(["הרי הערפל - The Mill.mp4"])).toEqual([]);
 });
 
 test("a series that came back as another show gets its episodes once, without a key", async () => {

@@ -134,7 +134,11 @@ fn describe(data: &[u8]) -> Option<Feature> {
             width: Some(width),
             height: Some(height),
         },
-        tracks: Some(Tracks { audio, subtitles }),
+        tracks: Some(Tracks {
+            audio,
+            subtitles,
+            hdr: None,
+        }),
     })
 }
 

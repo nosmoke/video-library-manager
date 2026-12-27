@@ -2,6 +2,7 @@
 import { isDiscOnly, type Item } from "./catalog.ts";
 import type { TitleKind } from "./format.ts";
 import { AWARDS, awardsIn, type OmdbFacts } from "./omdb-facts.ts";
+import { HDR_NAMES, quality } from "./quality.ts";
 import { languageName, SOUNDS, trackLanguages, trackSounds } from "./tracks.ts";
 
 export const SECTIONS = {
@@ -43,19 +44,6 @@ export const kindLabel = ({
   if (isMusical) return MUSICAL_LABEL;
   return isConcert ? CONCERT_LABEL : kind && KIND_LABELS[kind];
 };
-
-/**
- * What the height says about the quality. Wide movies are cut at the top and
- * bottom, so 1920 × 800 is still 1080p.
- */
-export function quality(height: number | null): string | null {
-  if (height === null || height === 0) return null;
-  if (height > 1500) return "4K";
-  if (height > 1100) return "1440p";
-  if (height > 730) return "1080p";
-  if (height > 500 && height !== 540 && height !== 576) return "720p";
-  return "SD";
-}
 
 function ageGroup(age: number | null): string {
   if (age === null) return "Not rated";
@@ -159,6 +147,19 @@ export const FACETS: Facet[] = [
     label: "Quality",
     values: (item) => one(quality(item.height)),
     order: ["4K", "1440p", "1080p", "720p", "SD"],
+  },
+  {
+    id: "hdr",
+    label: "HDR",
+    // Dolby Vision is a kind of HDR. Without a value for the others, a library that has only one
+    // kind would not get this filter.
+    values: ({ hdr, hasVideo, isAudioOnly }) =>
+      hdr
+        ? [...new Set([HDR_NAMES.hdr, HDR_NAMES[hdr]])]
+        : hasVideo && !isAudioOnly
+          ? ["No HDR"]
+          : [],
+    order: [...Object.values(HDR_NAMES), "No HDR"],
   },
   {
     id: "audio",

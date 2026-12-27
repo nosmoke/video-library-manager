@@ -44,6 +44,6 @@ pub fn read(input: &mut (impl Read + Seek)) -> Option<Tracks> {
         .collect();
     Some(Tracks {
         audio,
-        subtitles: Vec::new(),
+        ..Tracks::default()
     })
 }

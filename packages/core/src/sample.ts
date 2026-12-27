@@ -4,6 +4,7 @@
  * from the package's main entry, so it never ends up in the apps.
  */
 import {
+  HDR_KINDS,
   episodeListSchema,
   fileSchema,
   titleSchema,
@@ -136,31 +137,31 @@ export function sampleLibrary(videos = 20_000): SampleLibrary {
     const id = `file-${library.files.size}`;
     const at = NEWEST - between(0, 1500) * DAY - between(0, 86_399) * 1000;
     const tracks = TRACKS[library.files.size % 7];
-    library.files.set(
-      id,
-      fileSchema.parse({
-        rootId: "sample-root",
-        path,
-        size: between(50_000_000, 8_000_000_000),
-        modifiedAt: at,
-        fingerprint: id,
-        addedAt: at,
-        updatedAt: at,
-        height: pick(HEIGHTS),
-        durationSeconds: between(80, 9000),
-        audio: tracks?.[0].map((language, i) => ({
-          language,
-          channels: i === 0 ? 6 : 2,
-          atmos: i === 0 && language === "en" && tracks[0].length > 1,
-        })),
-        subtitles: tracks?.[1].map((language) => ({
-          language,
-          file: tracks[2] ? `${language}.srt` : null,
-        })),
-        identifiedBy: change.titleId ? "claude" : null,
-        ...change,
-      }),
-    );
+    const file = fileSchema.parse({
+      rootId: "sample-root",
+      path,
+      size: between(50_000_000, 8_000_000_000),
+      modifiedAt: at,
+      fingerprint: id,
+      addedAt: at,
+      updatedAt: at,
+      height: pick(HEIGHTS),
+      durationSeconds: between(80, 9000),
+      audio: tracks?.[0].map((language, i) => ({
+        language,
+        channels: i === 0 ? 6 : 2,
+        atmos: i === 0 && language === "en" && tracks[0].length > 1,
+      })),
+      subtitles: tracks?.[1].map((language) => ({
+        language,
+        file: tracks[2] ? `${language}.srt` : null,
+      })),
+      identifiedBy: change.titleId ? "claude" : null,
+      ...change,
+    });
+    // Without a random number, which would change everything after it.
+    if (file.height === 2160) file.hdr = HDR_KINDS[library.files.size % 3] ?? null;
+    library.files.set(id, file);
     return id;
   };
   const addExtra = (titleId: string, folder: string, role: FileRole, change = {}) =>
