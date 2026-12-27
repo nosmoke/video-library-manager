@@ -229,6 +229,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   episodes. TheTVDB's list replaces the other one, and only when more of the videos are in it. Every
   video and every watched mark must then keep its episode, by its title or its date. When one of them
   cannot, or a number in a file name would mean another episode, the series keeps its list.
+- Since 0.9.61, a series that was found in TheTVDB by its name alone must also have begun in the same year,
+  or have a video with the title of an episode. Names in translation are often shared: a list of an
+  American series had been taken for an Israeli one. Lists that were taken like that go away by themselves.
 - TheTVDB's [terms](https://www.thetvdb.com/tos) and [API page](https://thetvdb.com/api-information), as
   read in December 2026, allow personal, non-commercial use and ask for a direct link wherever its data
   is shown. They do not limit how long data may be kept, also not after a key ends, and TheTVDB advises

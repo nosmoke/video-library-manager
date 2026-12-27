@@ -101,10 +101,12 @@ test("a number that another source knows is used, and else only the same name", 
   }); // prettier-ignore
   const series = { names: ["Nine Minute Tales", null], year: 2005, isWeb: false };
   expect(await tvdbChoices(tvdb, { ...series, tvdb: [null, 9, 9] })).toEqual([
-    { id: 9, isGuess: false },
+    { id: 9, isGuess: false, isSameYear: false },
   ]);
   expect(asked).toEqual([]);
-  expect(await tvdbChoices(tvdb, { ...series, tvdb: [null] })).toEqual([{ id: 1, isGuess: true }]);
+  expect(await tvdbChoices(tvdb, { ...series, tvdb: [null] })).toEqual([
+    { id: 1, isGuess: true, isSameYear: true },
+  ]);
   // When a web series began is a guess.
   expect(await tvdbChoices(tvdb, { ...series, isWeb: true, tvdb: [] })).toHaveLength(2);
 });

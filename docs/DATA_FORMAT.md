@@ -133,6 +133,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   another source to it, because that one can number the episodes differently. With a null `id`, there was
   no better list, and `videos` is how many videos were in no list, because with more it is worth another
   look. The index holds the `id` as text, or else `videos` as a number. Show `TvdbCredit` with the list.
+- A list from TheTVDB that was found by the name of the series alone needs more: the year of the series, or
+  the title of an episode in the name of a video. `unprovenTvdb` finds lists that older versions took
+  without it, and `dropTvdb` takes them back.
 - `episodes/` of a series that came back can have the episodes of two shows in TVmaze; see `withRevival`.
   `tvmaze.id` is then the first one, and `isEnded` is about the second.
 - Change the list of a series to another source only with `switchList`. It moves the numbers of files,

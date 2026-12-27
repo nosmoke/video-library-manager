@@ -958,6 +958,35 @@ test("a list from TheTVDB that is no better, or would lose a mark, is only remem
   expect((await read("profiles", "p", "items", "title_tales"))!.watched).toEqual({ s1e2: 4 });
 });
 
+test("a list from TheTVDB is taken back from a series that no other source knows, and its marks stay", async () => {
+  await addTales();
+  const lost = {
+    tmdb: null,
+    tvdb: { id: 77, videos: 0, refreshAt: 5 },
+    episodeNames: ["1x1 Kite"],
+  };
+  await setDoc(ref("profiles", "p", "items", "title_tales"), {
+    watched: { s1e2: 4 },
+    updatedAt: 1,
+  });
+  // Another source has it.
+  await setDoc(ref("titles", "tales"), { tvdb: lost.tvdb }, { merge: true });
+  await save.dropTvdb(store, "tales", 3);
+  expect(await read("titles", "tales")).toMatchObject({ tvdb: { id: 77 } });
+  expect(await read("episodes", "tales")).toBeDefined();
+  await setDoc(ref("titles", "tales"), lost, { merge: true });
+  await save.dropTvdb(store, "tales", 3);
+  expect(await read("titles", "tales")).toMatchObject({
+    tvdb: { id: null, videos: 3, refreshAt: null },
+    outline: null,
+    episodeNames: null,
+  });
+  expect(unpackTitle(await titleEntry("tales"))).toMatchObject({ tvdb: 3, outline: null });
+  expect(await read("episodes", "tales")).toBeUndefined();
+  expect(await read("files", "kite")).toMatchObject({ season: 1, episode: 1 });
+  expect((await read("profiles", "p", "items", "title_tales"))!.watched).toEqual({ s1e2: 4 });
+});
+
 const jpegBase64 = (text: string) => Buffer.from(text).toString("base64");
 const pictures = (...names: string[]) =>
   names.map((name) => ({
