@@ -104,7 +104,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   limits of a profile do not tell the two apart. When a person chose, `isWeb` is in `userFields`.
 - `isConcert` of a movie puts it in Music videos instead of Movies, and is a mark for the same reason.
   `performer` says whose concert it is. The limits of a profile count it as a music video. When a person
-  chose, `isConcert` is in `userFields`, and `isMusical` too since 0.9.45.
+  chose, `isConcert` is in `userFields`, and `isMusical` too since 0.9.45. The app may still fill in an empty
+  `performer` then, but never replaces one.
 - `isMusical` of a movie puts it in Staged musicals instead of Movies, and is a mark for the same reason. A
   movie is never this and a concert. The limits of a profile count it as a movie. Its `performer` can be left
   from when it was a concert, and is not shown. One of the two marks in `userFields` is enough: a person then

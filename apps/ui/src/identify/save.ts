@@ -685,6 +685,31 @@ export const placeMovies = (
     now,
   );
 
+/** Names the performers of concerts that have none, by title. What is known already stays. */
+export async function savePerformers(
+  store: Store,
+  performers: ReadonlyMap<string, string>,
+  now = Date.now(),
+): Promise<void> {
+  if (performers.size === 0) return;
+  await runTransaction(store.db, async (transaction) => {
+    const records = await Promise.all(
+      [...performers.keys()].map((id) => transaction.get(at(store, "titles", id))),
+    );
+    const index = new IndexChanges();
+    for (const record of records) {
+      const title = titleSchema.safeParse(record.data()).data;
+      if (!title) continue;
+      const isOpen = title.kind === "movie" && title.isConcert && !title.performer;
+      const change = { performer: performers.get(record.id)!, updatedAt: now };
+      if (isOpen) transaction.update(record.ref, change);
+      // When it was changed meanwhile, only this index is behind.
+      index.title(record.id, isOpen ? { ...title, ...change } : title);
+    }
+    index.write(transaction, store);
+  });
+}
+
 /** A video that leaves the page it had to itself, and gets a place in a series. */
 interface Move {
   fileId: string;

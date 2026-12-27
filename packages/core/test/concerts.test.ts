@@ -9,9 +9,11 @@ import {
   mustFindConcerts,
   musicOf,
   packTitle,
+  performerInName,
   placeItem,
   profileLimitsSchema,
   readConcerts,
+  readPerformers,
   SECTIONS,
   TitleFinder,
   titleSchema,
@@ -118,6 +120,36 @@ test("answers about concerts and staged musicals are checked", () => {
     { n: 4, isMusical: true, performer: null, confidence: 0.9 },
     { n: 2, isMusical: false, performer: null, confidence: 0.8 },
   ]);
+});
+
+test("answers about performers are checked", () => {
+  expect(readPerformers({ nothing: 1 }, 2)).toBeNull();
+  const performers = [
+    { n: 2, performer: " Ada Reed " },
+    { n: 2, performer: "Someone" },
+    { n: 0, performer: " " },
+    { n: 3, performer: "Too far" },
+    { n: "1" },
+  ];
+  expect(readPerformers({ performers }, 3)).toEqual([null, null, "Ada Reed"]);
+});
+
+test.each([
+  ["Lanterns: Harbor Nights", "The Lanterns"],
+  ["An Evening with Ada Reed", "Ada Reed"],
+  ["Snow on Rain", null],
+  ["Rain in Oslo", "Rain"],
+  ["The Otters: Live at the Pier", "The Otters"],
+  ["The Otters - The Winter Tour", "The Otters"],
+  ["The Otters Live in Oslo", "The Otters"],
+  ["The Otters in Concert", "The Otters"],
+  ["MTV Unplugged", null],
+  ["Harbor Festival: Live 2003", null],
+  ["Live at the Pier", null],
+  ["Harbor Nights", null],
+])("the performer in the name %s is %s", (name, performer) => {
+  const people = { directors: [], writers: [], actors: ["Ada Reed"] };
+  expect(performerInName({ name, people }, ["The Lanterns", "Rain"])).toBe(performer);
 });
 
 test("the movies are looked through again when what counts as a concert has changed", () => {
