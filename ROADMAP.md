@@ -212,7 +212,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Web series, made for the internet, have a section of their own. One that no source has still gets a page
   with all its videos, and is not reviewed for that. A short that stands alone stays in Shorts. Claude finds
   what belongs together from the file and folder names, and a person can move a whole series or group
-  videos by hand, which is never undone.
+  videos by hand, which is never undone. Since 0.9.65, the dialog for grouping shows what the videos are
+  identified as now, and still fills in nothing of it, because the series is usually another one.
 - The name of an episode decides which one it is, because sources number many series in different ways.
   Its number in the file name counts only when the name says nothing or no episode has it. Small
   differences in a name do not matter. Every difference is on the Review page, for a person to confirm,

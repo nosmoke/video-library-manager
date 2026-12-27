@@ -8,17 +8,21 @@ import {
   WEB_SERIES_LABEL,
   createTmdb,
   createTvmaze,
+  episodeKey,
+  episodeName,
   episodesFor,
   fetchAgain,
   isExtra,
   namedTitle,
   normalizeName,
+  readEpisodeNames,
   showCandidate,
   titleFrom,
   titleIdFor,
   tmdbKeyOf,
   videoTypeOf,
   type Candidate,
+  type FileEntry,
   type FileLink,
   type FileRole,
   type SharedSettings,
@@ -33,7 +37,9 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { services } from "../firebase.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "../library-index.ts";
 import { posterAddress } from "../picture-address.ts";
+import { plural } from "../text.ts";
 import { asIdentifyError } from "./problem.ts";
+import { episodeText } from "./review-parts.tsx";
 import {
   correctFiles,
   removeIfUnused,
@@ -405,6 +411,7 @@ export function CorrectDialog({
           <bdi>{first?.path}</bdi>
           {fileIds.length > 1 && ` and ${fileIds.length - 1} more`}
         </p>
+        {asSeries && <CurrentTitles fileIds={fileIds} library={library} />}
         <div className="fields">
           <label>
             Kind
@@ -509,6 +516,74 @@ export function CorrectDialog({
       </form>
     </dialog>
   );
+}
+
+/** Enough to recognize a wrong choice, while the fields below stay in view. */
+const MOST_CURRENT = 5;
+
+/** What the files are identified as now, because grouping fills in nothing of it. */
+function CurrentTitles({ fileIds, library }: { fileIds: string[]; library: LibraryIndex }) {
+  const filesOf = new Map<string | null, FileEntry[]>();
+  for (const id of fileIds) {
+    const file = library.files.get(id);
+    if (!file) continue;
+    const titleId = file.titleId && library.titles.has(file.titleId) ? file.titleId : null;
+    filesOf.set(titleId, [...(filesOf.get(titleId) ?? []), file]);
+  }
+  const groups = [...filesOf].toSorted(([, a], [, b]) => b.length - a.length);
+  const left = groups.slice(MOST_CURRENT).reduce((sum, [, files]) => sum + files.length, 0);
+  return (
+    <section className="current" aria-label="Identified now as">
+      <p>Identified now as</p>
+      <ul>
+        {groups.slice(0, MOST_CURRENT).map(([titleId, files]) => {
+          const title = titleId === null ? undefined : library.titles.get(titleId);
+          const facts = [
+            title && kindNameOf(title),
+            ...(fileIds.length === 1
+              ? title
+                ? factsOf(files[0]!, title)
+                : []
+              : [plural(files.length, "file")]),
+            title && files.some((file) => file.needsReview) && "Not certain",
+          ].filter(Boolean);
+          return (
+            <li key={titleId}>
+              {title ? (
+                <strong>
+                  <bdi>{shownName(title, library.languages)}</bdi>
+                  {title.year && ` (${title.year})`}
+                </strong>
+              ) : (
+                "Nothing yet"
+              )}
+              {facts.map((fact) => (
+                <span key={String(fact)}>
+                  {" · "}
+                  <bdi>{fact}</bdi>
+                </span>
+              ))}
+            </li>
+          );
+        })}
+        {left > 0 && <li>and {plural(left, "more file")}</li>}
+      </ul>
+    </section>
+  );
+}
+
+/** Which part of its title a single file is. */
+function factsOf(file: FileEntry, title: TitleEntry): (string | null)[] {
+  if (isExtra(file.role)) return [ROLE_NAMES[file.role], file.label];
+  const { season, episode } = file;
+  if (title.kind !== "series" || season === null || episode === null) return [episodeText(file)];
+  const listed = readEpisodeNames(title.episodeNames ?? []).get(episodeKey({ season, episode }));
+  const number = `Episode ${episode}`;
+  const name = episodeName(listed?.name, episode, file.path, [
+    title.name,
+    ...otherNamesOf(title, title.name),
+  ]);
+  return [episodeText(file), name === number ? null : name];
 }
 
 function keyOf(choice: Choice): string {

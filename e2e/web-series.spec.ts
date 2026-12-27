@@ -101,6 +101,38 @@ test("a person groups shorts into a new web series", async ({ page, isMobile }) 
   await expect.poll(async () => (await list(`${library}/titles`)).length).toBe(4);
 });
 
+test("grouping files shows what they are identified as now", async ({ page, isMobile }) => {
+  const harbor = title("series", "Harbor", { year: 2006, episodeNames: ["1x1 The Kite"] });
+  const own = {
+    titles: new Map([...titles, ["harbor", harbor]]),
+    files: new Map([
+      ...files,
+      ["x1", fileSchema.parse({ ...files.get("h1"), path: "TV/Unsorted.mkv", titleId: null })],
+    ]),
+    episodes: new Map(),
+  };
+  await fill(library, own, own.titles.keys());
+  await page.goto("/#/files");
+  const group = page.getByRole("button", { name: "Group into a series…" });
+  const now = page.getByRole("region", { name: "Identified now as" }).getByRole("listitem");
+  await page.getByRole("checkbox", { name: /Harbor/ }).click();
+  await group.click();
+  await expect(now).toHaveText(["Harbor (2006) · TV series · Season 1, episode 1 · The Kite"]);
+  await expect(page.getByRole("dialog").getByLabel("Title")).toHaveValue("");
+  await shot(page, "identified-one", isMobile);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("checkbox", { name: /The Mill/ }).click();
+  await page.getByRole("checkbox", { name: /The Ferry/ }).click();
+  await page.getByRole("checkbox", { name: /Unsorted/ }).click();
+  await group.click();
+  await expect(now).toHaveCount(3);
+  await expect(now.first()).toHaveText("Lantern Reviews · Web series · 2 files");
+  await expect(now.filter({ hasText: "Harbor" })).toHaveText("Harbor (2006) · TV series · 1 file");
+  await expect(now.filter({ hasText: "Nothing yet" })).toHaveText("Nothing yet · 1 file");
+  await shot(page, "identified-several", isMobile);
+});
+
 test("a person puts different videos on one page of Other, and adds one later", async ({
   page,
   isMobile,
