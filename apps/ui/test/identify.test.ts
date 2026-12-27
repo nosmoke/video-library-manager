@@ -108,6 +108,9 @@ function fakeBackend(change: Partial<Backend> = {}) {
     askConcerts: () => Promise.resolve([]),
     placeMovies: () => Promise.resolve(),
     concertsChecked: () => Promise.resolve(),
+    askPerformers: (concerts) => Promise.resolve(concerts.map(() => null)),
+    savePerformers: () => Promise.resolve(),
+    noPerformer: { has: () => false, add: () => {} },
     saveNames: () => Promise.resolve(),
     saveNewTitles: () => Promise.resolve(),
     namesChecked: () => Promise.resolve(),
@@ -1259,6 +1262,56 @@ test("concerts and staged musicals are found once, and only the certain ones are
     ],
   ]);
   expect(concertsChecked).toHaveBeenCalledTimes(1);
+});
+
+test("a concert that a person moved gets its performer, and one on disc without asking Claude", async () => {
+  const askPerformers = vi.fn<Backend["askPerformers"]>(() =>
+    Promise.resolve([null, "The Lanterns"]),
+  );
+  const savePerformers = vi.fn<Backend["savePerformers"]>(() => Promise.resolve());
+  const none = new Set<string>();
+  const noPerformer = {
+    has: (id: string) => none.has(id),
+    add: (id: string) => void none.add(id),
+  };
+  const { backend } = fakeBackend({ askPerformers, savePerformers, noPerformer });
+  const runner = new Runner();
+  runner.connect(backend);
+  const moved = { isConcert: true, userFields: ["isConcert", "isMusical"] };
+  const concerts = library(
+    {
+      festival: file("Harbor Festival.mkv", { titleId: "f" }),
+      live: file("Harbor/The Lanterns Live.mkv", { titleId: "l" }),
+      known: file("Known.mkv", { titleId: "k" }),
+      movie: file("Movie.mkv", { titleId: "m" }),
+      stage: file("Stage.mkv", { titleId: "s" }),
+      junk: file("Junk.mkv", { titleId: "j" }),
+    },
+    {
+      f: title("Harbor Festival", moved),
+      l: title("Live", { ...moved, year: 2003 }),
+      k: title("Known", { ...moved, performer: "Ada Reed" }),
+      m: title("Movie"),
+      s: title("Stage", { isMusical: true }),
+      j: title("Junk Live", moved),
+      disc: title("An Evening with Ada Reed", moved),
+      unclear: title("Snow", moved),
+    },
+    ["junk"],
+  );
+  runner.update(concerts, false);
+  await runner.start();
+  await runner.start();
+  // Without permission, Claude gets no names from TMDB.
+  expect(askPerformers.mock.calls).toEqual([
+    [[{ path: "Movies/Harbor Festival.mkv" }, { path: "Movies/Harbor/The Lanterns Live.mkv" }]],
+  ]);
+  expect(savePerformers.mock.calls).toEqual([
+    [new Map([["disc", "Ada Reed"]])],
+    [new Map([["l", "The Lanterns"]])],
+  ]);
+  // It is not asked about at every start.
+  expect([...none]).toEqual(["f"]);
 });
 
 test("series that were identified before get their English names once", async () => {

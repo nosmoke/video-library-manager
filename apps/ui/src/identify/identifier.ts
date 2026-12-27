@@ -28,7 +28,14 @@ import { can, native } from "../platform.ts";
 import { readTracks } from "../tracks.ts";
 import { usageMeter } from "../usage-meter.ts";
 import { findCover } from "./covers.ts";
-import { askClaude, askClaudeAgain, askConcerts, askPages, askWebSeries } from "./ask-claude.ts";
+import {
+  askClaude,
+  askClaudeAgain,
+  askConcerts,
+  askPages,
+  askPerformers,
+  askWebSeries,
+} from "./ask-claude.ts";
 import { findInVideo, findOnWeb, isReachable } from "./pictures.ts";
 import { IdentifyError } from "./problem.ts";
 import { Runner, type Backend } from "./runner.ts";
@@ -54,6 +61,7 @@ import {
   saveTvdb,
   saveYoutube,
   placeMovies,
+  savePerformers,
   setWebSeries,
   titlesToRefresh,
   youtubeToRefresh,
@@ -75,11 +83,13 @@ identifier.subscribe(() => {
 const COVERS_TOGETHER = 4;
 
 const NO_STILL_KEY = "vlm.noStill";
+const NO_PERFORMER_KEY = "vlm.noPerformer";
 
-function noStillList(): Backend["noStill"] {
+/** IDs that this PC remembers. */
+function idList(key: string): { has(id: string): boolean; add(id: string): void } {
   let ids: Set<string>;
   try {
-    ids = new Set(JSON.parse(localStorage.getItem(NO_STILL_KEY) ?? "[]") as string[]);
+    ids = new Set(JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
   } catch {
     ids = new Set();
   }
@@ -87,7 +97,7 @@ function noStillList(): Backend["noStill"] {
     has: (id) => ids.has(id),
     add: (id) => {
       ids.add(id);
-      localStorage.setItem(NO_STILL_KEY, JSON.stringify([...ids]));
+      localStorage.setItem(key, JSON.stringify([...ids]));
     },
   };
 }
@@ -188,6 +198,8 @@ function backendFor(store: Store): Backend {
     webSeriesChecked: () => changeSharedSettings(store, { webSeriesCheckedAt: Date.now() }),
     askConcerts,
     placeMovies: (movies) => placeMovies(store, movies, "claude"),
+    askPerformers,
+    savePerformers: (performers) => savePerformers(store, performers),
     concertsChecked: () => changeSharedSettings(store, { concertsCheckedAt: Date.now() }),
     saveNewTitles: (found) => saveNewTitles(store, found),
     saveNames: (names) => saveNames(store, names),
@@ -205,7 +217,8 @@ function backendFor(store: Store): Backend {
       return still && { width: still.width, height: still.height, jpegBase64: still.image };
     },
     saveStills: (stills) => saveStills(store, stills),
-    noStill: noStillList(),
+    noStill: idList(NO_STILL_KEY),
+    noPerformer: idList(NO_PERFORMER_KEY),
     comparedNames: comparedList(),
     isReachable,
     // With an API key, each search would cost money. A Claude plan includes them.
