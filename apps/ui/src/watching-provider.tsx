@@ -6,6 +6,9 @@ import {
   isLimited,
   limitLibrary,
   markCopies,
+  readCategories,
+  withoutCategories,
+  targetKey,
   type ProfileItems,
   type UnclearCopy,
 } from "@vlm/core";
@@ -16,7 +19,7 @@ import { useMarksOf } from "./marks-of.ts";
 import { useTogether } from "./together.ts";
 import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
-import { CatalogContext, useCatalog } from "./catalog.ts";
+import { CatalogContext, ShownCatalogContext, usePageCatalog, useShownCatalog } from "./catalog.ts";
 import { identifier } from "./identify/identifier.ts";
 import {
   EMPTY_INDEX,
@@ -223,6 +226,11 @@ export function WatchingProvider({
     [visible, library, whole, physical],
   );
 
+  // As text, because each change to the profile makes a new list.
+  const hiddenIds = (current?.hiddenCategories ?? []).join(" ");
+  const hidden = useMemo(() => readCategories(hiddenIds.split(" ")), [hiddenIds]);
+  const shownCatalog = useMemo(() => withoutCategories(catalog, hidden), [catalog, hidden]);
+
   const discs = useMemo(
     () => ({
       collection,
@@ -257,6 +265,7 @@ export function WatchingProvider({
       // What the partners have watched already must be known before anything is marked.
       ready: isOwn && partnerMarks !== null,
       shared,
+      hidden,
       whole,
     };
   }, [
@@ -271,6 +280,7 @@ export function WatchingProvider({
     marks,
     allMarks,
     shared,
+    hidden,
     whole,
   ]);
 
@@ -279,15 +289,17 @@ export function WatchingProvider({
       <WholeLibraryContext value={library}>
         <LibraryContext value={visible}>
           <CatalogContext value={catalog}>
-            <DiscsContext value={discs}>
-              {watching && <Shortcuts watching={watching} />}
-              {children}
-              {db && uid && overlay === "profiles" && (
-                <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
-              )}
-              {db && uid && <PinDialog store={{ db, uid }} />}
-              <Notices />
-            </DiscsContext>
+            <ShownCatalogContext value={shownCatalog}>
+              <DiscsContext value={discs}>
+                {watching && <Shortcuts watching={watching} />}
+                {children}
+                {db && uid && overlay === "profiles" && (
+                  <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
+                )}
+                {db && uid && <PinDialog store={{ db, uid }} />}
+                <Notices />
+              </DiscsContext>
+            </ShownCatalogContext>
           </CatalogContext>
         </LibraryContext>
       </WholeLibraryContext>
@@ -297,8 +309,9 @@ export function WatchingProvider({
 
 function Shortcuts({ watching }: { watching: Watching }) {
   const library = useLibrary();
-  const catalog = useCatalog();
   const route = useRoute();
+  const catalog = useShownCatalog();
+  const pageCatalog = usePageCatalog(route.page);
   const facets = useFacets();
   const act = commands(library, watching);
   // Before the marks are loaded, W would mark what is already watched.
@@ -310,7 +323,7 @@ function Shortcuts({ watching }: { watching: Watching }) {
       return;
     }
     // From what is on screen, or from all movies and series.
-    const shown = isBrowsing(route.page) ? browse(catalog, route, facets).items : [];
+    const shown = isBrowsing(route.page) ? browse(pageCatalog, route, facets).items : [];
     const { movies, series } = SECTIONS;
     const pool = (
       shown.length > 0 ? shown : catalog.items.filter((item) => movies(item) || series(item))
@@ -353,8 +366,10 @@ function Shortcuts({ watching }: { watching: Watching }) {
         const target =
           currentItem() ??
           // What is on disc cannot be played.
-          continueWatching(library, watching.items, watching.whole).find(({ next }) => next)
-            ?.target;
+          continueWatching(library, watching.items, watching.whole).find(
+            ({ next, target: { id } }) =>
+              next && catalog.byKey.has(targetKey({ type: "title", id })),
+          )?.target;
         if (target) act.playNext(target);
         else notify({ text: "You have not started a series yet" });
       },

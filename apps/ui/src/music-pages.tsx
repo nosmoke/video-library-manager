@@ -12,13 +12,14 @@ import {
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
 import { useCatalog, useRecord } from "./catalog.ts";
+import { PageLink } from "./categories.tsx";
 import { AUDIO_ONLY, Facts } from "./facts.tsx";
 import { Grid } from "./grid.tsx";
 import { useLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { usePosterColors } from "./page-colors.ts";
 import { Poster, itemHref, musicHref, pictureOf } from "./poster.tsx";
-import { href, type Route } from "./route.ts";
+import type { Route } from "./route.ts";
 import { formatDuration, plural } from "./text.ts";
 import { Article } from "./title-page.tsx";
 import { FileActions } from "./watching-parts.tsx";
@@ -190,7 +191,8 @@ function Gone({ what }: { what: MusicGroup["type"] }) {
         <section className="empty">
           <h1>Not in your library</h1>
           <p>
-            You have no music videos of this {what}. <a href={href("music")}>Go to Music videos</a>
+            You have no music videos of this {what}.{" "}
+            <PageLink page="music">Go to Music videos</PageLink>
           </p>
         </section>
       )}

@@ -1,9 +1,9 @@
-import { SECTIONS, type Item } from "@vlm/core";
+import { SECTIONS, sectionOf, type Item } from "@vlm/core";
 import { useCallback, useMemo } from "react";
 import { SECTION_INFO } from "./browsing.ts";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { FrontRow } from "./front-row.tsx";
-import { homeRows, sectionOf } from "./front-rows.ts";
+import { homeRows } from "./front-rows.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -11,12 +11,14 @@ import { can } from "./platform.ts";
 import { href } from "./route.ts";
 import { Icon, InTopBar } from "./shell.tsx";
 import { usePersonalRows } from "./use-front-rows.ts";
+import { useHiddenPages } from "./categories.tsx";
 
 /** Everything there is to watch, a row for each section. */
 export function HomePage() {
   const { ready, files } = useLibrary();
   const whole = useWholeLibrary();
-  const catalog = useCatalog();
+  const catalog = useShownCatalog();
+  const hidden = useHiddenPages();
   const personal = usePersonalRows();
   const rows = useMemo(() => homeRows(catalog, personal), [catalog, personal]);
   const wallOf = useCallback(
@@ -59,6 +61,15 @@ export function HomePage() {
           <p>
             Its limits hide the whole library. Turn on editing in the menu, and change them where
             you switch profiles.
+          </p>
+        </section>
+      )}
+      {ready && files.size > 0 && hidden.size > 0 && (
+        <section className="empty">
+          <h2>Nothing to see in this profile</h2>
+          <p>
+            All that it has is in categories that are hidden. Show them in{" "}
+            <a href={href("settings")}>Settings</a>.
           </p>
         </section>
       )}

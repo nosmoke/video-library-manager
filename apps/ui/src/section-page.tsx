@@ -3,7 +3,7 @@ import type { Item, SectionId } from "@vlm/core";
 import { useCallback, useMemo } from "react";
 import { BrowsePage } from "./browse-page.tsx";
 import { SECTION_INFO, browse, filtersIn, infoFor, isFront } from "./browsing.ts";
-import { useCatalog } from "./catalog.ts";
+import { usePageCatalog } from "./catalog.ts";
 import { FrontRow } from "./front-row.tsx";
 import { sectionRows, type FrontRowOf } from "./front-rows.ts";
 import { useLibrary } from "./library-index.ts";
@@ -15,7 +15,7 @@ import { useFacets } from "./watching-parts.tsx";
 
 export function SectionPage({ route, section }: { route: Route; section: SectionId }) {
   const { ready } = useLibrary();
-  const catalog = useCatalog();
+  const catalog = usePageCatalog(section);
   const facets = useFacets();
   const personal = usePersonalRows();
   const front = isFront(route);

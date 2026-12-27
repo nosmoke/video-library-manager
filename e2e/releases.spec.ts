@@ -159,6 +159,26 @@ test("a series that is not followed stays out of the row on Home only", async ({
   await expect(announced).toBeVisible();
 });
 
+test("a profile that hides Missing has no such row on Home", async ({ page }) => {
+  const row = page.getByRole("tab", { name: "Just out and coming up" });
+  await page.goto("/#/home");
+  await expect(row).toHaveCount(1);
+  await page.goto("/#/settings");
+  const category = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  await category("Missing").click();
+  await expect(category("Missing")).not.toBeChecked();
+  await page.goto("/#/home");
+  await expect(page.getByRole("tab", { name: "TV series" })).toHaveCount(1);
+  await expect(row).toHaveCount(0);
+  await page.goto("/#/settings");
+  await category("Missing").click();
+  await category("TV series").click();
+  await expect(category("TV series")).not.toBeChecked();
+  await page.goto("/#/missing");
+  await expect(line(page, "Lantern Forever")).toBeVisible();
+  await expect(line(page, "The Harbor")).toHaveCount(0);
+});
+
 test("an ignored episode is not missing", async ({ page }) => {
   await write({
     [`${library}/settings/ignored`]: { files: { e4: true }, folders: [] },

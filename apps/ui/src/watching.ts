@@ -29,6 +29,7 @@ import {
   watchKey,
   watchedAt,
   type Catalog,
+  type CategoryId,
   type EpisodeNumber,
   type FileEntry,
   type ItemTarget,
@@ -77,6 +78,8 @@ export interface Watching {
   /** False until the marks of everyone who is watching are loaded. */
   ready: boolean;
   shared: SharedSettings;
+  /** The categories that the profile does not show. */
+  hidden: ReadonlySet<CategoryId>;
 }
 
 export const WatchingContext = createContext<Watching | null>(null);

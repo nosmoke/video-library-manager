@@ -7,7 +7,21 @@ import { doc, getDoc, getDocFromCache, onRecord, type Bytes } from "./metered.ts
 
 export const CatalogContext = createContext<Catalog>(buildCatalog(new Map(), new Map()));
 
+/** Everything that the profile may see, for the pages of single titles and for looking things up. */
 export const useCatalog = (): Catalog => useContext(CatalogContext);
+
+/** Without the titles of the categories that the profile hides. */
+export const ShownCatalogContext = createContext<Catalog>(buildCatalog(new Map(), new Map()));
+
+/** For everything that lists or suggests titles. */
+export const useShownCatalog = (): Catalog => useContext(ShownCatalogContext);
+
+/** What a page of posters chooses from. Trailers are a category too, whatever they belong to. */
+export function usePageCatalog(page: string): Catalog {
+  const all = useCatalog();
+  const shown = useShownCatalog();
+  return page === "trailers" ? all : shown;
+}
 
 interface Schema<T> {
   safeParse: (data: unknown) => { data?: T | undefined };

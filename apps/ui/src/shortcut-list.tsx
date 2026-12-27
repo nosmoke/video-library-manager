@@ -62,12 +62,14 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
           <section key={group}>
             <h3>{group}</h3>
             <dl>
-              {shortcuts.map(({ action, keys }) => (
-                <div key={action.id}>
-                  <dt>{action.label}</dt>
-                  <dd>{keys.length > 0 ? keys.map((k) => <Keys key={k} keys={k} />) : "None"}</dd>
-                </div>
-              ))}
+              {shortcuts
+                .filter(({ action }) => !action.silent)
+                .map(({ action, keys }) => (
+                  <div key={action.id}>
+                    <dt>{action.label}</dt>
+                    <dd>{keys.length > 0 ? keys.map((k) => <Keys key={k} keys={k} />) : "None"}</dd>
+                  </div>
+                ))}
             </dl>
           </section>
         ))}

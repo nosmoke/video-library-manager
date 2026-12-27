@@ -46,6 +46,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useOpenItem } from "./actions.ts";
 import { Art, showsArt } from "./art.tsx";
 import { useCatalog, useRecord } from "./catalog.ts";
+import { useHiddenPages } from "./categories.tsx";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
@@ -200,6 +201,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
       : item.isConcert
         ? "music"
         : item.kind && SECTION_OF[item.kind];
+  const isSectionHidden = useHiddenPages().has(section ?? "");
   const inSection = (genre: string) =>
     new URLSearchParams({ genre, ...(item.isConcert ? { view: "concerts" } : {}) });
   const resolution = quality(item.height);
@@ -285,11 +287,15 @@ function Details({ item, route }: { item: Item; route: Route }) {
                   </a>
                 )}
                 {section &&
-                  item.genres.map((genre) => (
-                    <a key={genre} href={href(section, null, inSection(genre))}>
-                      {genre}
-                    </a>
-                  ))}
+                  item.genres.map((genre) =>
+                    isSectionHidden ? (
+                      <span key={genre}>{genre}</span>
+                    ) : (
+                      <a key={genre} href={href(section, null, inSection(genre))}>
+                        {genre}
+                      </a>
+                    ),
+                  )}
               </div>
             )}
             {item.isAudioOnly && (

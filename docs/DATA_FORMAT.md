@@ -18,7 +18,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
-| `profiles/{id}`                | A person's name, color and limits                                                                   |
+| `profiles/{id}`                | A person's name, color, limits and hidden categories                                                |
 | `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
@@ -318,6 +318,18 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   the same account. Changing the limits needs editing, and so the PIN.
 - Single titles are added to and removed from the lists with `arrayUnion` and `arrayRemove`, so that two
   devices do not undo each other's changes.
+
+## Categories of a profile
+
+- `hiddenCategories` in a profile lists the categories that it does not show, by the IDs in
+  `packages/core/src/categories.ts`. Without the field, all are shown, so a new category appears by itself.
+  An unknown ID is ignored.
+- It only changes what is shown. Marks and history stay as they are, and apps before 0.9.62 keep the field
+  but show everything.
+- `ShownCatalogContext` has the titles that remain. What lists or suggests titles uses it. Pages of single
+  titles, the history, Trailers and Discs use the whole catalog that the limits allow.
+- Changing it needs no editing, because it is a matter of taste. The limits still decide what a profile may see.
+- Each change is an `arrayUnion` or `arrayRemove`, as with the lists of the limits.
 
 ## Marks and history
 

@@ -12,7 +12,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { useCatalog } from "./catalog.ts";
+import { useCatalog, useShownCatalog } from "./catalog.ts";
+import { useHiddenPages } from "./categories.tsx";
 import { Clock } from "./clock.tsx";
 import { Dialog } from "./dialog.tsx";
 import { useEditing } from "./editing.ts";
@@ -135,16 +136,18 @@ function Steps() {
 
 /** Every page, over the whole window: the ones to watch from in large letters, and the others below. */
 function Menu({ current }: { current: string }) {
-  const { items } = useCatalog();
+  const { items: all } = useCatalog();
+  const { items } = useShownCatalog();
+  const hidden = useHiddenPages();
   const counts = useMemo(() => {
     const owned = items.filter((item) => item.owned);
     return new Map(
       Object.entries(SECTIONS).map(([id, has]) => [
         id,
-        (id === "trailers" ? items : owned).filter(has).length,
+        (id === "trailers" ? all : owned).filter(has).length,
       ]),
     );
-  }, [items]);
+  }, [items, all]);
   const editing = useEditing();
   const hasLibrary = use(WatchingContext) !== null;
   const close = () => showOverlay(null);
@@ -164,7 +167,7 @@ function Menu({ current }: { current: string }) {
     </a>
   );
   const [large, small] = [
-    PAGES.filter(({ hue }) => hue !== undefined),
+    PAGES.filter(({ id, hue }) => hue !== undefined && !hidden.has(id)),
     PAGES.filter(({ hue, manages }) => hue === undefined && (editing || !manages)),
   ];
   return (

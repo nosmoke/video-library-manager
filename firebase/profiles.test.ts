@@ -410,6 +410,18 @@ test("limits are changed in parts, by several devices", async () => {
   expect((await limits())!.maximumAge).toBe(7);
 });
 
+test("two devices hide different categories, and neither undoes the other", async () => {
+  const [a, b] = [device(), device()].map((db) => ({ db, uid: UID }));
+  const { id, saved } = profiles.createProfile(a!, { name: "Kid", color: "#5b8def" });
+  await saved;
+  await profiles.showCategory(a!, id, "discs", false);
+  await profiles.showCategory(b!, id, "shorts", false);
+  await profiles.showCategory(a!, id, "shorts", true);
+  await profiles.changeProfile(b!, id, { name: "Child" });
+  const { docs } = await getDocs(collection(b!.db, libraryPath(UID, "profiles")));
+  expect(profileSchema.parse(docs[0]!.data()).hiddenCategories).toEqual(["discs"]);
+});
+
 test("the statistics read only what is new, and notice what was removed", async () => {
   const [here, elsewhere] = [device(), device()];
   const DAY = 24 * 60 * 60_000;

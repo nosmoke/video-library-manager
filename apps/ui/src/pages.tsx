@@ -3,6 +3,7 @@ import { PinSetting } from "./editing-parts.tsx";
 import { KnownLanguages } from "./known-languages.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
 import { setMoveSound, useMoveSound } from "./move-sound.ts";
+import { CategorySettings } from "./categories.tsx";
 import type { Account } from "./navigation.tsx";
 import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
@@ -19,6 +20,7 @@ export function SettingsPage({ account }: { account: Account }) {
         Signed in as <span className="selectable">{account.email}</span>
       </p>
       <button onClick={account.signOut}>Sign out</button>
+      <CategorySettings />
       <PinSetting />
       {can("window") && <StartSettings />}
       {can("play") && <PlayerSettings />}

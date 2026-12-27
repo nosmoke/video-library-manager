@@ -15,7 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useOpenItem } from "./actions.ts";
 import { prepareArt } from "./art.tsx";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { Facts } from "./facts.tsx";
 import { Backdrop, BigName, factsOf, type Direction } from "./front-row.tsx";
 import { ICONS } from "./icons.ts";
@@ -60,7 +60,7 @@ const MOST_RECENT = 300;
 /** What everyone who is watching may see, and none of them has started. Null while it loads. */
 function useUnseen(company: readonly string[]): Item[] | null {
   const library = useLibrary();
-  const catalog = useCatalog();
+  const catalog = useShownCatalog();
   const { items: own, ready, profile, profiles } = useWatching();
   const others = useMemo(
     () => profiles.filter(({ id }) => company.includes(id)),
@@ -96,7 +96,7 @@ function usePageColorsOf(item: Item | null): void {
 
 export function PickPage({ route }: { route: Route }) {
   const { query } = route;
-  const { byKey } = useCatalog();
+  const { byKey } = useShownCatalog();
   const { profile, profiles } = useWatching();
   const mood = query.get("mood");
   const length = query.get("length");
@@ -111,7 +111,7 @@ export function PickPage({ route }: { route: Route }) {
     null,
   );
   const [direction, setDirection] = useState<Direction>("up");
-  // The catalog has only what the profile may see, also after switching.
+  // The catalog has only what the profile sees, also after switching.
   const itemsOf = (one: Drawn | null) => (one?.keys ?? []).map((key) => byKey.get(key) ?? null);
   const items = itemsOf(drawn);
   const before = itemsOf(turn?.before ?? null);
