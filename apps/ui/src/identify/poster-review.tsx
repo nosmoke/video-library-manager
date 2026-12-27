@@ -1,5 +1,5 @@
 /** The titles without a poster in any source, with all pictures that were found for each. */
-import { libraryPath, pictureOptionsSchema, type TitleEntry } from "@vlm/core";
+import { libraryPath, pictureOptionsSchema, shownName, type TitleEntry } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "../catalog.ts";
 import { services } from "../firebase.ts";
@@ -39,8 +39,9 @@ export function posterItems(library: LibraryIndex): string[] {
       ([id, { picture, posterPath }]) =>
         picture?.state === "review" && !posterPath && shown.has(id),
     )
-    .toSorted(([, a], [, b]) => a.name.localeCompare(b.name))
-    .map(([id]) => id);
+    .map(([id, title]) => ({ id, name: shownName(title, library.languages) }))
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+    .map(({ id }) => id);
 }
 
 export function PosterReview() {
@@ -141,7 +142,8 @@ function PosterChoice({
   isSaving: boolean;
   decide: (save: (store: Store) => Promise<void>) => Promise<boolean>;
 }) {
-  const { uid } = useLibrary();
+  const { uid, languages } = useLibrary();
+  const name = shownName(title, languages);
   const { filesOf } = useCatalog();
   const [found, setFound] = useState<Found | "failed" | null>(null);
   useEffect(() => {
@@ -186,7 +188,7 @@ function PosterChoice({
         <div>
           <h2>
             <a href={href("title", titleId)}>
-              <bdi>{title.name}</bdi>
+              <bdi>{name}</bdi>
             </a>
           </h2>
           <p>{about.filter(Boolean).join(" · ")}</p>
@@ -221,7 +223,7 @@ function PosterChoice({
       {found && found !== "failed" && (
         <>
           <PictureOptions
-            name={title.name}
+            name={name}
             options={found.options}
             chosen={chosen}
             disabled={isSaving}

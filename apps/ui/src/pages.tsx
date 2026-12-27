@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { PinSetting } from "./editing-parts.tsx";
+import { KnownLanguages } from "./known-languages.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
 import { setMoveSound, useMoveSound } from "./move-sound.ts";
 import type { Account } from "./navigation.tsx";
@@ -22,6 +23,7 @@ export function SettingsPage({ account }: { account: Account }) {
       {can("window") && <StartSettings />}
       {can("play") && <PlayerSettings />}
       <WatchedSetting />
+      <KnownLanguages />
       <RatingCountry />
       <SoundSetting />
       <ShortcutSettings />

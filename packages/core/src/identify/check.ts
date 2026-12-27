@@ -2,6 +2,7 @@
  * Looks up answers and checks the results against what the names and the scan
  * say. Claude then checks what this plain code could not settle; see choices.ts.
  */
+import { isInLatinLetters } from "../tracks.ts";
 import type { EpisodeInfo, People, ReviewReason, TitleKind } from "../format.ts";
 import { choiceFromShow, choiceFromTmdb, choiceKeysOf, type Choice } from "./choices.ts";
 import type { Answer, QuestionItem } from "./claude.ts";
@@ -175,9 +176,6 @@ async function findIn(
 }
 
 type Names = Pick<TitleDetails, "name" | "englishName" | "listedName">;
-
-const isInLatinLetters = (language: string) =>
-  new Intl.Locale(language).maximize().script === "Latn";
 
 /**
  * The names of a show from TVmaze, which lists many under their original name in Latin letters, with

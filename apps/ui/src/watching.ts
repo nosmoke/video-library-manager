@@ -38,6 +38,7 @@ import {
   type SharedSettings,
   type Stop,
   type WatchedChange,
+  shownName,
 } from "@vlm/core";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
@@ -110,8 +111,10 @@ export function filesOf(library: LibraryIndex, target: ItemTarget): readonly Lib
 }
 
 export function itemName(library: LibraryIndex, target: ItemTarget): string {
-  if (target.type === "title")
-    return library.titles.get(target.id)?.name ?? "No longer in the library";
+  if (target.type === "title") {
+    const title = library.titles.get(target.id);
+    return title ? shownName(title, library.languages) : "No longer in the library";
+  }
   const path = library.files.get(target.id)?.path;
   if (!path) return "No longer in the library";
   return isDisc(path) ? fileTitle(path) : path.slice(path.lastIndexOf("/") + 1);

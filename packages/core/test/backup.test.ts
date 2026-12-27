@@ -292,7 +292,12 @@ test("ignored videos, discs and settings", () => {
   const before = {
     ignored: { files: { a: true, b: true }, folders: [folder], kept: { x: "t", y: "t" } },
     answers: { d: "[5]", e: "[6]" },
-    settings: { ratingCountry: "IL", watchedThreshold: 0.85, webSeriesCheckedAt: 5 },
+    settings: {
+      ratingCountry: "IL",
+      watchedThreshold: 0.85,
+      webSeriesCheckedAt: 5,
+      knownLanguages: ["en", "fr"],
+    },
     titles: { t: title() },
   };
   const after = {
@@ -306,7 +311,11 @@ test("ignored videos, discs and settings", () => {
   expect([...found.answers]).toEqual([["d", "[5]"]]);
   // What the app itself found on a disc since is at least as good.
   expect([...found.discs]).toEqual([]);
-  expect(found.settings).toEqual({ ratingCountry: "IL", ratingCountryChangedAt: 99 });
+  expect(found.settings).toEqual({
+    ratingCountry: "IL",
+    ratingCountryChangedAt: 99,
+    knownLanguages: ["en", "fr"],
+  });
   // An empty library needs no second look at titles that were looked through.
   expect(plan(before, {}).settings).toMatchObject({
     webSeriesCheckedAt: 5,

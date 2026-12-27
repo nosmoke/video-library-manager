@@ -17,6 +17,7 @@ import {
   sortItems,
   unpackFile,
   unpackTitle,
+  isNamed,
   videosIn,
   type FileEntry,
   type Item,
@@ -417,4 +418,43 @@ test("the other names of a title are each shown once", () => {
   expect(
     otherNames({ name: "Red Queen", originalName: "Reina Roja", listedName: "Reina Roja" }),
   ).toEqual(["Reina Roja"]);
+});
+
+test("a title in a language that the person knows is shown under its original name", () => {
+  const shown = (fields: Partial<TitleEntry>, languages?: string[]) => {
+    const titles = new Map([["t", title({ tmdb: "t1", ...fields })]]);
+    const { name, otherNames } = buildCatalog(
+      titles, new Map(), undefined, undefined, undefined, undefined, undefined, undefined, languages,
+    ).items[0]!; // prettier-ignore
+    return [name, ...otherNames];
+  };
+  const harbor = { name: "Quiet Harbor", originalName: "הנמל השקט", language: "he" };
+  expect(shown(harbor)).toEqual(["הנמל השקט", "Quiet Harbor"]);
+  expect(shown({ ...harbor, language: "iw" })[0]).toBe("הנמל השקט");
+  expect(shown(harbor, ["en"])).toEqual(["Quiet Harbor", "הנמל השקט"]);
+  // The name in Latin letters is not the one in Hebrew.
+  const latin = { ...harbor, originalName: "HaNamal", listedName: "HaNamal" };
+  expect(shown(latin)).toEqual(["Quiet Harbor", "HaNamal"]);
+  // A name that is in Hebrew already stays, such as one that a person typed.
+  expect(shown({ ...harbor, name: "הנמל" })[0]).toBe("הנמל");
+
+  const queen = { name: "Red Queen", originalName: "Reina Roja", language: "es" };
+  expect(shown(queen)[0]).toBe("Red Queen");
+  expect(shown(queen, ["en", "es"])).toEqual(["Reina Roja", "Red Queen"]);
+  // In TVmaze alone, the original name can be any other one, and the listed one is the usual one.
+  const inTvmaze = { ...queen, tmdb: null, tvmaze: 5, originalName: "La Reina" };
+  expect(shown(inTvmaze, ["en", "es"])[0]).toBe("Red Queen");
+  expect(shown({ ...inTvmaze, listedName: "Reina Roja" }, ["en", "es"])[0]).toBe("Reina Roja");
+
+  // English titles keep the usual name, and one without a language too.
+  const stone = { name: "The Stone", originalName: "The Pebble", language: "en" };
+  expect(shown(stone)[0]).toBe("The Stone");
+  expect(shown({ ...harbor, language: null })[0]).toBe("Quiet Harbor");
+});
+
+test("both names of a title in a known language are found", () => {
+  const harbor = { name: "Quiet Harbor", originalName: "הנמל השקט", language: "he" };
+  const { items } = buildCatalog(new Map([["t", title(harbor)]]), new Map());
+  for (const text of ["quiet harbor", "הנמל השקט"])
+    expect(items.filter((item) => isNamed(item, text)).map(({ key }) => key)).toEqual(["title_t"]);
 });

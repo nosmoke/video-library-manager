@@ -12,11 +12,12 @@ import {
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
-import { isExtra, type TitleKind } from "./format.ts";
+import { DEFAULT_LANGUAGES, isExtra, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
 import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
+import { otherNamesOf, shownName } from "./title-names.ts";
 import { trailersFor, type TrailerFacts } from "./trailers.ts";
 import { isAudioFile } from "./paths.ts";
 import { episodesOf, isGroup } from "./viewing.ts";
@@ -39,7 +40,7 @@ export interface Item {
   /** targetKey(target) */
   key: string;
   name: string;
-  /** The original and the English name, where they differ from the shown one. */
+  /** Its names in other languages, where they differ from the shown one. */
   otherNames: string[];
   /** Null for a file that has not been identified yet. */
   kind: TitleKind | null;
@@ -215,15 +216,6 @@ function fileItem(file: CatalogFile): Item {
   };
 }
 
-/** Every name once. Two that differ only in signs or accents count as one. */
-function otherNamesOf({ name, originalName, listedName, englishName }: TitleEntry): string[] {
-  const keyOf = (one: string) => normalizeName(one) || one;
-  const names = new Map([[keyOf(name), name]]);
-  for (const other of [originalName, listedName, englishName])
-    if (other !== null && !names.has(keyOf(other))) names.set(keyOf(other), other);
-  return [...names.values()].slice(1);
-}
-
 /** Which file of a title has the image that is shown. They must be in the order of their paths. */
 function stillFileOf(files: CatalogFile[]): string | null {
   const own = files.filter((file) => file.hasThumbnail);
@@ -238,18 +230,20 @@ function titleItem(
   omdb: OmdbFacts | null,
   songAlbum: SongAlbum | undefined,
   youtubeTrailers: readonly string[],
+  languages: readonly string[],
 ): Item {
   const target: ItemTarget = { type: "title", id };
   const main = files.filter((file) => !isExtra(file.role));
   const isSeries = title.kind === "series";
   const isGrouped = !isSeries && isGroup(files);
   const trailers = files.filter((file) => file.role === "trailer").length;
+  const name = shownName(title, languages);
   const placed = isSeries ? main.filter((file) => file.season !== null) : [];
   return {
     target,
     key: targetKey(target),
-    name: title.name,
-    otherNames: otherNamesOf(title),
+    name,
+    otherNames: otherNamesOf(title, name),
     kind: title.kind,
     isWeb: title.kind === "series" && title.isWeb,
     isConcert: title.kind === "movie" && title.isConcert && !title.isMusical,
@@ -334,6 +328,8 @@ export function buildCatalog(
   /** Whether the songs of a folder are on its album; see folderAlbums. */
   albums: ReadonlyMap<string, AlbumCheck> = new Map(),
   trailers: ReadonlyMap<string, TrailerFacts> = new Map(),
+  /** Those that the person knows; see shownName. */
+  languages: readonly string[] = DEFAULT_LANGUAGES,
   now = Date.now(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
@@ -379,6 +375,7 @@ export function buildCatalog(
           factsFor(title, omdb.get(id)),
           songAlbums.get(id),
           trailersFor(title, trailers.get(id), now),
+          languages,
         ),
       );
   }

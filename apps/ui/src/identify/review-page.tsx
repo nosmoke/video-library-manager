@@ -5,6 +5,7 @@ import {
   type EpisodeList,
   type FileEntry,
   type ReviewReason,
+  shownName,
 } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { useRecord } from "../catalog.ts";
@@ -93,13 +94,15 @@ function IdentificationReview() {
     );
   };
 
-  const ignore = (item: ReviewItem) =>
+  const ignore = (item: ReviewItem) => {
+    const title = library.titles.get(item.titleId);
     setIgnored(
       whole,
       item.files.map(([id]) => id),
       true,
-      library.titles.get(item.titleId)?.name,
+      title && shownName(title, library.languages),
     );
+  };
 
   return (
     <>
@@ -240,7 +243,7 @@ function Guess({
       )}
       <div className="guess">
         <h2>
-          <bdi>{title?.name ?? "Unknown"}</bdi>
+          <bdi>{title ? shownName(title, library.languages) : "Unknown"}</bdi>
         </h2>
         <p>{about?.filter(Boolean).join(" · ")}</p>
         {file.reviewReason && <p className="reason">{REASONS[file.reviewReason]}</p>}
