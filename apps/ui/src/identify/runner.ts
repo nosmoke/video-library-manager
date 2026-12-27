@@ -68,6 +68,8 @@ import {
   namedPath,
   notInList,
   readOutline,
+  hasTitleFrom,
+  readEpisodeNames,
   tvdbChoices,
   type Resolution,
   type Tvdb,
@@ -217,6 +219,8 @@ export interface Backend {
     list: TvdbList | null,
     files: { all: readonly string[]; counted: ReadonlySet<string> },
   ): Promise<void>;
+  /** Takes back a list from TheTVDB that may be of another series with the same name. */
+  dropTvdb(titleId: string, videos: number): Promise<void>;
   /** Up to 32 writes for any number of titles, and a read for each. */
   saveOmdb(found: ReadonlyMap<string, OmdbFound | null>): Promise<void>;
   /** Up to 32 writes for any number of titles. */
@@ -518,6 +522,42 @@ export function wantTvdb(library: LibraryIndex): Map<string, VideosOfSeries> {
 }
 
 /**
+ * The series with a list from TheTVDB that no title of a video speaks for, with how many videos
+ * they have. Versions before 0.9.61 took such lists by the name alone. Only series that no other source knows: their
+ * videos have kept the numbers that they had without the list.
+ */
+export function unprovenTvdb(library: LibraryIndex): Map<string, number> {
+  const videos = new Map<string, FileEntry[]>();
+  for (const file of library.files.values()) {
+    const title = library.titles.get(file.titleId ?? "");
+    if (title?.kind !== "series" || typeof title.tvdb !== "string" || file.role !== "main")
+      continue;
+    if (title.tmdb || title.tvmaze || !title.episodeNames) continue;
+    videos.set(file.titleId!, [...(videos.get(file.titleId!) ?? []), file]);
+  }
+  return new Map(
+    [...videos].flatMap(([id, files]) => {
+      const title = library.titles.get(id)!;
+      const { name, originalName, englishName, listedName, episodeNames } = title;
+      const episodes = [...readEpisodeNames(episodeNames!).values()].map((one) => ({
+        ...one,
+        airDate: null,
+        overview: null,
+        runtimeMinutes: null,
+      }));
+      const names = [name, originalName, englishName, listedName];
+      return hasTitleFrom(episodes, names, files) ? [] : [[id, files.length] as const];
+    }),
+  );
+}
+
+/** Whether these episodes began in another year. False when their dates are not known. */
+function isOtherYear(episodes: EpisodeInfo[], year: number): boolean {
+  const [first] = episodes.flatMap(({ airDate }) => airDate ?? []).toSorted();
+  return first !== undefined && Math.abs(Number(first.slice(0, 4)) - year) > 1;
+}
+
+/**
  * The series with videos of seasons after the last one in their list, with how many. The series may
  * have come back as another show; see revival.ts.
  */
@@ -637,6 +677,8 @@ export class Runner {
   readonly #revived = new Map<string, number>();
   /** And for series in TheTVDB, with how many videos were in no list. */
   readonly #completed = new Map<string, number>();
+  /** Series whose list from TheTVDB was taken back since the app started. */
+  readonly #dropped = new Set<string>();
   #hasTvdb = false;
   #hasOmdb = false;
   /** And for OMDb, with when each title was looked up; see askedKey. */
@@ -939,6 +981,7 @@ export class Runner {
     await update(() => this.#askOmdb(backend, settings, active));
     await update(() => this.#findTrailers(backend, settings, active));
     // Then what new features need from the videos that are identified already.
+    await update(() => this.#dropUnproven(backend, active));
     await update(() => this.#numberByTitle(backend, active));
     if (settings.findPairs) await update(() => this.#findPairs(backend, active));
     await update(() => this.#findRevivals(backend, settings, active));
@@ -2148,6 +2191,20 @@ export class Runner {
     }
   }
 
+  /** Takes back the lists of TheTVDB that may be of another series with the same name. */
+  async #dropUnproven(backend: Backend, active: () => boolean): Promise<void> {
+    for (const [id, videos] of unprovenTvdb(this.#library!)) {
+      if (this.#dropped.has(id)) continue;
+      if (!active()) return;
+      this.#needRoom(34, 2);
+      const { year } = this.#library!.titles.get(id)!;
+      // The right year speaks for the list. A person can have added it since.
+      const isRight = year !== null && !isOtherYear(await backend.episodes(id), year);
+      if (!isRight) await backend.dropTvdb(id, videos);
+      this.#dropped.add(id);
+    }
+  }
+
   #toComplete(library: LibraryIndex): [string, VideosOfSeries][] {
     return [...wantTvdb(library)].filter(
       ([id, { without }]) => (this.#completed.get(id) ?? 0) < without,
@@ -2180,8 +2237,13 @@ export class Runner {
       const found = await this.#fromTvdb(async () => {
         const lists: TvdbList[] = [];
         for (const choice of await tvdbChoices(tvdb, { names, year, isWeb, tvdb: ids })) {
-          const episodes = await tvdb.episodes(choice.id);
-          if (episodes?.length) lists.push({ ...choice, episodes });
+          const { id, isGuess, isSameYear } = choice;
+          const episodes = await tvdb.episodes(id);
+          if (!episodes?.length) continue;
+          // The name alone can be that of another series, such as one with a translated name.
+          const isProven =
+            !isGuess || isSameYear || hasTitleFrom(episodes, names, [...counted.values()]);
+          if (isProven) lists.push({ id, isGuess, episodes });
         }
         return lists;
       });

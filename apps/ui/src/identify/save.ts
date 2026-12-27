@@ -388,6 +388,39 @@ export async function saveTvdb(
   });
 }
 
+/** Takes back the list of TheTVDB from a series that no other source knows. Its marks stay. */
+export async function dropTvdb(
+  store: Store,
+  titleId: string,
+  /** How many videos are then in no list, so that only more of them are worth another look. */
+  videos: number,
+  now = Date.now(),
+): Promise<void> {
+  await runTransaction(store.db, async (transaction) => {
+    const record = await transaction.get(at(store, "titles", titleId));
+    const title = titleSchema.safeParse(record.data()).data;
+    if (!title) return;
+    const index = new IndexChanges();
+    const isOpen = title.tvdb?.id && !title.tmdb && !title.tvmaze?.id;
+    const next: Title = isOpen
+      ? {
+          ...title,
+          tvdb: { id: null, videos, refreshAt: null },
+          outline: null,
+          episodeNames: null,
+          updatedAt: now,
+        }
+      : title;
+    if (isOpen) {
+      transaction.set(record.ref, next);
+      transaction.delete(at(store, "episodes", titleId));
+    }
+    // When another PC changed it meanwhile, only this index is behind.
+    index.title(titleId, next);
+    index.write(transaction, store);
+  });
+}
+
 export async function readEpisodes({ db, uid }: Store, titleId: string): Promise<EpisodeInfo[]> {
   const record = await getDoc(doc(db, libraryPath(uid, "episodes", titleId)));
   return episodeListSchema.safeParse(record.data()).data?.episodes ?? [];
