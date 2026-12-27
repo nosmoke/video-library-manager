@@ -20,7 +20,7 @@ export const can = (capability: Capability): boolean => platformCan(platform, ca
 
 /** The `code` of a refused playVideo or showInFolder; see apps/windows/src-tauri/src/player.rs. */
 export type PlayErrorCode =
-  "folder-unreachable" | "file-missing" | "player-missing" | "start-failed";
+  "folder-unreachable" | "file-missing" | "player-missing" | "image-failed" | "start-failed";
 
 /** Commands of the native Windows part; see apps/windows/src-tauri/src/lib.rs. */
 export const native = {

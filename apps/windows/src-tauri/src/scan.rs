@@ -167,20 +167,13 @@ fn list_folder(
             if SYSTEM_FOLDERS.contains(&name.to_ascii_lowercase().as_str()) {
                 continue;
             }
-            if disc::is_bluray_folder(name) {
-                match disc::find(&entry.path()) {
-                    Ok(Some(disc)) => {
-                        listing.files.push(listed_disc(path, &disc));
-                        continue;
-                    }
-                    Ok(None) => {}
-                    Err(_) => {
-                        listing.unreadable.push(path);
-                        continue;
-                    }
-                }
+            if disc::is_bluray_folder(name) && list_disc(&entry.path(), &path, listing) {
+                continue;
             }
             folders.push((entry.path(), path));
+        } else if kind.is_file() && disc::is_image(name) {
+            // An image of anything but a DVD is not a video.
+            list_disc(&entry.path(), &path, listing);
         } else if kind.is_file() && (is_video(name) || is_audio(name)) && !is_part(name) {
             let metadata = entry.metadata()?;
             if metadata.len() > 0 {
@@ -204,6 +197,17 @@ fn join(stored: &str, name: &str) -> String {
     } else {
         format!("{stored}/{name}")
     }
+}
+
+/// Lists the disc at a path. False if there is none.
+fn list_disc(path: &Path, stored: &str, listing: &mut Listing) -> bool {
+    match disc::find(path) {
+        Ok(Some(disc)) => listing.files.push(listed_disc(stored.into(), &disc)),
+        Ok(None) => return false,
+        // It must not count as deleted.
+        Err(_) => listing.unreadable.push(stored.into()),
+    }
+    true
 }
 
 fn listed_disc(path: String, disc: &disc::Disc) -> ListedFile {
@@ -325,7 +329,7 @@ fn list_nearby(
         let path = join(folder, &name);
         if is_subtitle(&name) {
             report.subtitles.push(path);
-        } else if is_video(&name) {
+        } else if is_video(&name) || disc::is_image(&name) {
             if in_subtitles == 0 && !(has_disc && disc::is_dvd_part(&name, false)) {
                 report.videos.push(path);
             }
@@ -725,6 +729,46 @@ mod tests {
             report.videos,
             ["Loose/holiday.vob", "Loose/video_ts.ifo", "Up/VIDEO_TS"]
         );
+        assert_eq!(report.subtitles, ["Up/Up.he.srt"]);
+    }
+
+    #[test]
+    fn an_image_of_a_dvd_is_a_video() {
+        let root = tempfile::tempdir().unwrap();
+        let packed = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../e2e/discs/dvd-image.tar.gz"
+        );
+        let unpacked = std::process::Command::new("tar")
+            .args(["-xzf", "-"])
+            .stdin(File::open(packed).unwrap())
+            .current_dir(root.path())
+            .status();
+        assert!(unpacked.unwrap().success());
+        put(root.path(), "Up/Up.he.srt", b"x");
+        put(root.path(), "Up/Windows.iso", b"software");
+        let image = root.path().join("Up").join("Up.ISO");
+        fs::rename(root.path().join("dvd.iso"), image).unwrap();
+
+        let listing = list(root.path()).unwrap();
+        assert_eq!(paths(&listing), ["Up/Up.ISO"]);
+        assert!(listing.unreadable.is_empty());
+        let asked = ["Up/Up.ISO".to_owned()];
+        let Inspection::Read(facts) = &inspect_all(root.path(), &asked)[0] else {
+            panic!("it was not read");
+        };
+        let listed = &listing.files[0];
+        assert_eq!(
+            (facts.size, facts.modified_at),
+            (listed.size, listed.modified_at)
+        );
+        assert!((29.0..31.0).contains(&facts.duration_seconds.unwrap()));
+        let sizes = for_each_file(root.path(), &asked, size_of);
+        assert_eq!(sizes, [Some(listed.size)]);
+        let report = report_tracks(root.path(), &asked);
+        assert_eq!(report.reached, [true]);
+        assert!(report.tracks[0].is_some());
+        assert!(report.videos.contains(&asked[0]));
         assert_eq!(report.subtitles, ["Up/Up.he.srt"]);
     }
 

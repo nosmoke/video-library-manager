@@ -80,6 +80,7 @@ test("the place where a long video was stopped is saved, but not of a disc or an
   expect(await placeOf({})).toEqual({ seconds: 432, durationSeconds: 1000 });
   expect(native.playVideo.mock.lastCall![3]).toBe(60);
   expect(await placeOf({ path: "Up/BDMV" })).toBeNull();
+  expect(await placeOf({ path: "Up.iso" })).toBeNull();
   expect(await placeOf({ role: "featurette" })).toBeNull();
 });
 

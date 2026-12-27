@@ -169,13 +169,13 @@ async fn on_video<T: Default + Send + 'static>(
     look: impl FnOnce(&Path) -> T + Send + 'static,
 ) -> Result<T, String> {
     let video = tokio::task::spawn_blocking(move || still::video_at(path));
-    let Some(path) = video.await.unwrap_or(None) else {
+    let Some(video) = video.await.unwrap_or(None) else {
         return Err("the file cannot be reached".into());
     };
     let (send, receive) = oneshot::channel();
     // A thread of its own: a codec can hang, and must then not block anything else.
     std::thread::spawn(move || {
-        let _ = send.send(look(&path));
+        let _ = send.send(look(video.path()));
     });
     Ok(match timeout(TIME_TO_ANSWER, receive).await {
         Ok(Ok(found)) => found,

@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import {
   discKind,
   fileTitle,
+  isDisc,
+  isDiscFolder,
   groupItems,
   isInsideDvd,
   isPartOf,
@@ -33,6 +35,18 @@ test("a disc is known by its path and named after its folder", () => {
     season: 1,
     episode: 2,
   });
+});
+
+test("the image of a DVD has a name of its own", () => {
+  const path = "Movies/Old/Movie.2009.ISO";
+  expect(discKind(path)).toBe("DVD");
+  expect([isDisc(path), isDiscFolder(path)]).toEqual([true, false]);
+  expect(isDiscFolder("Movies/Movie/VIDEO_TS")).toBe(true);
+  expect(namedPath(path)).toBe(path);
+  expect(fileTitle(path)).toBe("Movie.2009");
+  expect(nameFromPath(path)).toBe("Movie 2009");
+  expect(parseEpisode("Show/Show S01E02-E04.iso")).toMatchObject({ episode: 2, episodeEnd: 4 });
+  expect(isPartOf("Movies/Old/VTS_01_1.VOB", path)).toBe(false);
 });
 
 test("a disc directly in the library folder has only its own name", () => {

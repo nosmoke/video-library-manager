@@ -33,6 +33,8 @@ const PROBLEMS: Record<PlayProblem, string> = {
     "The library folder cannot be reached. Check that the drive or the other PC is on.",
   "file-missing": "The file is not there any more. Scan the library to update it.",
   "player-missing": "The media player was not found. Choose it in Settings.",
+  "image-failed":
+    "Windows could not open this DVD image. It may be damaged. VLC can open images by itself, so choose it in Settings to try.",
   "start-failed": "The media player could not be started.",
 };
 

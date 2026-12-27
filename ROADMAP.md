@@ -19,7 +19,7 @@ Each change updates this file and the notes in `release-notes/`.
 | 1.1 More accounts        | Other Google addresses can be let in, each with its own separate library                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | No account can read or change another's library                                                                                                                                                                                                                     | Planned                                                                                   |
 
 Ideas for later: albums and dates of music videos that Wikipedia lacks (from MusicBrainz), resuming in a DVD or
-Blu-ray folder, and those under "Optional ideas".
+Blu-ray folder, images of Blu-rays, and those under "Optional ideas".
 
 ## Optional ideas
 
@@ -134,7 +134,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - The app never renames, moves or changes video files. It writes one hidden marker file into each
   library folder, and only from a PC that may write there.
 - A DVD folder (`VIDEO_TS`) or Blu-ray folder (`BDMV`) is one video with the name of the folder it is
-  in, and the player opens it as a disc. Recordings of a video camera in a `BDMV` folder stay separate.
+  in, and the player opens it as a disc. Since 0.9.68, so is an image of a DVD (`.iso`), under its own name. VLC
+  opens it directly; for other players, Windows opens it as a drive until they close. Copy protection is never
+  removed, and images of Blu-rays are left out. Recordings of a video camera in a `BDMV` folder stay separate.
 - The interface is in English. File names and titles can be in any language, including right-to-left.
 - The default player is MPC, and a video counts as watched after 85% of its running time. Both can be
   changed in Settings: the player for each PC, the percentage for every device.
@@ -167,7 +169,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - MPC tells the app its real position, so pauses do not count and finishing a video another day does.
   Other players are measured by how long they were open.
 - Where a video was stopped is saved when MPC closes, for each profile, and MPC or VLC starts there on any
-  PC. Not for videos under 10 minutes, extras, DVD and Blu-ray folders, or the first and last minute.
+  PC. Not for videos under 10 minutes, extras, DVDs and Blu-rays, or the first and last minute.
 - "Resume watching" on Home has what was stopped in the middle, one entry for each title. "Continue
   watching" has the next episode in the library of each series, unless that episode is the one that was stopped.
   Watching a later episode, or the button on the page of a title, takes a video out of Resume watching.

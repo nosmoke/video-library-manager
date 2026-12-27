@@ -1,24 +1,28 @@
-//! Films that are a folder of files: DVDs (VIDEO_TS) and Blu-ray discs (BDMV).
+//! Films that are a disc: DVDs (VIDEO_TS) and Blu-ray discs (BDMV) as a folder
+//! of files, and images of a DVD.
 //! Each is one video in the library, and its path is that of
 //!
 //! - the folder VIDEO_TS,
 //! - the file VIDEO_TS.IFO, when the files of a DVD lie directly in the
-//!   folder of the film, or
-//! - the folder BDMV.
+//!   folder of the film,
+//! - the folder BDMV, or
+//! - the image, a file that ends in .iso.
 //!
 //! `isDisc` in packages/core/src/discs.ts knows the same names.
 
 mod bluray;
 mod dvd;
+mod image;
 
 use crate::{media::MediaInfo, tracks::Tracks};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io::{self, Read},
+    fs::{self, File, Metadata},
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
+use tempfile::TempPath;
 
 const DVD_FOLDER: &str = "video_ts";
 const DVD_START: &str = "video_ts.ifo";
@@ -27,6 +31,8 @@ const BLURAY_FOLDER: &str = "bdmv";
 const LARGEST_DESCRIPTION: u64 = 8 << 20;
 /// Hashed from the film itself.
 const CHUNK: u64 = 65_536;
+/// Copied out of an image to look at, which is a few minutes of the film.
+const SAMPLE: u64 = 128 << 20;
 
 pub struct Disc {
     /// Sorted by name, and never empty.
@@ -44,9 +50,31 @@ enum Kind {
 struct Part {
     /// In lower case.
     name: String,
+    /// The file itself, or the image that it is in.
     path: PathBuf,
+    /// Where it starts in that image, and 0 for a file of its own.
+    start: u64,
     size: u64,
     modified_at: u64,
+}
+
+/// A video file from the main film.
+pub struct Sample {
+    path: PathBuf,
+    /// Deletes what was copied out of an image.
+    _copy: Option<TempPath>,
+}
+
+impl Sample {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl From<PathBuf> for Sample {
+    fn from(path: PathBuf) -> Self {
+        Self { path, _copy: None }
+    }
 }
 
 /// What the disc says about its main film.
@@ -71,6 +99,12 @@ pub fn is_dvd_start(name: &str) -> bool {
 
 pub fn is_bluray_folder(name: &str) -> bool {
     name.eq_ignore_ascii_case(BLURAY_FOLDER)
+}
+
+/// Whether a file may be the image of a DVD. Only `find` can tell.
+pub fn is_image(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !name.starts_with("._") && name.ends_with(".iso")
 }
 
 /// Whether a file beside VIDEO_TS.IFO, or inside VIDEO_TS, belongs to the DVD.
@@ -103,6 +137,11 @@ pub fn find(path: &Path) -> io::Result<Option<Disc>> {
             parts: bluray::parts(path)?,
             kind: Kind::Bluray,
         }
+    } else if is_image(&name) && !path.is_dir() {
+        Disc {
+            parts: image::parts(path)?,
+            kind: Kind::Dvd,
+        }
     } else {
         return Ok(None);
     };
@@ -128,24 +167,26 @@ fn parts(folder: &Path, belongs: impl Fn(&str) -> bool) -> io::Result<Vec<Part>>
         parts.push(Part {
             name: name.to_lowercase(),
             path: entry.path(),
+            start: 0,
             size: metadata.len(),
-            modified_at: metadata
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |time| time.as_millis() as u64),
+            modified_at: modified_at(&metadata),
         });
     }
     parts.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(parts)
 }
 
-/// A file that describes the disc, or nothing if it is missing or damaged.
-fn description(path: &Path) -> Option<Vec<u8>> {
-    let mut data = Vec::new();
-    let file = File::open(path).ok()?;
-    file.take(LARGEST_DESCRIPTION).read_to_end(&mut data).ok()?;
-    Some(data)
+fn modified_at(metadata: &Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_millis() as u64)
+}
+
+/// A file that describes the disc, or nothing if it is damaged.
+fn description(part: &Part) -> Option<Vec<u8>> {
+    part.beginning(LARGEST_DESCRIPTION).ok()
 }
 
 fn be16(data: &[u8], at: usize) -> Option<usize> {
@@ -168,6 +209,18 @@ fn language(data: &[u8]) -> Option<String> {
 impl Part {
     fn is_video(&self) -> bool {
         self.name.ends_with(".vob") || self.name.ends_with(".m2ts")
+    }
+
+    fn open(&self) -> io::Result<impl Read> {
+        let mut file = File::open(&self.path)?;
+        file.seek(SeekFrom::Start(self.start))?;
+        Ok(file.take(self.size))
+    }
+
+    fn beginning(&self, most: u64) -> io::Result<Vec<u8>> {
+        let mut data = Vec::new();
+        self.open()?.take(most).read_to_end(&mut data)?;
+        Ok(data)
     }
 }
 
@@ -196,11 +249,7 @@ impl Disc {
             hash.update(format!("{}\n{}\n", part.name, part.size));
         }
         if let Some(part) = self.main_file() {
-            let mut start = Vec::new();
-            File::open(&part.path)?
-                .take(CHUNK)
-                .read_to_end(&mut start)?;
-            hash.update(&start);
+            hash.update(part.beginning(CHUNK)?);
         }
         let hash = hash.finalize();
         Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -216,9 +265,20 @@ impl Disc {
         (feature.info, feature.tracks)
     }
 
-    /// A file from the main film, for a still image.
-    pub fn sample(&self) -> Option<&Path> {
-        self.main_file().map(|part| part.path.as_path())
+    /// A file from the main film, for a still image. Windows cannot look into an
+    /// image without opening it as a drive, so a part of the film is copied out.
+    pub fn sample(&self) -> Option<Sample> {
+        let part = self.main_file()?;
+        if !is_image(&name_of(&part.path)) {
+            return Some(part.path.clone().into());
+        }
+        let mut copy = tempfile::Builder::new().suffix(".vob").tempfile().ok()?;
+        io::copy(&mut part.open().ok()?.take(SAMPLE), &mut copy).ok()?;
+        let copy = copy.into_temp_path();
+        Some(Sample {
+            path: copy.to_path_buf(),
+            _copy: Some(copy),
+        })
     }
 
     fn main_file(&self) -> Option<&Part> {
@@ -266,7 +326,7 @@ mod tests {
             .map(|entry| entry.unwrap().metadata().unwrap().len())
             .sum();
         assert_eq!(disc.size(), sizes);
-        assert_eq!(disc.sample(), Some(&*folder.join("VTS_02_2.VOB")));
+        assert_eq!(disc.sample().unwrap().path(), &*folder.join("VTS_02_2.VOB"));
 
         let (info, tracks) = disc.read();
         assert_eq!(info.duration_seconds, Some(6.0));
@@ -353,27 +413,93 @@ mod tests {
         assert_eq!(disc.read().0.duration_seconds, Some(6.0));
     }
 
+    fn unpack(packed: &str, folder: &Path) {
+        let packed = format!(
+            "{}/../../../e2e/discs/{packed}.tar.gz",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let unpacked = std::process::Command::new("tar")
+            .args(["-xzf", "-"])
+            .stdin(File::open(packed).unwrap())
+            .current_dir(folder)
+            .status();
+        assert!(unpacked.unwrap().success());
+    }
+
     /// Discs that the players open too, in e2e/player.spec.ts. Each has a
     /// trailer of 5 seconds and a film of 30.
     #[test]
     fn the_film_is_found_on_playable_discs() {
         let root = tempfile::tempdir().unwrap();
         for (packed, name) in [("dvd", "VIDEO_TS"), ("blu-ray", "BDMV")] {
-            let packed = format!(
-                "{}/../../../e2e/discs/{packed}.tar.gz",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let unpacked = std::process::Command::new("tar")
-                .args(["-xzf", "-"])
-                .stdin(File::open(packed).unwrap())
-                .current_dir(root.path())
-                .status();
-            assert!(unpacked.unwrap().success());
+            unpack(packed, root.path());
             let disc = find(&root.path().join(name)).unwrap().unwrap();
             let (info, tracks) = disc.read();
             let seconds = info.duration_seconds.unwrap();
             assert!((29.0..31.0).contains(&seconds), "{name}: {seconds}");
             assert!(tracks.is_some(), "{name}");
         }
+    }
+
+    /// The same video, so whoever unpacks an image keeps the marks and the history.
+    #[test]
+    fn an_image_is_the_same_as_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        unpack("dvd", root.path());
+        unpack("dvd-image", root.path());
+        let folder = find(&root.path().join("VIDEO_TS")).unwrap().unwrap();
+        let path = root.path().join("dvd.iso");
+        let image = find(&path).unwrap().unwrap();
+        assert_eq!(image.size(), folder.size());
+        assert_eq!(image.fingerprint().unwrap(), folder.fingerprint().unwrap());
+        assert_eq!(image.read(), folder.read());
+        assert!(image.read().0.duration_seconds.is_some());
+
+        let written = fs::metadata(&path).unwrap();
+        assert_eq!(image.modified_at(), modified_at(&written));
+
+        // What Windows and ffmpeg look at.
+        let sample = image.sample().unwrap();
+        let copy = sample.path().to_owned();
+        let video = |path: &Path| fs::read(path).unwrap();
+        assert!(video(&copy) == video(folder.sample().unwrap().path()));
+        drop(sample);
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn other_images_are_no_videos() {
+        let root = tempfile::tempdir().unwrap();
+        unpack("dvd-image", root.path());
+        let whole = fs::read(root.path().join("dvd.iso")).unwrap();
+        let path = root.path().join("Other.ISO");
+        let is_dvd = |data: &[u8]| {
+            fs::write(&path, data).unwrap();
+            find(&path).unwrap().is_some()
+        };
+        assert!(is_dvd(&whole));
+        assert!(!is_dvd(b""));
+        assert!(!is_dvd(&vec![0; 100_000]));
+        // Still being copied. The film ends at 1.35 MB.
+        for end in (0..1_350_000).step_by(50_000) {
+            assert!(!is_dvd(&whole[..end]), "{end}");
+        }
+        // Software, which has other folders.
+        let mut software = whole.clone();
+        for at in 0..software.len() - 8 {
+            if software[at..].starts_with(b"VIDEO_TS") {
+                software[at] = b'X';
+            }
+        }
+        assert!(!is_dvd(&software));
+        // A damaged list of files.
+        for byte in [1, 200, 255] {
+            let mut damaged = whole.clone();
+            damaged[17 * 2048..200_000].fill(byte);
+            is_dvd(&damaged);
+        }
+        assert!(find(&root.path().join("gone.iso")).is_err());
+        fs::create_dir(root.path().join("folder.iso")).unwrap();
+        assert!(find(&root.path().join("folder.iso")).unwrap().is_none());
     }
 }
