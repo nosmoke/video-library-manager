@@ -1,5 +1,7 @@
 //! Opens the image of a DVD as a drive, as File Explorer does on a double-click.
 //! Players then find the same files as on a real disc. It is only read.
+//! Windows 11 allows it without administrator rights, tried in December 2026.
+//! Windows Server does not.
 
 #[cfg(not(windows))]
 pub struct Image;
