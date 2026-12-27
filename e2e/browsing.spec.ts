@@ -2,10 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   SECTIONS,
   buildCatalog,
+  fileSchema,
   musicOf,
   packFile,
   packTitle,
   shardOf,
+  titleSchema,
   unpackFile,
   unpackTitle,
 } from "@vlm/core";
@@ -339,6 +341,49 @@ test("a series page shows seasons, episodes and gaps", async ({ page }) => {
   const season = sample.episodes.get(series.target.id)!.episodes.filter((e) => e.season === 2);
   await expect(page.locator(".episodes > li")).toHaveCount(season.length);
   await expect(page.locator(".episodes")).toContainText(season[0]!.name!);
+});
+
+test("an extra of an episode says what it is", async ({ page, isMobile }) => {
+  const library = await openLibrary(page);
+  const file = (path: string, fields: object) =>
+    fileSchema.parse({
+      rootId: "root", path, titleId: "harbor", type: "episode", size: 1, modifiedAt: 1,
+      fingerprint: path, addedAt: 1, updatedAt: 1, identifiedBy: "claude", confidence: 1,
+      durationSeconds: 1994, height: 1080, season: 1, episode: 1, ...fields,
+    }); // prettier-ignore
+  const talk = { type: "other", role: "featurette", durationSeconds: 279 };
+  const titles = new Map([
+    [
+      "harbor",
+      titleSchema.parse({ kind: "series", name: "Harbor", source: "claude", createdAt: 1, updatedAt: 1 }),
+    ],
+  ]); // prettier-ignore
+  const files = new Map([
+    ["main", file("Harbor/Season 1/Harbor - 1x01 - The Pier.mkv", {})],
+    [
+      "talk",
+      file("Harbor/Season 1/Featurettes/After Show/Harbor Talk - Episode 1 - Who Did It.mkv", {
+        ...talk,
+        label: "Harbor Talk: Who Did It?",
+      }),
+    ],
+    ["unnamed", file("Harbor/Season 1/Featurettes/1.mkv", talk)],
+  ]);
+  await fill(library, { titles, files, episodes: new Map() }, titles.keys());
+  await page.goto("/#/title/harbor");
+
+  const episode = page.locator(".episodes > li");
+  await expect(episode).toHaveCount(1);
+  const extras = episode.locator("ul:not(.facts) > li");
+  await expect(extras).toHaveCount(2);
+  const named = extras.filter({ hasText: "Harbor Talk: Who Did It?" });
+  await expect(named.locator(".facts li").first()).toHaveText("Featurette");
+  // The name of the other says it already.
+  await expect(extras.getByText("Featurette", { exact: true })).toHaveCount(2);
+  if (process.env.VLM_SCREENSHOTS)
+    await episode.screenshot({
+      path: `${process.env.VLM_SCREENSHOTS}/${isMobile ? "phone" : "desktop"}.png`,
+    });
 });
 
 test("something that is gone says so", async ({ page }) => {
