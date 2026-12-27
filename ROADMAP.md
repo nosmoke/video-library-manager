@@ -218,6 +218,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   Its number in the file name counts only when the name says nothing or no episode has it. Small
   differences in a name do not matter. Every difference is on the Review page, for a person to confirm,
   and what a person decided is never changed. Names of specials that differ are not pointed out.
+  Since 0.9.66, a file that is renamed so that both fit leaves the Review page soon after the next scan.
 - Where many names of a season are only translated in another way, the numbers count and nobody is asked.
 - A file that names several episodes in a row, such as two short ones, counts for each of them. Since 0.9.54,
   also when the list has another name for some of them: the names that fit must be at least half and in the
