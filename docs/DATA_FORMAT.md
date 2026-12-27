@@ -72,7 +72,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - Files with the parts of an episode that the list has as one, such as "4x23 The Mill, Part 1" and "4x24
   The Mill, Part 2", all get that episode. They are then parts of one copy, and not two copies.
 - Each PC remembers which series it has compared (`vlm.comparedNames`), and compares one again when its
-  list or its files have changed, or after 30 days. This reads only `episodes/`.
+  list or its files have changed, or after 30 days. This reads only `episodes/`. A renamed file is
+  compared soon after the scan that finds it, and leaves the review list when its name now fits.
 - When a file gets other numbers, its marks in `watched` and `stopped` move along; see `marksAfterMove`.
 - `isByHand` in the index says that `identifiedBy` of a file is `user`. Entries from before 0.9.32 lack
   it, and are corrected when the runner comes across such a file.

@@ -439,6 +439,19 @@ export function changeByName(file: Placed, place: NamedPlace): NamedPlace | null
   return file.needsReview ? null : place;
 }
 
+/**
+ * The place of a video whose name says nothing about its episode, when it has the numbers in its
+ * file name. It is on the review list for a name that it had before it was renamed.
+ */
+export function placeByNumber(file: Placed): NamedPlace | null {
+  const numbers = NAME_REASONS.has(file.reviewReason) ? parseEpisode(file.path) : null;
+  if (!numbers) return null;
+  const { season, episode, episodeEnd } = numbers;
+  const isThere =
+    file.season === season && file.episode === episode && file.episodeEnd === episodeEnd;
+  return isThere ? { season, episode, episodeEnd, reason: null } : null;
+}
+
 /** Whether `place` only adds episodes to the one that a video has. */
 export function isWider(
   file: Pick<VideoFile, "season" | "episode" | "episodeEnd">,

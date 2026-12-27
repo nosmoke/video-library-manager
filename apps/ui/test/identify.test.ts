@@ -946,6 +946,76 @@ test("names win over numbers once, and what a person decided stays", async () =>
   expect(episodes).toHaveBeenCalledTimes(3);
 });
 
+test("a renamed video leaves the review while the app runs, once its name fits", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(MILLS), saveNumbers });
+  const runner = new Runner();
+  runner.connect(backend);
+  const own = (path: string, season: number, episode: number, reviewReason: string) =>
+    file(path, { titleId: "show", type: "episode", season, episode, needsReview: true, reviewReason }); // prettier-ignore
+  const start = async (names: { a: string; b: string; c: string; d: string }) => {
+    const files = {
+      a: own(names.a, 1, 2, "other-number"),
+      b: own(names.b, 1, 1, "other-number"),
+      c: own(names.c, 2, 1, "other-number"),
+      d: own(names.d, 1, 2, "other-name"),
+    };
+    runner.update(library(files, { show: title("Mills", { kind: "series" }) }), false);
+    await runner.start();
+    expect(runner.getState().problem).toBeNull();
+  };
+  const before = {
+    a: "Mills - 1x01 - The Glass Barn.avi",
+    b: "Mills - 1x02 - The Red Mill.avi",
+    c: "Mills - 1x03 - The Round Tower.avi",
+    d: "Mills - 1x02 - Something Else Entirely.avi",
+  };
+  await start(before);
+  expect(saveNumbers).not.toHaveBeenCalled();
+
+  // The first two get the numbers of the list, and the third a number that is wrong too.
+  await start({
+    a: "Mills - 1x02 - The Glass Barn.avi",
+    b: "Mills - 1x01 - The Red Mill.avi",
+    c: "Mills - 1x04 - The Round Tower.avi",
+    d: before.d,
+  });
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [
+      { fileId: "a", titleId: "show", season: 1, episode: 2 },
+      { fileId: "b", titleId: "show", season: 1, episode: 1 },
+    ],
+  ]);
+});
+
+test("a video renamed to only its number leaves the review", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  let episodes = MILLS;
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(episodes), saveNumbers });
+  const own = (path: string, reviewReason: string) =>
+    file(path, { titleId: "show", type: "episode", season: 1, episode: 2, needsReview: true, reviewReason }); // prettier-ignore
+  const start = async () => {
+    const runner = new Runner();
+    runner.connect(backend);
+    const files = {
+      same: own("Mills 1x02.avi", "other-number"),
+      bare: own("Mills S01E02.avi", "other-name"),
+      other: own("Mills 1x01.avi", "other-number"),
+      series: own("Mills 1x02 (copy).avi", "several"),
+    };
+    runner.update(library(files, { show: title("Mills", { kind: "series" }) }), false);
+    await runner.start();
+  };
+  await start();
+  expect(saveNumbers.mock.calls.map(([found]) => found.map(({ fileId }) => fileId))).toEqual([
+    ["same", "bare"],
+  ]);
+  // Without a list, nothing says that the names fit.
+  episodes = [];
+  await start();
+  expect(saveNumbers).toHaveBeenCalledTimes(1);
+});
+
 test("a video that a person confirmed with one of its episodes gets the other too, once", async () => {
   const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
   const pairsChecked = vi.fn<Backend["pairsChecked"]>(() => Promise.resolve());

@@ -21,6 +21,7 @@ import {
   groupItems,
   changeByName,
   episodeByTitle,
+  placeByNumber,
   placesByName,
   reviewByName,
   sharedEndings,
@@ -439,7 +440,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 5;
+const NAME_RULES = 6;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -705,8 +706,8 @@ export class Runner {
   readonly #tried = new Set<string>();
   /** And for the search for better pictures. */
   readonly #pictured = new Set<string>();
-  /** Episodes whose title was compared with those of the series. */
-  readonly #compared = new Set<string>();
+  /** Episodes whose title was compared with those of the series, with the path they had then. */
+  readonly #compared = new Map<string, string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
   /** And for the titles of discs, by their number in TMDB. */
@@ -1190,7 +1191,7 @@ export class Runner {
             };
           }),
         });
-        for (const id of moved) this.#compared.add(id);
+        for (const id of moved) this.#compared.set(id, library.files.get(id)!.path);
       }
       this.#set({ done: Math.min(i + part.length, candidates.length) });
     }
@@ -1319,7 +1320,7 @@ export class Runner {
 
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
     return [...namedEpisodes(library)].filter(([, files]) =>
-      files.some(([id]) => !this.#compared.has(id)),
+      files.some(([id, { path }]) => this.#compared.get(id) !== path),
     );
   }
 
@@ -1333,13 +1334,15 @@ export class Runner {
       if (!backend.comparedNames.has(titleId, stamp)) {
         this.#needRoom(0, 1);
         const { name, originalName, englishName, listedName } = title;
+        const episodes = await backend.episodes(titleId);
         const places = placesByName(
           [name, originalName, englishName, listedName],
-          await backend.episodes(titleId),
+          episodes,
           [...files, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
         );
         const found = files.flatMap(([fileId, file]): Numbered[] => {
-          const place = places.get(fileId);
+          // Without a list, nothing was compared.
+          const place = places.get(fileId) ?? (episodes.length > 0 ? placeByNumber(file) : null);
           const change = place && changeByName(file, place);
           if (!change) return [];
           const { season, episode, episodeEnd, reason } = change;
@@ -1360,7 +1363,7 @@ export class Runner {
           await backend.saveNumbers(found, library.files);
         } else backend.comparedNames.add(titleId, stamp);
       }
-      for (const [id] of files) this.#compared.add(id);
+      for (const [id, { path }] of files) this.#compared.set(id, path);
     }
   }
 
@@ -1519,7 +1522,7 @@ export class Runner {
         return links.length > 0 ? [{ titleId: one.titleId, newTitle, episodes, links }] : [];
       });
       const changed = certain.length > 0 ? await backend.saveRetried(certain) : new Set<string>();
-      for (const id of changed) this.#compared.add(id);
+      for (const id of changed) this.#compared.set(id, library.files.get(id)!.path);
       finish(
         found.flatMap(({ links }) => links.map(({ fileId }) => fileId)),
         changed.size,
@@ -1678,7 +1681,7 @@ export class Runner {
       for (const { links, films } of found) {
         for (const { fileId } of links) {
           this.#handled.add(fileId);
-          this.#compared.add(fileId);
+          this.#compared.set(fileId, library.files.get(fileId)!.path);
         }
         if (films) this.#listed.set(films.id, Date.now());
       }
