@@ -4,6 +4,7 @@ import {
   FACETS,
   SECTIONS,
   buildCatalog,
+  describeQuality,
   describeShortTracks,
   facetOptions,
   fileTitle,
@@ -281,6 +282,28 @@ test("quality follows the picture even when a wide movie is cut", () => {
   };
   for (const [height, name] of Object.entries(expected)) expect(quality(+height)).toBe(name);
   expect([576, 480, 0, null].map(quality)).toEqual(["SD", "SD", null, null]);
+});
+
+test("a title is as HDR as its best copy, and a filter finds it", () => {
+  expect(describeQuality({ height: 2160, hdr: "hdr" })).toBe("4K HDR");
+  expect(describeQuality({ height: null, hdr: "dolby-vision" })).toBe("Dolby Vision");
+  expect(describeQuality({ height: 1080, hdr: null })).toBe("1080p");
+  expect(describeQuality({ height: null, hdr: null })).toBeNull();
+  const movies = buildCatalog(
+    new Map(["Both", "Bright", "Plain"].map((name) => [name, title({ name })])),
+    new Map([
+      ["a", file("Both", "a.mkv", { hdr: "dolby-vision" })],
+      ["b", file("Both", "b.mkv", { hdr: "hdr" })],
+      ["c", file("Bright", "c.mkv", { hdr: "hdr" })],
+      ["d", file("Plain", "d.mkv")],
+      ["e", file("Plain", "e.mkv", { role: "trailer", hdr: "hdr" })],
+    ]),
+  ).items;
+  const pick = (value: string) =>
+    names(filterItems(movies, FACETS, new Map([["hdr", new Set([value])]])));
+  expect(pick("HDR")).toEqual(["Both", "Bright"]);
+  expect(pick("Dolby Vision")).toEqual(["Both"]);
+  expect(pick("No HDR")).toEqual(["Plain"]);
 });
 
 test("20,000 videos open, search and filter quickly", () => {

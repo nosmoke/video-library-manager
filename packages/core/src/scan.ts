@@ -6,6 +6,7 @@ import type { FileEntry } from "./compact-index.ts";
 import { isDisc, isPartOf } from "./discs.ts";
 import { newFileId } from "./ids.ts";
 import { isAudioFile, isInFolder, pathKey } from "./paths.ts";
+import { quality } from "./quality.ts";
 import { mayHaveAtmos, type Tracks, type TracksInside } from "./tracks.ts";
 
 /** What listing a folder tells about a video. */
@@ -32,6 +33,8 @@ export interface FileFacts extends Content {
   tracks?: TracksInside | null;
   /** Whether the version that opened the file can tell Dolby Atmos. */
   atmosRead?: boolean;
+  /** Whether it can tell HDR. */
+  hdrRead?: boolean;
 }
 
 export interface ListedRoot {
@@ -241,6 +244,22 @@ export function missingListed(
 /** Whether an older version saved the audio of a file without looking for Dolby Atmos. */
 export const needsAtmos = ({ missing, audio }: FileEntry, facts: FileFacts | undefined): boolean =>
   !missing && facts !== undefined && !facts.atmosRead && mayHaveAtmos(audio);
+
+/**
+ * Whether an older version saved the tracks of a video without looking for HDR. Videos in SD never
+ * have it. One without tracks is left to identification, or cannot be read.
+ */
+export const needsHdr = (
+  { missing, path, audio, height, hdr }: FileEntry,
+  facts: FileFacts | undefined,
+): boolean =>
+  !missing &&
+  facts !== undefined &&
+  !facts.hdrRead &&
+  hdr === null &&
+  audio !== null &&
+  !isAudioFile(path) &&
+  quality(height) !== "SD";
 
 /**
  * Compares the folders with the library:

@@ -254,6 +254,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   it makes anyway. The scan does the rest, and follows subtitle files that come and go.
 - `atmos` of an audio track is only told by the audio itself, so false can also mean that an older
   version read the file. Each PC opens those once more, and writes only where it finds Atmos.
+- `hdr` of a file is `hdr` for HDR10, HDR10+ and HLG, or `dolby-vision`, since 0.9.60. Null can also mean
+  that an older version read the file. Each PC opens those once more, except SD, and writes only where it
+  finds HDR. The index stores the position in `HDR_KINDS`, so new kinds go at the end.
 - The index holds them in short: `"en 5.1"` or `"en 7.1 Atmos"` for each audio track, and the subtitle languages, with
   `+` for one that is only in a separate file. Forced subtitles are only in the `files/` record.
 - `files/` also has music without a picture, as `.m4a`, but only with Dolby Atmos or more than two channels.

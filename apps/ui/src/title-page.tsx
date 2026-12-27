@@ -14,7 +14,7 @@ import {
   isOut as isReleased,
   preferredCopy,
   readOutline,
-  quality,
+  describeQuality,
   seriesView,
   episodeName,
   targetKey,
@@ -202,7 +202,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
         : item.kind && SECTION_OF[item.kind];
   const inSection = (genre: string) =>
     new URLSearchParams({ genre, ...(item.isConcert ? { view: "concerts" } : {}) });
-  const resolution = quality(item.height);
+  const picture = describeQuality(item);
   // The record can arrive after the list.
   const age =
     record?.minimumAge === item.minimumAge && record.ratingLabel
@@ -219,7 +219,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
       item.episodes > 0 &&
       `${plural(item.seasons, "season")}, ${plural(item.episodes, "episode")}`,
     videosIn(item) > 0 && plural(videosIn(item), "video"),
-    resolution && ({ text: resolution, isStrong: true } satisfies Fact),
+    picture && ({ text: picture, isStrong: true } satisfies Fact),
     age && ({ text: age, isStrong: true } satisfies Fact),
   ];
 
@@ -597,7 +597,7 @@ function FileRow({
     date && formatDay(date),
     isAudioFile(file.path) && AUDIO_ONLY,
     file.durationSeconds && formatDuration(file.durationSeconds),
-    quality(file.height),
+    describeQuality(file),
   ];
   return (
     <li className={isWanted ? "wanted" : undefined}>
@@ -911,8 +911,8 @@ function Episode({
     info?.airDate && formatDay(info.airDate),
     first?.durationSeconds && formatDuration(first.durationSeconds),
     files.length > 1
-      ? files.map((file) => file.edition ?? quality(file.height) ?? "Copy").join(", ")
-      : first && quality(first.height),
+      ? files.map((file) => file.edition ?? describeQuality(file) ?? "Copy").join(", ")
+      : first && describeQuality(first),
     first?.episodeEnd &&
       first.episode !== null &&
       first.episodeEnd > first.episode &&

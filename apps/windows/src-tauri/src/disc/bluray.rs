@@ -4,7 +4,7 @@
 use super::{be16, be32, description, language, parts as files, Feature, Part};
 use crate::{
     media::MediaInfo,
-    tracks::{mpeg_ts, Audio, Subtitles, Tracks},
+    tracks::{mpeg_ts, Audio, Hdr, Subtitles, Tracks},
 };
 use std::{
     collections::HashSet,
@@ -147,6 +147,10 @@ fn tracks(table: &[u8]) -> Option<Playlist> {
     let mut at = 16;
     let mut picture = None;
     let mut found = Tracks::default();
+    // What Dolby Vision adds to the picture is a stream of its own, listed after all others.
+    if count(7)? > 0 {
+        found.hdr = Some(Hdr::DolbyVision);
+    }
     let mut streams = Vec::new();
     for index in 0..video + audio + subtitles {
         // Two blocks for each: where the stream is, and what it is.
@@ -158,6 +162,13 @@ fn tracks(table: &[u8]) -> Option<Playlist> {
         let (&kind, rest) = about.split_first()?;
         if index < video {
             picture = picture.or(rest.first().and_then(|format| size(format >> 4)));
+            // Only HEVC says it, and then in the next byte.
+            let range = rest.get(1).filter(|_| kind == 0x24).map(|byte| byte >> 4);
+            found.hdr = found.hdr.max(match range {
+                Some(1) => Some(Hdr::Hdr),
+                Some(2) => Some(Hdr::DolbyVision),
+                _ => None,
+            });
         } else if index < video + audio {
             streams.push(u16::from_be_bytes([*place.get(1)?, *place.get(2)?]));
             found.audio.push(Audio {
@@ -347,6 +358,20 @@ mod tests {
             subtitles,
             [(Some("heb"), Some("PGS")), (Some("eng"), Some("Text"))]
         );
+    }
+
+    #[test]
+    fn a_4k_disc_says_whether_it_is_hdr() {
+        let hdr = |about: &[u8], additions: u8| {
+            let mut table = streams([&[about], &[], &[]]);
+            table[4 + 7] = additions;
+            tracks(&table).unwrap().tracks.hdr
+        };
+        assert_eq!(hdr(&[0x24, 0x81, 0x12, 0, 0], 0), Some(Hdr::Hdr));
+        assert_eq!(hdr(&[0x24, 0x81, 0x22, 0, 0], 0), Some(Hdr::DolbyVision));
+        assert_eq!(hdr(&[0x24, 0x81, 0x12, 0, 0], 1), Some(Hdr::DolbyVision));
+        assert_eq!(hdr(&[0x24, 0x81, 0x01, 0, 0], 0), None);
+        assert_eq!(hdr(&[0x1B, 0x61, 0x12, 0, 0], 0), None);
     }
 
     #[test]

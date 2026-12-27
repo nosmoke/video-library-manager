@@ -5,7 +5,7 @@ use crate::{
     media::MediaInfo,
     tracks::{
         dolby::{is_atmos, may_be_atmos},
-        text, Audio, Subtitles, Tracks,
+        picture, text, Audio, Hdr, Subtitles, Tracks,
     },
 };
 use std::io::{self, Read, Seek};
@@ -25,8 +25,14 @@ const TRACK_NUMBER: u32 = 0xD7;
 const VIDEO: u32 = 0xE0;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
+const COLOR: u32 = 0x55B0;
+const TRANSFER: u32 = 0x55BA;
+/// What is added to each picture, such as the details of Dolby Vision.
+const ADDITION: u32 = 0x41E4;
+const ADDITION_KIND: u32 = 0x41E7;
 const KIND: u32 = 0x83;
 const CODEC: u32 = 0x86;
+const CODEC_DETAILS: u32 = 0x63A2;
 const NAME: u32 = 0x536E;
 const LANGUAGE: u32 = 0x22_B59C;
 const LANGUAGE_TAG: u32 = 0x22_B59D;
@@ -136,6 +142,7 @@ fn list_tracks(data: &[u8]) -> (Tracks, Vec<u64>) {
         let title = find(NAME).and_then(text);
         let codec = find(CODEC).and_then(text).unwrap_or_default();
         match find(KIND).map(unsigned) {
+            Some(1) => tracks.hdr = tracks.hdr.max(hdr(track, &codec)),
             Some(2) => {
                 numbers.push(find(TRACK_NUMBER).map_or(0, unsigned));
                 tracks.audio.push(Audio {
@@ -162,6 +169,28 @@ fn list_tracks(data: &[u8]) -> (Tracks, Vec<u64>) {
         }
     }
     (tracks, numbers)
+}
+
+fn hdr(track: &[u8], codec: &str) -> Option<Hdr> {
+    let find = |inside, wanted| {
+        children(inside)
+            .find(|(id, _)| *id == wanted)
+            .map(|(_, data)| data)
+    };
+    let is_dolby_vision = children(track)
+        .filter(|(id, _)| *id == ADDITION)
+        .filter_map(|(_, addition)| find(addition, ADDITION_KIND))
+        .any(|kind| picture::is_dolby_vision(&(unsigned(kind) as u32).to_be_bytes()));
+    if is_dolby_vision {
+        return Some(Hdr::DolbyVision);
+    }
+    find(track, VIDEO)
+        .and_then(|video| find(find(video, COLOR)?, TRANSFER))
+        .and_then(|number| picture::from_transfer(unsigned(number)))
+        .or_else(|| {
+            let details = find(track, CODEC_DETAILS).filter(|_| codec == "V_MPEGH/ISO/HEVC")?;
+            picture::from_configuration(details)
+        })
 }
 
 fn audio_codec(id: &str) -> Option<&'static str> {
@@ -360,6 +389,22 @@ mod tests {
     fn element(id: &[u8], content: &[u8]) -> Vec<u8> {
         let size = (content.len() as u32 | 0x1000_0000).to_be_bytes();
         [id, &size, content].concat()
+    }
+
+    #[test]
+    fn dolby_vision_is_an_addition_to_the_video() {
+        let hdr = |addition: &[u8]| {
+            let color = element(&[0x55, 0xB0], &element(&[0x55, 0xBA], &[16]));
+            let track = [
+                element(&[0x83], &[1]),
+                element(&[0xE0], &color),
+                element(&[0x41, 0xE4], &element(&[0x41, 0xE7], addition)),
+            ];
+            list_tracks(&element(&[0xAE], &track.concat())).0.hdr
+        };
+        assert_eq!(hdr(b"dvvC"), Some(Hdr::DolbyVision));
+        assert_eq!(hdr(b"dvcC"), Some(Hdr::DolbyVision));
+        assert_eq!(hdr(&[4]), Some(Hdr::Hdr)); // HDR10+
     }
 
     #[test]

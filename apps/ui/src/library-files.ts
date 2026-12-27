@@ -195,11 +195,7 @@ export function fileWriter(db: Firestore, uid: string): FileWriter {
         for (const [id, found] of tracks) {
           if (!packed[id]) continue;
           const entry = { ...unpackFile(packed[id]), ...shortTracks(found) };
-          transaction.set(
-            at("files", id),
-            { audio: found.audio, subtitles: found.subtitles, updatedAt: Date.now() },
-            { merge: true },
-          );
+          transaction.set(at("files", id), { ...found, updatedAt: Date.now() }, { merge: true });
           entries.set(id, packFileEntry(entry));
         }
         addIndex(transaction, entries);

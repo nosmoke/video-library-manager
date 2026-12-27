@@ -200,7 +200,7 @@ test("ignored videos are not identified, get no still and are not reviewed", asy
 });
 
 test("tracks that are not known yet are saved together with the identification", async () => {
-  const tracks = { audio: [], subtitles: [] };
+  const tracks = { audio: [], subtitles: [], hdr: null };
   const read = vi.fn<Backend["tracks"]>(() => Promise.resolve(new Map([["a", tracks]])));
   const saved: Record<string, unknown> = {};
   const { backend } = fakeBackend({

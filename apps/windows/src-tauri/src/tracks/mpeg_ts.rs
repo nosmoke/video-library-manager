@@ -1,12 +1,14 @@
 //! TS, MTS and M2TS: recordings of television and cameras, and Blu-ray discs
 //! (ISO/IEC 13818-1). A table near the beginning lists the tracks.
 
-use super::{dolby, text, Audio, Subtitles, Tracks};
+use super::{dolby, picture, text, Audio, Hdr, Subtitles, Tracks};
 use std::io::{Read, Seek};
 
 /// The tables are repeated several times a second.
 pub const SEARCHED: u64 = 4 << 20;
 const PACKET: usize = 188;
+/// The kind of a stream with such video.
+const HEVC: u8 = 0x24;
 
 /// Where the packets begin and how far apart they are. Blu-ray adds 4 bytes to each.
 fn layout(data: &[u8]) -> Option<(usize, usize)> {
@@ -41,17 +43,22 @@ pub fn find_atmos(data: &[u8], streams: &[u16], audio: &mut [Audio]) {
         else {
             continue;
         };
-        let sound: Vec<u8> = (first..data.len())
-            .step_by(step)
-            .filter_map(|start| data.get(start..start + PACKET))
-            // The recording may begin in the middle of a frame.
-            .skip_while(|packet| packet[1] & 0x40 == 0 || content(packet, stream).is_none())
-            .filter_map(|packet| content(packet, stream))
-            .flatten()
-            .copied()
-            .collect();
+        let sound = collect(data, (first, step), stream);
         track.atmos = dolby::is_atmos(codec, &sound) == Some(true);
     }
+}
+
+/// All that a stream carries.
+fn collect(data: &[u8], (first, step): (usize, usize), stream: u16) -> Vec<u8> {
+    (first..data.len())
+        .step_by(step)
+        .filter_map(|start| data.get(start..start + PACKET))
+        // The recording may begin in the middle of a frame.
+        .skip_while(|packet| packet[1] & 0x40 == 0 || content(packet, stream).is_none())
+        .filter_map(|packet| content(packet, stream))
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// The first complete table that a stream carries.
@@ -126,9 +133,15 @@ pub fn read(input: &mut (impl Read + Seek)) -> Option<Tracks> {
         let Some((details, next)) = after.split_at_checked(length(high, low)) else {
             break;
         };
+        let stream = u16::from_be_bytes([stream_high & 0x1F, stream_low]);
         read_track(kind, details, layout.0 == 4, &mut tracks);
         if tracks.audio.len() > streams.len() {
-            streams.push(u16::from_be_bytes([stream_high & 0x1F, stream_low]));
+            streams.push(stream);
+        }
+        if descriptors(details).any(|(tag, _)| tag == 0xB0) {
+            tracks.hdr = Some(Hdr::DolbyVision);
+        } else if kind == HEVC && tracks.hdr.is_none() {
+            tracks.hdr = picture::from_video(&collect(&data, layout, stream));
         }
         rest = next;
     }

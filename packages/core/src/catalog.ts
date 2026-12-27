@@ -12,7 +12,7 @@ import {
 import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
 import { findFilmSeries, type FilmSeries } from "./film-series.ts";
-import { DEFAULT_LANGUAGES, isExtra, type TitleKind } from "./format.ts";
+import { DEFAULT_LANGUAGES, HDR_KINDS, isExtra, type Hdr, type TitleKind } from "./format.ts";
 import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
@@ -99,6 +99,8 @@ export interface Item {
   durationSeconds: number | null;
   /** Of the best copy. */
   height: number | null;
+  /** The best that any copy has. */
+  hdr: Hdr | null;
   /**
    * The tracks of all copies and episodes, as in the index. Empty when every
    * one is known to have none, and null when some have not been read.
@@ -204,6 +206,7 @@ function fileItem(file: CatalogFile): Item {
     addedAt: cameAt(file),
     durationSeconds: file.durationSeconds,
     height: file.height,
+    hdr: file.hdr,
     audio: file.audio,
     subtitles: file.subtitles,
     episodes: 0,
@@ -291,6 +294,7 @@ function titleItem(
             ? physical.minutes * 60
             : null,
     height: largest(main.map((file) => file.height)),
+    hdr: HDR_KINDS.findLast((kind) => main.some(({ hdr }) => hdr === kind)) ?? null,
     audio: allTracks(main.map((file) => file.audio)),
     subtitles: allTracks(main.map((file) => file.subtitles)),
     episodes: new Set(
