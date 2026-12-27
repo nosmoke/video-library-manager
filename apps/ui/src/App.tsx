@@ -6,6 +6,7 @@ import { AutomaticDiscs } from "./automatic-discs.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
 import { useBackupLibrary } from "./backup.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
+import { Logo } from "./logo.tsx";
 import { GoToActions, UnlessHidden } from "./categories.tsx";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
@@ -299,8 +300,9 @@ function Gate({ children }: { children: ReactNode }) {
     <div className="gate">
       <GoToActions />
       <main>
-        <img src="/icon-192.png" alt="" width="96" height="96" />
-        <h1>VoLuMe</h1>
+        <h1>
+          <Logo />
+        </h1>
         {children}
       </main>
       <Versions link />
