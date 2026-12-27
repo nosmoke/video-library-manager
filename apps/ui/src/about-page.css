@@ -17,24 +17,14 @@
   border-radius: 12px;
 }
 .about-name {
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
   padding: 2rem;
 }
-.about-name img {
-  flex: none;
+.about-name .logo {
+  width: min(24rem, 100%);
 }
 .about-name p {
-  margin: 0;
+  margin: 1rem 0 0;
   color: var(--quiet);
-}
-.about-name .about-title {
-  font-size: clamp(1.4rem, 5vw, 2.1rem);
-  font-weight: 650;
-  line-height: 1.2;
-  color: var(--text);
-  text-wrap: balance;
 }
 
 .about-versions {

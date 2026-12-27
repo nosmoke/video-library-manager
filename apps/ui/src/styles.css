@@ -1905,7 +1905,32 @@ details {
 }
 
 /* Everything before the library is open. */
+.logo {
+  display: block;
+}
+.logo svg {
+  display: block;
+  width: 100%;
+}
+.logo .gold {
+  /* The gold of the icon is too pale on a light page. */
+  fill: light-dark(#d98f14, #f0b450);
+}
+/* Dark in both themes, like a cinema, for the posters behind it. */
 .gate {
+  color-scheme: dark;
+  /* Again, because the build settles the two halves of each color for the whole page. */
+  --panel: oklch(0.235 0.03 var(--hue));
+  --line: oklch(0.345 0.045 var(--hue));
+  --text: oklch(0.97 0.008 var(--hue));
+  --quiet: oklch(0.78 0.035 var(--hue));
+  --tint: oklch(0.31 0.06 var(--hue));
+  --link: oklch(0.86 0.09 var(--hue));
+  --danger-text: #ffb4a8;
+  color: var(--text);
+  background:
+    linear-gradient(rgb(13 11 28 / 0.55), rgb(13 11 28 / 0.55)),
+    url("./posters.jpg") 80% 50% / cover #0d0b1c;
   display: grid;
   grid-template-rows: 1fr auto;
   min-height: 100dvh;
@@ -1917,7 +1942,7 @@ details {
   padding: 2rem 1.5rem;
 }
 .gate h1 {
-  margin: 1rem 0;
+  margin: 0 0 1.5rem;
 }
 .gate footer {
   grid-area: auto;

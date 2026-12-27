@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import "./about-page.css";
+import { Logo } from "./logo.tsx";
 import { appVersion, platform } from "./platform.ts";
 import { UpdateCheck } from "./update-button.tsx";
 import { releaseNotes, type Component } from "./release-notes.ts";
@@ -29,11 +30,8 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
 
       <section className="about-hero" aria-label="Versions">
         <div className="about-name">
-          <img src="/icon-192.png" alt="" width="88" height="88" />
-          <div>
-            <p className="about-title">VoLuMe</p>
-            <p>Everything you can watch at home, in one place.</p>
-          </div>
+          <Logo />
+          <p>Everything you can watch at home, in one place.</p>
         </div>
         <dl className="about-versions">
           <Version name={NAMES[platform]} running note="You are using this">

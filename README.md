@@ -1,5 +1,7 @@
 # VoLuMe
 
+![The VoLuMe logo before a dark wall of blurred movie posters](brand/banner.jpg)
+
 VoLuMe is short for Video Library Manager. It organizes a local collection of movies, series and other videos. A Windows app scans your folders,
 and a website shows the same library from anywhere, including your phone.
 

@@ -58,9 +58,19 @@ test("every icon of the website exists", async ({ page, request }) => {
   };
   for (const path of [...links, ...manifest.icons.map((icon) => icon.src)])
     expect((await request.get(path)).headers()["content-type"], path).toMatch(/^image\//);
-  // The one on the sign-in screen has loaded.
-  const shown = page.getByRole("main").locator("img");
-  await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
+  await expect(page.getByRole("heading", { name: "VoLuMe" })).toBeVisible();
+});
+
+test("the sign-in screen is readable in the light theme too", async ({ page }) => {
+  const color = () =>
+    page
+      .getByText("Sign in with the Google account")
+      .evaluate((text) => getComputedStyle(text).color);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const inTheDark = await color();
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await color()).toBe(inTheDark);
 });
 
 test("the sign-in screen is centered", async ({ page }) => {

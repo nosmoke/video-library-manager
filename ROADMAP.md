@@ -448,5 +448,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   name, because installed apps depend on it: the program file, the data folder, the entry for starting with
   Windows, the saved Claude key and the marker file in library folders. An app that was installed before also
   stays in its folder. The repository and the address of the website stay the same too.
-- The icon is one detailed picture. Sizes up to 32 pixels use only its clapperboard and play button,
-  because the whole picture is unreadable there.
+- Since 0.9.64, the icon is a clapperboard with volume bars and a play button. It is drawn from the shapes in
+  `brand/`, and `scripts/render-icons.ts` makes every size of it. Up to 32 pixels, simpler drawings are used,
+  because thin lines blur there. The logo has dark letters in the light theme.
+- The posters behind the sign-in screen and in the banner are made up, and blurred until none can be taken for
+  a real one, because the repository is public. That screen is dark in both themes.
