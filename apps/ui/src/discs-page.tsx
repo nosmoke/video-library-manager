@@ -13,6 +13,7 @@ import {
   type DiscTitle,
   type Item,
   type TitleEntry,
+  shownName,
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
 import { removeUnusedTitles, saveAnswer, useDiscs } from "./discs.ts";
@@ -336,11 +337,11 @@ export function DiscPage({ route }: { route: Route }) {
 
 const MOST_RESULTS = { library: 6, movie: 8, tv: 4 };
 
-const fromLibrary = (id: string, { tmdb, name, year, posterPath }: TitleEntry): DiscTitle => ({
-  title: tmdb ?? `title:${id}`,
-  name,
-  year,
-  posterPath: posterPath?.startsWith("/") ? posterPath : null,
+const fromLibrary = (id: string, title: TitleEntry, languages: readonly string[]): DiscTitle => ({
+  title: title.tmdb ?? `title:${id}`,
+  name: shownName(title, languages),
+  year: title.year,
+  posterPath: title.posterPath?.startsWith("/") ? title.posterPath : null,
 });
 
 /** Lets a person say which movies or series are on a disc. */
@@ -368,7 +369,7 @@ function WhatIsOnIt({
     if (!match.title || match.doubt) return [];
     const titleId = titleFinder(library.titles)(match.title);
     const title = titleId === null ? undefined : library.titles.get(titleId);
-    if (title) return [fromLibrary(titleId!, title)];
+    if (title) return [fromLibrary(titleId!, title, library.languages)];
     const { posterPath } = match;
     return [{ title: match.title, name: disc.title, year: disc.year, posterPath }];
   }, [answer, match, disc, library]);
@@ -415,7 +416,7 @@ function WhatIsOnIt({
             ),
           )
           .slice(0, MOST_RESULTS.library)
-          .map(([titleId, title]) => fromLibrary(titleId, title));
+          .map(([titleId, title]) => fromLibrary(titleId, title, library.languages));
     const suggested = online.toSorted(
       (a, b) => Number(b.title === match.title) - Number(a.title === match.title),
     );

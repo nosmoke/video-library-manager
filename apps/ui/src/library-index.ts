@@ -3,6 +3,7 @@
  * docs/DATA_FORMAT.md explains why it is read this way.
  */
 import {
+  DEFAULT_LANGUAGES,
   indexShardSchema,
   libraryPath,
   unpackAlbumCheck,
@@ -55,6 +56,8 @@ export interface LibraryIndex {
   /** The IDs of the files that are ignored, themselves or with their folder. See ignored.ts. */
   ignored: ReadonlySet<string>;
   ignoredMarks: IgnoredMarks;
+  /** Those that the person knows, which decide the names of titles; see shownName. */
+  languages: readonly string[];
 }
 
 export const EMPTY_INDEX: LibraryIndex = {
@@ -69,6 +72,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   trailers: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
+  languages: DEFAULT_LANGUAGES,
 };
 
 export interface Shard {

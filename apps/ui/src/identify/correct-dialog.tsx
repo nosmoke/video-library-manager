@@ -26,6 +26,8 @@ import {
   type TitleEntry,
   type TitleKind,
   type TmdbType,
+  shownName,
+  otherNamesOf,
 } from "@vlm/core";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { services } from "../firebase.ts";
@@ -253,7 +255,9 @@ export function CorrectDialog({
   // A series with its trailers, for example: each file stays what it is.
   const isMixed = roles.size > 1;
   const [role, setRole] = useState<FileRole | null>(isMixed ? null : (first?.role ?? "main"));
-  const [name, setName] = useState(asSeries ? "" : (current?.name ?? ""));
+  const [name, setName] = useState(
+    asSeries || !current ? "" : shownName(current, library.languages),
+  );
   const [year, setYear] = useState(asSeries ? "" : (current?.year?.toString() ?? ""));
   const [performer, setPerformer] = useState(current?.performer ?? "");
   const [season, setSeason] = useState(first?.season?.toString() ?? "");
@@ -486,7 +490,7 @@ export function CorrectDialog({
                 checked={keyOf(choice) === chosen}
                 onChange={() => setChosen(keyOf(choice))}
               />
-              <ChoiceText choice={choice} name={name} />
+              <ChoiceText choice={choice} name={name} languages={library.languages} />
             </label>
           ))}
         </fieldset>
@@ -513,7 +517,15 @@ function keyOf(choice: Choice): string {
   return choice.from === "tmdb" ? tmdbKeyOf(choice.candidate) : `tvmaze${choice.candidate.id}`;
 }
 
-function ChoiceText({ choice, name }: { choice: Choice; name: string }) {
+function ChoiceText({
+  choice,
+  name,
+  languages,
+}: {
+  choice: Choice;
+  name: string;
+  languages: readonly string[];
+}) {
   if (choice.from === "typed")
     return (
       <span>
@@ -521,16 +533,21 @@ function ChoiceText({ choice, name }: { choice: Choice; name: string }) {
       </span>
     );
   const title = choice.from === "library" ? choice.title : choice.candidate;
+  const shown = choice.from === "library" ? shownName(choice.title, languages) : title.name;
+  const other =
+    choice.from === "library"
+      ? otherNamesOf(choice.title, shown)[0]
+      : title.originalName !== shown && title.originalName;
   const poster = posterAddress(title.posterPath, "small");
   return (
     <>
       {poster && <img src={poster} alt="" width="32" height="48" loading="lazy" />}
       <span>
-        <bdi>{title.name}</bdi> {title.year && `(${title.year})`}
-        {title.originalName && title.originalName !== title.name && (
+        <bdi>{shown}</bdi> {title.year && `(${title.year})`}
+        {other && (
           <>
             {" "}
-            · <bdi>{title.originalName}</bdi>
+            · <bdi>{other}</bdi>
           </>
         )}
         {choice.from === "library" && <small> In your library</small>}

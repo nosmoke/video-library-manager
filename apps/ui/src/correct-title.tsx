@@ -1,5 +1,5 @@
 /** Corrects what videos are, from any page: one video, some of a title's, or all of them. */
-import type { ItemTarget } from "@vlm/core";
+import { shownName, type ItemTarget } from "@vlm/core";
 import {
   createContext,
   use,
@@ -119,7 +119,8 @@ export function CorrectionArea({
   }
 
   const ignoreChosen = () => {
-    setIgnored(whole, chosen, true, library.titles.get(target.id)?.name);
+    const title = library.titles.get(target.id);
+    setIgnored(whole, chosen, true, title && shownName(title, library.languages));
     stopChoosing(target.id);
   };
   useIgnoreChoice(isChoosing && chosen.size > 0 ? ignoreChosen : null);
