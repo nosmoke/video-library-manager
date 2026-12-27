@@ -24,6 +24,7 @@ export * from "./paths.ts";
 export * from "./pick.ts";
 export * from "./pictures.ts";
 export * from "./posters.ts";
+export * from "./quality.ts";
 export * from "./quota.ts";
 export * from "./releases.ts";
 export * from "./omdb-facts.ts";

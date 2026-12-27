@@ -4,7 +4,7 @@ import {
   isExtra,
   musicOf,
   preferredCopy,
-  quality,
+  describeQuality,
   titleSchema,
   type Item,
   type MusicGroup,
@@ -169,7 +169,7 @@ function Videos({
                   video.isAudioOnly && AUDIO_ONLY,
                   video.year,
                   video.durationSeconds && formatDuration(video.durationSeconds),
-                  quality(video.height),
+                  describeQuality(video),
                 ]}
               />
               {best && <FileActions file={best} copies={files} name={video.name} />}

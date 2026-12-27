@@ -1,4 +1,4 @@
-//! The audio tracks and subtitles inside a video. Windows does not tell them,
+//! The audio tracks and subtitles inside a video, and whether it is HDR. Windows does not tell them,
 //! so the common formats are read here. Languages are passed on as the file
 //! writes them; packages/core/src/tracks.ts makes them comparable.
 
@@ -6,6 +6,7 @@ mod avi;
 pub mod dolby;
 mod mp4;
 pub mod mpeg_ts;
+pub mod picture;
 mod wmv;
 
 use crate::matroska;
@@ -20,6 +21,17 @@ use std::{
 pub struct Tracks {
     pub audio: Vec<Audio>,
     pub subtitles: Vec<Subtitles>,
+    /// `None` also when it could not be found out.
+    pub hdr: Option<Hdr>,
+}
+
+/// More colors and brighter lights than in other videos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Hdr {
+    /// HDR10, HDR10+ or HLG.
+    Hdr,
+    DolbyVision,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -196,6 +208,26 @@ mod tests {
         assert_eq!(atmos, [true]);
     }
 
+    /// ffmpeg made these samples in HDR10 and HLG, and removed the color from the list of tracks
+    /// of those called "plain", so that only the video itself tells it.
+    #[test]
+    fn finds_hdr_in_each_format() {
+        for name in [
+            "hdr10.mkv",
+            "hdr10-plain.mkv",
+            "hlg.mp4",
+            "hlg-plain.mp4",
+            "hdr10.m2t",
+        ] {
+            let tracks = read_from(&mut Cursor::new(sample(name))).expect(name);
+            assert_eq!(tracks.hdr, Some(Hdr::Hdr), "{name}");
+        }
+        for name in ["sdr.mkv", "tracks.mkv", "tracks.mp4", "tracks.m2t"] {
+            let tracks = read_from(&mut Cursor::new(sample(name))).expect(name);
+            assert_eq!(tracks.hdr, None, "{name}");
+        }
+    }
+
     #[test]
     fn an_unknown_format_is_not_a_video_without_tracks() {
         for data in [vec![], vec![7; 5000], b"RIFF1234WAVE".to_vec()] {
@@ -215,6 +247,9 @@ mod tests {
             "atmos.mp4",
             "atmos.m2t",
             "atmos.m4a",
+            "hdr10-plain.mkv",
+            "hlg-plain.mp4",
+            "hdr10.m2t",
         ] {
             let whole = sample(name);
             // Where each format keeps its list of tracks.

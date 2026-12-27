@@ -1,5 +1,6 @@
 import {
   describeShortTracks,
+  HDR_NAMES,
   discKind,
   isFileIn,
   namedPath,
@@ -402,7 +403,11 @@ function FileRow({
         <TrackList file={file} />
       </td>
       <td>{file.durationSeconds === null ? "" : formatDuration(file.durationSeconds)}</td>
-      <td>{file.height === null ? "" : `${file.height}p`}</td>
+      <td>
+        {[file.height && `${file.height}p`, file.hdr && HDR_NAMES[file.hdr]]
+          .filter(Boolean)
+          .join(" ")}
+      </td>
     </tr>
   );
 }
