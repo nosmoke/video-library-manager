@@ -164,7 +164,7 @@ test("people are found by their full or partial name, and by what they did", () 
   expect(pick("actor", "Dana Finch")).toEqual(["Meadow"]);
 });
 
-test("filters: any value within one, all of them together", () => {
+test("filters: any value within one, but every genre, and all of them together", () => {
   const movies = catalog.items.filter(SECTIONS.movies);
   const pick = (selection: Record<string, string[]>) =>
     names(
@@ -175,7 +175,9 @@ test("filters: any value within one, all of them together", () => {
       ),
     );
   expect(pick({ genre: ["Drama"] })).toEqual(["The Harbor", "Harbor Lights"]);
-  expect(pick({ genre: ["Comedy", "Drama"], quality: ["4K"] })).toEqual(["The Harbor"]);
+  expect(pick({ genre: ["Comedy", "Drama"] })).toEqual(["Harbor Lights"]);
+  expect(pick({ genre: ["Comedy", "Drama"], quality: ["4K"] })).toEqual([]);
+  expect(pick({ quality: ["4K", "SD"] })).toEqual(["The Harbor", "Harbor Lights"]);
   expect(pick({ language: ["Hebrew"] })).toEqual(["הנמל"]);
   expect(pick({ library: ["No"] })).toEqual(["Harbor Wanted"]);
   expect(pick({ genre: [] })).toHaveLength(5);
@@ -222,8 +224,8 @@ test("a filter counts what each value would show", () => {
   const options = facetOptions(movies, FACETS, new Map([["genre", new Set(["Comedy"])]]));
   const of = (id: string) => options.find(({ facet }) => facet.id === id)?.options;
   expect(of("genre")).toEqual([
-    { value: "Drama", count: 2, chosen: false },
     { value: "Comedy", count: 1, chosen: true },
+    { value: "Drama", count: 1, chosen: false }, // of the two dramas, the one that is a comedy too
   ]);
   expect(of("decade")?.map(({ value, count }) => [value, count])).toEqual([
     ["2020s", 0],

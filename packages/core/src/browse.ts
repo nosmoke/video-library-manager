@@ -53,7 +53,7 @@ function ageGroup(age: number | null): string {
   return age <= 17 ? "16 to 17" : "18 and over";
 }
 
-/** One filter. An item passes when any of its values is chosen. */
+/** One filter. An item passes when any of its values is chosen, or has all that are if `every` is set. */
 export interface Facet {
   id: string;
   label: string;
@@ -62,6 +62,8 @@ export interface Facet {
   order?: string[] | "descending";
   /** Has too many values to list them all, so a person types a part of one. */
   typed?: boolean;
+  /** Each further value narrows the results, instead of adding to them. */
+  every?: boolean;
 }
 
 const one = (value: string | null): string[] => (value === null ? [] : [value]);
@@ -100,7 +102,7 @@ export const FACETS: Facet[] = [
     label: "Type",
     values: (item) => [kindLabel(item) ?? "Not identified"],
   },
-  { id: "genre", label: "Genre", values: (item) => item.genres },
+  { id: "genre", label: "Genre", values: (item) => item.genres, every: true },
   {
     id: "language",
     label: "Original language",
@@ -202,7 +204,10 @@ function passes(item: Item, facets: Facet[], selection: Selection, except?: stri
   return facets.every((facet) => {
     const chosen = selection.get(facet.id);
     if (!chosen?.size || facet.id === except) return true;
-    return facet.values(item).some((value) => chosen.has(value));
+    const values = facet.values(item);
+    return facet.every
+      ? [...chosen].every((value) => values.includes(value))
+      : values.some((value) => chosen.has(value));
   });
 }
 
@@ -211,7 +216,7 @@ export const filterItems = (items: Item[], facets: Facet[], selection: Selection
 
 export interface FacetOption {
   value: string;
-  /** How many items it would show, given the other filters. */
+  /** How many items it would show, given the other filters, and the other values where all must fit. */
   count: number;
   chosen: boolean;
 }
@@ -226,7 +231,7 @@ export function facetOptions(
     const chosen = selection.get(facet.id) ?? new Set<string>();
     const counts = new Map([...chosen].map((value) => [value, 0]));
     for (const item of items) {
-      const passing = passes(item, facets, selection, facet.id);
+      const passing = passes(item, facets, selection, facet.every ? undefined : facet.id);
       for (const value of facet.values(item))
         counts.set(value, (counts.get(value) ?? 0) + (passing ? 1 : 0));
     }

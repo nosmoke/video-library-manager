@@ -145,6 +145,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   one menu, and there is no bar at the side.
 - Each section starts with what is in the library. Titles known only from a trailer or another extra are
   in Trailers and in search, marked as not in the library, and a filter shows them in Movies too.
+- Several values of one filter show what fits any of them. Since 0.9.59, genres differ: a title must have
+  all that are chosen. The numbers beside the genres count that way, and the buttons above the posters
+  leave out genres that no result has.
 - Pick for me draws from movies, series and stand-up that are in the library and that nobody who is
   watching has started. The one in the middle is the pick. What was drawn lately comes back only when
   nothing else fits. Choosing other people applies their limits too, and "Kids" is kid-friendly mode.
