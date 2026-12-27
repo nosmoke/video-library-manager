@@ -156,6 +156,15 @@ test("a filter finds Dolby Atmos", async ({ page }) => {
   await expect(page.getByText("English 5.1 Atmos", { exact: true }).first()).toBeVisible();
 });
 
+test("a filter finds HDR, which is shown beside the resolution", async ({ page }) => {
+  await open(page, "movies?hdr=Dolby+Vision");
+  const wanted = movies.filter((movie) => movie.hdr === "dolby-vision");
+  expect(wanted.length).toBeGreaterThan(0);
+  await expect(page.getByText(`${wanted.length} movies`)).toBeVisible();
+  await cards(page).first().click();
+  await expect(page.getByText("4K Dolby Vision", { exact: true }).first()).toBeVisible();
+});
+
 test("each page opens with the sort last used on it", async ({ page }) => {
   await open(page, "movies?show=wall");
   const sort = page.getByLabel("Sort by");

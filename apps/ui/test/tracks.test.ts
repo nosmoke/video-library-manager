@@ -29,6 +29,6 @@ test("files out of reach are left out, and one folder does not stop the others",
   const found = await readTracks(files, read, { r: "D:", offline: "X:" });
   expect([...found.keys()]).toEqual(["1", "2"]);
   expect(found.get("1")).toMatchObject({ audio: [], subtitles: [{ language: "he" }] });
-  expect(found.get("2")).toEqual({ audio: null, subtitles: null });
+  expect(found.get("2")).toEqual({ audio: null, subtitles: null, hdr: null });
   expect(read).toHaveBeenCalledTimes(2);
 });

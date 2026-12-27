@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  HDR_KINDS,
   INDEX_SHARDS,
   fileSchema,
   packFile,
@@ -123,9 +124,13 @@ test("a file survives packing", () => {
     reviewReason: "unsure",
     audio: null,
     subtitles: null,
+    hdr: null,
   });
   const extra = { ...file, label: "Making of", edition: "4K" };
   expect(unpackFile(packFile(extra))).toMatchObject({ label: "Making of", edition: "4K" });
+  for (const hdr of HDR_KINDS) expect(unpackFile(packFile({ ...file, hdr })).hdr).toBe(hdr);
+  // A kind that only a newer app knows.
+  expect(fileSchema.parse({ ...file, hdr: "newer" }).hdr).toBeNull();
 });
 
 test("people nobody looked for differ from a title without any", () => {

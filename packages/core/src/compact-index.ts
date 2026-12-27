@@ -12,9 +12,11 @@
 import { z } from "zod";
 import {
   FILE_ROLES,
+  HDR_KINDS,
   TITLE_KINDS,
   VIDEO_TYPES,
   type FileRole,
+  type Hdr,
   type People,
   type Title,
   type TitleKind,
@@ -27,7 +29,7 @@ import { tmdbKeyOf } from "./identify/tmdb.ts";
 import { hashOf, number, pack, text, texts as list, unpack, type Value } from "./packed.ts";
 import { coverPath } from "./posters.ts";
 import { isRatedByHand } from "./rating.ts";
-import { shortAudio, shortSubtitles } from "./tracks.ts";
+import { shortAudio, shortSubtitles, type Tracks } from "./tracks.ts";
 
 /** Changing this means repacking everything, so it needs a new format version. */
 export const INDEX_SHARDS = 32;
@@ -136,6 +138,8 @@ export interface FileEntry {
   audio: string[] | null;
   /** The languages, with "+" for one that is only in a separate file: "he", "en+". */
   subtitles: string[] | null;
+  /** Null for other videos, and also when nobody has looked. */
+  hdr: Hdr | null;
 }
 
 const names = (value: Value) => list(value) ?? [];
@@ -267,6 +271,7 @@ export function packFileEntry(entry: FileEntry): string {
     entry.subtitles,
     entry.modifiedAt === null ? null : Math.floor(entry.modifiedAt / 1000),
     entry.size,
+    entry.hdr && HDR_KINDS.indexOf(entry.hdr),
   ]);
 }
 
@@ -274,9 +279,11 @@ export function packFileEntry(entry: FileEntry): string {
 export const shortTracks = ({
   audio,
   subtitles,
-}: Pick<VideoFile, "audio" | "subtitles">): Pick<FileEntry, "audio" | "subtitles"> => ({
+  hdr,
+}: Tracks): Pick<FileEntry, "audio" | "subtitles" | "hdr"> => ({
   audio: audio && shortAudio(audio),
   subtitles: subtitles && shortSubtitles(subtitles),
+  hdr,
 });
 
 /** What the index holds about a file. */
@@ -320,5 +327,6 @@ export function unpackFile(packed: string): FileEntry {
     reviewReason: REVIEW_REASONS[number(at(14)) ?? -1] ?? null,
     audio: list(at(15)),
     subtitles: list(at(16)),
+    hdr: HDR_KINDS[number(at(19)) ?? -1] ?? null,
   };
 }
