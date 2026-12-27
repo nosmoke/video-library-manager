@@ -132,6 +132,20 @@ test("filters and sorting change the address and what is shown", async ({ page }
   await expect(page.getByText(`${movies.length} movies`)).toBeVisible();
 });
 
+test("each further genre narrows the results", async ({ page }) => {
+  await open(page, "movies?show=wall");
+  const quick = page.getByRole("group", { name: "Quick filters" });
+  const both = movies.filter((m) => m.genres.includes("Comedy") && m.genres.includes("Drama"));
+  expect(both.length).toBeGreaterThan(0);
+  await quick.getByRole("button", { name: "Comedy", exact: true }).click();
+  await quick.getByRole("button", { name: "Drama", exact: true }).click();
+  await expect(page.getByText(`${both.length} movies`)).toBeVisible();
+  // The sample movies have two genres at most, so a third would leave nothing.
+  await expect(quick.getByRole("button", { name: "Action", exact: true })).toBeHidden();
+  await quick.getByRole("button", { name: "Remove the filter Genre: Comedy" }).click();
+  await expect(quick.getByRole("button", { name: "Action", exact: true })).toBeVisible();
+});
+
 test("a filter finds Dolby Atmos", async ({ page }) => {
   await open(page, "movies?sound=Dolby+Atmos");
   const wanted = movies.filter((m) => m.audio?.some((track) => track.endsWith("Atmos")));
