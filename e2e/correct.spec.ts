@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fileSchema, titleSchema, type VideoFile } from "@vlm/core";
 import { clearDatabase, list } from "./emulator.ts";
-import { fill, openLibrary, write } from "./library.ts";
+import { fill, openLibrary, openPage, write } from "./library.ts";
 
 /** Corrects titles that were identified wrongly but for certain, from their own pages. */
 const file = (path: string, titleId: string, fields: Partial<VideoFile> = {}) =>
@@ -127,4 +127,40 @@ test("the English name is the heading, and the others are below it", async ({ pa
   await page.goto("/#/title/ronja");
   await expect(heading(page, ronja.name)).toBeVisible();
   await expect(page.locator(".other-name")).toHaveText([ronja.originalName, ronja.listedName]);
+});
+
+test("a title in a language on the list in Settings shows its original name first", async ({
+  page,
+}) => {
+  const harbor = {
+    ...title("series", "Quiet Harbor", 2020),
+    originalName: "הנמל השקט",
+    language: "he",
+  };
+  const queen = {
+    ...title("movie", "Red Queen", 2021),
+    originalName: "Reina Roja",
+    language: "es",
+  };
+  const both = new Map([
+    ["harbor", harbor],
+    ["queen", queen],
+  ]);
+  await fill(library, { titles: both, files: new Map(), episodes: new Map() }, ["harbor", "queen"]);
+  await page.goto("/#/title/harbor");
+  await expect(heading(page, harbor.originalName)).toBeVisible();
+  await expect(page.locator(".other-name")).toHaveText([harbor.name]);
+  await page.goto("/#/title/queen");
+  await expect(heading(page, queen.name)).toBeVisible();
+
+  await openPage(page, "Settings");
+  await page.getByLabel("Add a language").selectOption("Spanish");
+  await page.getByRole("button", { name: "Remove Hebrew" }).click();
+  await expect(page.getByRole("button", { name: "Remove Spanish" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Hebrew" })).toBeHidden();
+  await page.goto("/#/title/queen");
+  await expect(heading(page, queen.originalName)).toBeVisible();
+  await expect(page.locator(".other-name")).toHaveText([queen.name]);
+  await page.goto("/#/title/harbor");
+  await expect(heading(page, harbor.name)).toBeVisible();
 });

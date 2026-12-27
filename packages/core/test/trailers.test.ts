@@ -55,7 +55,7 @@ test("a title has a trailer in YouTube only when it has no trailer file", () => 
     buildCatalog(
       titles,
       new Map([["f", unpackFile(JSON.stringify(["r", "a.mkv", 1, "m", 0, role]))]]),
-      undefined, undefined, undefined, undefined, undefined, trailers, now,
+      undefined, undefined, undefined, undefined, undefined, trailers, undefined, now,
     ).byKey; // prettier-ignore
   const movie = itemsWith(0).get("title_m")!;
   expect(movie.youtubeTrailers).toEqual([A, B]);

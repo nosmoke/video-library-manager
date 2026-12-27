@@ -51,21 +51,30 @@ function languages() {
   for (const code of letters.flatMap((first) => letters.map((second) => first + second))) {
     const name = nameOf.of(code);
     if (!name) continue;
-    const language = canonical(code)!;
+    const language = baseLanguage(code)!;
     known.codes.add(language);
     known.names.set(name.toLowerCase(), language);
   }
   return known;
 }
 
+/** All of them with their English names, in alphabetical order. */
+export const allLanguages = (): [tag: string, name: string][] =>
+  [...languages().codes]
+    .map((tag): [string, string] => [tag, languageName(tag)])
+    .toSorted(([, a], [, b]) => a.localeCompare(b, "en"));
+
 /** "eng" → "en", "iw" → "he", "pt-BR" → "pt". Null for what is not a tag. */
-function canonical(tag: string): string | null {
+export function baseLanguage(tag: string): string | null {
   try {
     return new Intl.Locale(tag).language;
   } catch {
     return null;
   }
 }
+
+export const isInLatinLetters = (language: string): boolean =>
+  new Intl.Locale(language).maximize().script === "Latn";
 
 const languageNames = new Intl.DisplayNames("en", { type: "language" });
 /** Kept, because filters ask for the same few names for every video. */
@@ -96,7 +105,7 @@ const namedIn = (text: string): string | null =>
 
 /** The shortest tag for a language as a file writes it, and "und" when it does not say. */
 export function languageTag(written: string | null, title: string | null = null): string {
-  const tag = canonical((written ?? "").trim().replaceAll("_", "-"));
+  const tag = baseLanguage((written ?? "").trim().replaceAll("_", "-"));
   // Those mean undetermined, uncoded, several, and no language.
   if (tag && !["und", "mis", "mul", "zxx"].includes(tag) && /^[a-z]{2,3}$/.test(tag)) return tag;
   return namedIn(written ?? "") ?? namedIn(title ?? "") ?? UNKNOWN_LANGUAGE;
@@ -134,7 +143,7 @@ function readName(text: string, isAllAboutIt: boolean) {
     const named = names.get(word);
     if (named) return named;
     if (!/^[a-z]{2,3}$/.test(word)) return null;
-    const tag = canonical(word);
+    const tag = baseLanguage(word);
     return tag && codes.has(tag) ? tag : null;
   };
   // Without the video's name in front, any word may be part of a title: "It is no fun".

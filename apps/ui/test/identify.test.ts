@@ -64,6 +64,7 @@ const library = (
     albums: new Map(),
     trailers: new Map(),
     ignored: new Set(ignored),
+    languages: ["en", "he"],
     ignoredMarks: { files: {}, folders: [], kept: {} },
   }) as LibraryIndex;
 

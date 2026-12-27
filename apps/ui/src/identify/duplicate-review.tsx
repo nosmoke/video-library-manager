@@ -9,6 +9,7 @@ import {
   type DuplicateTitle,
   type DuplicateVideo,
   type VideoCopy,
+  shownName,
 } from "@vlm/core";
 import { useMemo, useState } from "react";
 import { AUDIO_ONLY, Facts } from "../facts.tsx";
@@ -84,6 +85,7 @@ function Duplicates({
   const whole = useWholeLibrary();
   const [open, setOpen] = useState(false);
   const title = library.titles.get(titleId)!;
+  const name = shownName(title, library.languages);
   const files = filesOf(videos);
   const about = [
     kindNameOf(title),
@@ -113,14 +115,14 @@ function Duplicates({
         <div>
           <h2>
             <a href={href("title", titleId)}>
-              <bdi>{title.name}</bdi>
+              <bdi>{name}</bdi>
             </a>
           </h2>
           <p>{about.filter(Boolean).join(" · ")}</p>
         </div>
         <button
-          aria-label={`Keep all copies of ${title.name}`}
-          onClick={() => keepCopies(whole, titleId, ids, title.name)}
+          aria-label={`Keep all copies of ${name}`}
+          onClick={() => keepCopies(whole, titleId, ids, name)}
         >
           Keep all
         </button>

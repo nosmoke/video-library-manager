@@ -40,6 +40,7 @@ export function PictureButton({ item, files }: { item: Item; files: readonly Cat
         <PictureDialog
           titleId={item.target.id}
           title={title}
+          name={item.name}
           file={file}
           hasPicture={item.stillFrom !== null}
           onClose={() => setOpen(false)}
@@ -72,12 +73,14 @@ const withMore = (now: Option[], more: readonly Option[]): Option[] => [
 function PictureDialog({
   titleId,
   title: titleNow,
+  name,
   file: fileNow,
   hasPicture,
   onClose,
 }: {
   titleId: string;
   title: TitleEntry;
+  name: string;
   file: CatalogFile;
   hasPicture: boolean;
   onClose: () => void;
@@ -158,12 +161,12 @@ function PictureDialog({
     <Dialog label="Change picture" className="change-picture" onClose={onClose}>
       <h2>Change picture</h2>
       <p>
-        No poster of <bdi>{title.name}</bdi> is in TMDB or the other sources. Click a picture to use
-        it instead.
+        No poster of <bdi>{name}</bdi> is in TMDB or the other sources. Click a picture to use it
+        instead.
       </p>
       {options.length > 0 && (
         <PictureOptions
-          name={title.name}
+          name={name}
           options={options}
           chosen={position === -1 ? null : position}
           disabled={saving}

@@ -84,6 +84,9 @@ export const editingPinSchema = z.looseObject({
 });
 export type EditingPin = z.infer<typeof editingPinSchema>;
 
+/** The languages of the first users, until a person changes the list. */
+export const DEFAULT_LANGUAGES: readonly string[] = ["en", "he"];
+
 /** settings/shared: choices that apply on every device. */
 export const sharedSettingsSchema = z.looseObject({
   /** Share of the running time after which a video counts as watched. */
@@ -95,6 +98,11 @@ export const sharedSettingsSchema = z.looseObject({
     .default("US"),
   /** Ratings that were fetched before this moment may be those of another country. */
   ratingCountryChangedAt: timestamp.default(0),
+  /**
+   * The languages that the person knows, as BCP 47 tags. A title in one of them is shown under its
+   * original name; see shownName.
+   */
+  knownLanguages: z.array(z.string()).default([...DEFAULT_LANGUAGES]),
   /** The person's own TMDB key. Only their library holds it, never a build. */
   tmdbKey: z.string().nullable().default(null),
   /** Whether Claude may see the titles and years that TMDB finds, to choose the right one. */

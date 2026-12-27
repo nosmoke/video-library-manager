@@ -71,6 +71,7 @@ const library: LibraryIndex = {
   trailers: new Map(),
   ignored: new Set(),
   ignoredMarks: { files: {}, folders: [], kept: {} },
+  languages: ["en", "he"],
 };
 const items = (all: Record<string, Record<string, number>>): ProfileItems =>
   new Map(

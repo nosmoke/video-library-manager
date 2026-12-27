@@ -42,6 +42,7 @@ export const BACKUP_SETTINGS = [
   "watchedThreshold",
   "ratingCountry",
   "ratingCountryChangedAt",
+  "knownLanguages",
   "tmdbForClaude",
   "webSeriesCheckedAt",
   "coversCheckedAt",
@@ -434,6 +435,8 @@ function planSettings(
   if (saved.watchedThreshold !== now.watchedThreshold)
     change.watchedThreshold = saved.watchedThreshold;
   if (saved.tmdbForClaude !== now.tmdbForClaude) change.tmdbForClaude = saved.tmdbForClaude;
+  if (!isSame(saved.knownLanguages, now.knownLanguages))
+    change.knownLanguages = saved.knownLanguages;
   if (saved.ratingCountry !== now.ratingCountry) {
     change.ratingCountry = saved.ratingCountry;
     // What was looked up since has the ratings of the other country.

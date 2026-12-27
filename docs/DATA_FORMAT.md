@@ -86,6 +86,9 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `name` of a series is the English one when there is one, by what TMDB calls it; `englishFirst` decides.
   `listedName` is then what TVmaze lists it as. For a web series, Claude hears the listed name, because
   the other can be TMDB's.
+- `knownLanguages` in `settings/shared` are the languages that the person knows. A title in one of them is
+  shown under its original name. `shownName` decides this when showing it, so `name` stays the English one
+  in `titles/` and in the index. Show a title by `name` of its item in the catalog, or with `shownName`.
 - `namesCheckedAt` in `settings/shared` is null until the runner has looked for English names of the
   series that were identified before 0.9.23. Only those that change are written.
 - `allPairsCheckedAt` in `settings/shared` is null until the runner has looked for videos that a person

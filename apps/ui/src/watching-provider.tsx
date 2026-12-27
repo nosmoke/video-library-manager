@@ -18,7 +18,13 @@ import { currentItem, useActions } from "./actions.ts";
 import { browse, isBrowsing } from "./browsing.ts";
 import { CatalogContext, useCatalog } from "./catalog.ts";
 import { identifier } from "./identify/identifier.ts";
-import { EMPTY_INDEX, LibraryContext, useLibrary, useWholeLibrary } from "./library-index.ts";
+import {
+  EMPTY_INDEX,
+  LibraryContext,
+  WholeLibraryContext,
+  useLibrary,
+  useWholeLibrary,
+} from "./library-index.ts";
 import { PinDialog } from "./editing-parts.tsx";
 import type { Firestore } from "./metered.ts";
 import { Notices, notify, reportFailure } from "./notices.tsx";
@@ -131,7 +137,11 @@ export function WatchingProvider({
     useMemo(() => partners.map(({ id }) => id), [partners]),
   );
 
-  const library = useWholeLibrary();
+  const stored = useWholeLibrary();
+  // As text, because each change to any setting makes a new list, and this builds the catalog again.
+  const tags = shared.knownLanguages.join(" ");
+  const languages = useMemo(() => tags.split(" "), [tags]);
+  const library = useMemo(() => ({ ...stored, languages }), [stored, languages]);
   const collection = useDiscCollection(db, uid);
   // It makes the pages of what is only on disc.
   useEffect(() => identifier.updateDiscs(collection), [collection]);
@@ -150,6 +160,7 @@ export function WatchingProvider({
         library.omdb,
         library.albums,
         library.trailers,
+        library.languages,
       ),
     [library, physical],
   );
@@ -207,6 +218,7 @@ export function WatchingProvider({
             visible.omdb,
             visible.albums,
             visible.trailers,
+            visible.languages,
           ),
     [visible, library, whole, physical],
   );
@@ -264,19 +276,21 @@ export function WatchingProvider({
 
   return (
     <WatchingContext value={watching}>
-      <LibraryContext value={visible}>
-        <CatalogContext value={catalog}>
-          <DiscsContext value={discs}>
-            {watching && <Shortcuts watching={watching} />}
-            {children}
-            {db && uid && overlay === "profiles" && (
-              <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
-            )}
-            {db && uid && <PinDialog store={{ db, uid }} />}
-            <Notices />
-          </DiscsContext>
-        </CatalogContext>
-      </LibraryContext>
+      <WholeLibraryContext value={library}>
+        <LibraryContext value={visible}>
+          <CatalogContext value={catalog}>
+            <DiscsContext value={discs}>
+              {watching && <Shortcuts watching={watching} />}
+              {children}
+              {db && uid && overlay === "profiles" && (
+                <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
+              )}
+              {db && uid && <PinDialog store={{ db, uid }} />}
+              <Notices />
+            </DiscsContext>
+          </CatalogContext>
+        </LibraryContext>
+      </WholeLibraryContext>
     </WatchingContext>
   );
 }
