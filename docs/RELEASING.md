@@ -24,6 +24,10 @@ a released one fails the tests.
   GitHub shows for it, and runs it. No signing key is involved: whoever can publish a release here
   can update the app.
 
+The installer finds an installation by the name of the app. The app was renamed after 0.9.62, so
+`installer-hooks.nsh` looks for the former name too, and `scripts/test-windows-update.ps1` tests an update from
+0.9.62 on GitHub.
+
 ## Rehearse a release
 
 Push a branch whose name starts with `release-trial/`. It does the same without step 3, and its tags

@@ -444,5 +444,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Links to other folders inside a library folder are not followed, because they can form a circle.
 - Both apps look for a newer version by themselves and in About, and install or load it only when
   asked.
+- Since 0.9.63, the app is called VoLuMe, short for Video Library Manager. What nobody sees keeps the former
+  name, because installed apps depend on it: the program file, the data folder, the entry for starting with
+  Windows, the saved Claude key and the marker file in library folders. An app that was installed before also
+  stays in its folder. The repository and the address of the website stay the same too.
 - The icon is one detailed picture. Sizes up to 32 pixels use only its clapperboard and play button,
   because the whole picture is unreadable there.

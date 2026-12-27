@@ -11,6 +11,7 @@ const TIME_TO_ANSWER: Duration = Duration::from_secs(10 * 60);
 const NOT_INSTALLED: &str = "claude-not-installed";
 
 fn key_entry() -> Result<keyring::Entry, String> {
+    // The former name of the app: a key that was saved under it is found only by it.
     keyring::Entry::new("Video Library Manager", "Claude API key")
         .map_err(|error| error.to_string())
 }

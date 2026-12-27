@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Video Library Manager",
+  "productName": "VoLuMe",
   "version": "0.0.0",
   "identifier": "io.github.nosmoke.videolibrarymanager",
   "build": {
@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Video Library Manager",
+        "title": "VoLuMe",
         "width": 1280,
         "height": 800,
         "minWidth": 480,
@@ -31,6 +31,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico"
       }

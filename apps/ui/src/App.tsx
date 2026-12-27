@@ -300,7 +300,7 @@ function Gate({ children }: { children: ReactNode }) {
       <GoToActions />
       <main>
         <img src="/icon-192.png" alt="" width="96" height="96" />
-        <h1>Video Library Manager</h1>
+        <h1>VoLuMe</h1>
         {children}
       </main>
       <Versions link />

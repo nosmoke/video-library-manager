@@ -1,6 +1,6 @@
-# Video Library Manager
+# VoLuMe
 
-Organizes a local collection of movies, series and other videos. A Windows app scans your folders,
+VoLuMe is short for Video Library Manager. It organizes a local collection of movies, series and other videos. A Windows app scans your folders,
 and a website shows the same library from anywhere, including your phone.
 
 Video files stay on your drives. Only information about them goes online, into your own Firebase

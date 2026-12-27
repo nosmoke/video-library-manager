@@ -1,7 +1,8 @@
 //! Starts the app when the person signs in to Windows. Windows keeps this in
 //! the registry of that person, so nothing here needs an administrator.
 
-/// Also the name that the uninstaller removes.
+/// The former name of the app, so that an update keeps the choice. Nobody sees it.
+/// installer-hooks.nsh removes it when the app is uninstalled.
 #[cfg(windows)]
 const NAME: &str = "Video Library Manager";
 
