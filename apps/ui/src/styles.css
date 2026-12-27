@@ -1484,6 +1484,23 @@ kbd {
 .correct h2 {
   margin-top: 0;
 }
+.current {
+  margin: 0.75rem 0 1rem;
+  padding: 0.6rem 0.75rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.current p {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+.current ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
