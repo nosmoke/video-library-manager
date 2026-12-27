@@ -31,7 +31,7 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
         <div className="about-name">
           <img src="/icon-192.png" alt="" width="88" height="88" />
           <div>
-            <p className="about-title">Video Library Manager</p>
+            <p className="about-title">VoLuMe</p>
             <p>Everything you can watch at home, in one place.</p>
           </div>
         </div>

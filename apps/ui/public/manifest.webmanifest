@@ -1,6 +1,6 @@
 {
-  "name": "Video Library Manager",
-  "short_name": "Video Library",
+  "name": "VoLuMe",
+  "short_name": "VoLuMe",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#11141b",

@@ -155,7 +155,7 @@ async fn read_request_line(stream: &mut TcpStream) -> Option<String> {
 
 async fn respond(stream: &mut TcpStream, status: &str, message: &str) {
     let page = format!(
-        "<!doctype html><meta charset=utf-8><title>Video Library Manager</title>\
+        "<!doctype html><meta charset=utf-8><title>VoLuMe</title>\
          <body style=\"font:18px system-ui;margin:20vh auto;max-width:26em;padding:0 1em\"><p>{message}"
     );
     let response = format!(
