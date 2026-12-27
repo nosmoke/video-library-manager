@@ -40,10 +40,6 @@ const MOST_NEW = 40;
 const LEAST_IN_GENRE = 3;
 const MOST_GENRES = 16;
 
-/** The section whose wall has an item. */
-export const sectionOf = (item: Item): SectionId =>
-  HOME_SECTIONS.find((id) => SECTIONS[id](item)) ?? "other";
-
 /** What is only on disc comes last. */
 const newest = (items: Item[]) => sortItems(items, "added", true);
 /** The discs come from DVD Profiler all at once, so none of them is news. */

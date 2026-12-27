@@ -6,6 +6,7 @@ import { AutomaticDiscs } from "./automatic-discs.ts";
 import { useAutomaticScans } from "./automatic-scans.ts";
 import { useBackupLibrary } from "./backup.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
+import { GoToActions, UnlessHidden } from "./categories.tsx";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { stopEditing, useEditing, useEditingEnds, whenEditing } from "./editing.ts";
@@ -16,12 +17,12 @@ import { useFolderFinder } from "./folder-finder.ts";
 import { toggleFullScreen } from "./full-screen.ts";
 import { toggleIgnored, useIgnored } from "./ignored.ts";
 import { WholeLibraryContext, useLibraryIndex } from "./library-index.ts";
-import { PAGES, findPage } from "./navigation.tsx";
+import { findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { can, platform } from "./platform.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
-import { go, goBack, goForward, href, useCanGoForward, useRoute } from "./route.ts";
+import { goBack, goForward, useCanGoForward, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { toggleTheme } from "./theme.ts";
@@ -172,17 +173,6 @@ export function App() {
   const place = `${page.id}/${route.id ?? ""}`;
   // oxlint-disable-next-line react/exhaustive-effect-dependencies
   useEffect(() => showOverlay(null), [place]);
-  useActions(
-    PAGES.map(({ id, label, goKey, manages }) => ({
-      id: `go-${id}`,
-      label: `Go to ${label}`,
-      group: "Go to",
-      keys: goKey ? [`g ${goKey}`] : [],
-      available: editing || !manages,
-      run: () => go(href(id)),
-    })),
-  );
-
   useActions([
     {
       id: "full-screen",
@@ -275,8 +265,11 @@ export function App() {
   const isReady = session.state === "ready";
   const content = (
     <>
+      <GoToActions />
       <Shell current={page.id} place={place} profile={isReady && <ProfileButton />}>
-        {page.render({ route, account, databaseVersion })}
+        <UnlessHidden page={page.id}>
+          {page.render({ route, account, databaseVersion })}
+        </UnlessHidden>
       </Shell>
       {overlay === "commands" && (
         <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
@@ -304,6 +297,7 @@ export function App() {
 function Gate({ children }: { children: ReactNode }) {
   return (
     <div className="gate">
+      <GoToActions />
       <main>
         <img src="/icon-192.png" alt="" width="96" height="96" />
         <h1>Video Library Manager</h1>

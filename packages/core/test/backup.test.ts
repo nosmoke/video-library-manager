@@ -322,3 +322,10 @@ test("ignored videos, discs and settings", () => {
     ratingCountryChangedAt: 0,
   });
 });
+
+test("the categories that a profile hides come back too", () => {
+  const backup = save({});
+  backup.profiles.get("p")!.profile.hiddenCategories = ["discs"];
+  const { profiles } = planRestore(backup, now({}, backup), { undo: false }, 99);
+  expect(profiles.get("p")).toMatchObject({ name: "Dana", hiddenCategories: ["discs"] });
+});

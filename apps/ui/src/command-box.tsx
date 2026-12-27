@@ -2,7 +2,7 @@
 import { searchCatalog, searchEpisodes, searchable, type ItemTarget } from "@vlm/core";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { GROUPS, keysOf, runAction, useRegisteredActions } from "./actions.ts";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
 import { episodeHref, episodePlace } from "./episode-results.tsx";
 import { Keys } from "./keys-view.tsx";
@@ -28,7 +28,7 @@ export function CommandBox({
   target: ItemTarget | null;
   onClose: () => void;
 }) {
-  const catalog = useCatalog();
+  const catalog = useShownCatalog();
   const { actions, customKeys } = useRegisteredActions();
   const [text, setText] = useState("");
   const [position, setPosition] = useState(0);
@@ -36,7 +36,9 @@ export function CommandBox({
   const choices = useMemo((): Choice[] => {
     const words = searchable(text).split(" ").filter(Boolean);
     const commands = actions
-      .filter((action) => action.available !== false && (!action.onItem || target))
+      .filter(
+        (action) => action.available !== false && !action.silent && (!action.onItem || target),
+      )
       .filter((action) => action.id !== "commands")
       .filter((action) => {
         const label = ` ${searchable(action.label)}`;

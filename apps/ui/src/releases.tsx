@@ -18,7 +18,7 @@ import {
   type SeriesReleases,
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { can } from "./platform.ts";
@@ -97,7 +97,7 @@ function track(library: LibraryIndex, whole: LibraryIndex, catalog: Catalog, tod
 function useTracked() {
   const library = useLibrary();
   const whole = useWholeLibrary();
-  const catalog = useCatalog();
+  const catalog = useShownCatalog();
   const today = localDay();
   return useMemo(
     () => ({ ...track(library, whole, catalog, today), today }),

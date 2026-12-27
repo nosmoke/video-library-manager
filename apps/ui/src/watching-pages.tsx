@@ -1,6 +1,6 @@
 import { targetKey, type ItemTarget } from "@vlm/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { Grid } from "./grid.tsx";
 import { useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
@@ -45,7 +45,7 @@ function MarkedPage({
   empty: string;
 }) {
   const { library, watching } = useCommands();
-  const { byKey } = useCatalog();
+  const { byKey } = useShownCatalog();
   const items = useMemo(
     () =>
       markedTargets(watching.items, kind).flatMap((target) => byKey.get(targetKey(target)) ?? []),

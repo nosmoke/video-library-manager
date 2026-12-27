@@ -3,6 +3,7 @@ export * from "./backup.ts";
 export * from "./browse.ts";
 export * from "./capabilities.ts";
 export * from "./catalog.ts";
+export * from "./categories.ts";
 export * from "./compact-index.ts";
 export * from "./compat.ts";
 export * from "./copies.ts";

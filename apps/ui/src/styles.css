@@ -456,6 +456,14 @@ select {
   border: 1px solid var(--line);
   border-radius: 18px;
 }
+.chips > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 0.4rem;
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
 .chips > :is(a, button):hover {
   border-color: var(--quiet);
 }
@@ -1752,6 +1760,15 @@ details {
   flex: 1 1 14rem;
   max-width: 30rem;
   min-width: 0;
+}
+.categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0 1rem;
+  max-width: 46rem;
+}
+.categories .icon {
+  color: var(--quiet);
 }
 .files {
   width: 100%;

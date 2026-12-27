@@ -16,6 +16,7 @@ import {
   stopKey,
   targetKey,
   watchKey,
+  type CategoryId,
   type HistoryEntry,
   type ItemTarget,
   type PlaybackReport,
@@ -162,6 +163,19 @@ export function setVisibility(
   return updateDoc(profileOf(library, id), {
     "limits.alwaysShow": list === "show" ? arrayUnion(target) : arrayRemove(target),
     "limits.alwaysHide": list === "hide" ? arrayUnion(target) : arrayRemove(target),
+    updatedAt: Date.now(),
+  });
+}
+
+/** Shows a category in a profile, or hides it. */
+export function showCategory(
+  library: Library,
+  id: string,
+  category: CategoryId,
+  isShown: boolean,
+): Promise<void> {
+  return updateDoc(profileOf(library, id), {
+    hiddenCategories: isShown ? arrayRemove(category) : arrayUnion(category),
     updatedAt: Date.now(),
   });
 }

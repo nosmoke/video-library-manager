@@ -1,7 +1,7 @@
 /** The rows of the profile that is watching. */
 import { targetKey, type Item, type ItemTarget } from "@vlm/core";
 import { useMemo } from "react";
-import { useCatalog } from "./catalog.ts";
+import { useShownCatalog } from "./catalog.ts";
 import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { useLibrary } from "./library-index.ts";
 import { useJustOut } from "./releases.tsx";
@@ -18,8 +18,8 @@ import {
 
 export function usePersonalRows(): FrontRowOf[] {
   const library = useLibrary();
-  const { byKey } = useCatalog();
-  const { items: marks, whole } = useWatching();
+  const { byKey } = useShownCatalog();
+  const { items: marks, whole, hidden } = useWatching();
   const releases = useJustOut();
   return useMemo(() => {
     const row = (id: string, name: string, found: { target: ItemTarget; notes?: string[] }[]) => {
@@ -56,6 +56,7 @@ export function usePersonalRows(): FrontRowOf[] {
         continueWatching(library, marks, whole)
           .filter(
             ({ target, next }) =>
+              (next !== null || !hidden.has("discs")) &&
               !isNextStopped(next && { file: next }, stoppedBy.get(targetKey(target)) ?? null),
           )
           .map(({ target, next, onDisc }) => ({
@@ -66,9 +67,11 @@ export function usePersonalRows(): FrontRowOf[] {
       row(
         "releases",
         "Just out and coming up",
-        releases.filter(({ target }) => marks.get(targetKey(target))?.notFollowingAt == null),
+        (hidden.has("missing") ? [] : releases).filter(
+          ({ target }) => marks.get(targetKey(target))?.notFollowingAt == null,
+        ),
       ),
       row("favorites", "Favorites", favorites),
     ];
-  }, [library, byKey, marks, whole, releases]);
+  }, [library, byKey, marks, whole, hidden, releases]);
 }

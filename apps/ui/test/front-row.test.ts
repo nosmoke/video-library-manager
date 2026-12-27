@@ -4,12 +4,13 @@ import {
   fileSchema,
   packFile,
   packTitle,
+  sectionOf,
   titleSchema,
   unpackFile,
   unpackTitle,
 } from "@vlm/core";
 import { bestPart, interest } from "../src/focus.ts";
-import { homeRows, sectionOf, sectionRows } from "../src/front-rows.ts";
+import { homeRows, sectionRows } from "../src/front-rows.ts";
 import { jumpsFor } from "../src/jumps.ts";
 
 const made: [name: string, kind: string, year: number, genres: string[]][] = [

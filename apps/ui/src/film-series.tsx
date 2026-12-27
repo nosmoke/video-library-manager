@@ -1,6 +1,7 @@
 /** The page of a film series, and the dialog that corrects which one a movie belongs to. */
 import { isOut, normalizeName, type FilmSeries, type Item } from "@vlm/core";
 import { useMemo, useState } from "react";
+import { PageLink } from "./categories.tsx";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
 import { Facts } from "./facts.tsx";
@@ -33,7 +34,7 @@ export function FilmSeriesPage({ route }: { route: Route }) {
             <h1>No film series here</h1>
             <p>
               A film series has a page while your library has two of its movies, or one and others
-              are known. <a href={href("movies")}>Go to Movies</a>
+              are known. <PageLink page="movies">Go to Movies</PageLink>
             </p>
           </section>
         )}

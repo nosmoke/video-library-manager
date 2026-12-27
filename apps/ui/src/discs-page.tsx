@@ -16,6 +16,7 @@ import {
   shownName,
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
+import { PageLink } from "./categories.tsx";
 import { removeUnusedTitles, saveAnswer, useDiscs } from "./discs.ts";
 import { useEditing } from "./editing.ts";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
@@ -271,7 +272,7 @@ export function DiscPage({ route }: { route: Route }) {
         <h1>No disc here</h1>
         <p>
           It is no longer in DVD Profiler, or hidden by the limits of this profile.{" "}
-          <a href={href("discs")}>Go to Discs</a>
+          <PageLink page="discs">Go to Discs</PageLink>
         </p>
       </section>
     );

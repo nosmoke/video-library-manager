@@ -26,7 +26,7 @@ import {
   optionsFor,
   toggled,
 } from "./browsing.ts";
-import { useCatalog } from "./catalog.ts";
+import { usePageCatalog } from "./catalog.ts";
 import { startGrouping } from "./correct-title.tsx";
 import { useEditing } from "./editing.ts";
 import { EpisodeResults } from "./episode-results.tsx";
@@ -65,9 +65,9 @@ const VIEWS = Object.entries(MUSIC_VIEWS) as [MusicView, string][];
 
 export function BrowsePage({ route: opened }: { route: Route }) {
   const route = useMemo(() => recall(opened), [opened]);
-  const catalog = useCatalog();
-  const facets = useFacets();
   const { page, query } = route;
+  const catalog = usePageCatalog(page);
+  const facets = useFacets();
   const byColor = query.get("sort") === "color";
   const { colors, missing } = usePosterHues(catalog.items, byColor);
   const browsing = useMemo(

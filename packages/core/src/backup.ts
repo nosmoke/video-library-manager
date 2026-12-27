@@ -521,9 +521,8 @@ export function planRestore(
     const present = current.profiles.get(profileId);
     if (!present) profiles.set(profileId, saved.profile);
     else {
-      const { name, color, limits } = saved.profile;
-      if (!isSame({ name, color, limits }, pickProfile(present.profile)))
-        profiles.set(profileId, { name, color, limits });
+      const chosen = pickProfile(saved.profile);
+      if (!isSame(chosen, pickProfile(present.profile))) profiles.set(profileId, chosen);
     }
     for (const [key, item] of saved.items) {
       const change = addedMarks(item, present?.items.get(key));
@@ -588,4 +587,9 @@ export function planRestore(
   };
 }
 
-const pickProfile = ({ name, color, limits }: Profile) => ({ name, color, limits });
+const pickProfile = ({ name, color, limits, hiddenCategories }: Profile) => ({
+  name,
+  color,
+  limits,
+  hiddenCategories,
+});

@@ -25,6 +25,11 @@ interface ActionBase {
   needs?: Capability;
   /** False while there is nothing to do. The list of shortcuts still shows it. */
   available?: boolean;
+  /**
+   * Its page is hidden in this profile. The keys stay its own but do nothing, and only the Settings
+   * still list it.
+   */
+  silent?: boolean;
   /** Its keys also work while a dialog is open. */
   inDialogs?: boolean;
 }
@@ -189,7 +194,8 @@ export function useShortcutKeys(): void {
 
       const bindings = new Map<string, Action>();
       for (const action of registered.actions.filter(
-        ({ available, inDialogs }) => available !== false && (!inDialog || inDialogs),
+        ({ available, silent, inDialogs }) =>
+          (available !== false || silent) && (!inDialog || inDialogs),
       ))
         for (const keys of keysOf(action, registered.customKeys)) bindings.set(keys, action);
 
@@ -198,7 +204,7 @@ export function useShortcutKeys(): void {
       const match = matchKeys(names, waiting, bindings);
       if (!match) return;
       if ("waiting" in match) first = { name: match.waiting, at: event.timeStamp };
-      else if (!runAction(match.found)) return;
+      else if (!match.found.silent && !runAction(match.found)) return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);

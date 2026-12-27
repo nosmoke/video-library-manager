@@ -577,6 +577,8 @@ export const profileSchema = z.looseObject({
     .regex(/^#[0-9a-f]{6}$/)
     .default("#5b8def"),
   limits: profileLimitsSchema.nullable().default(null),
+  /** Since 0.9.62: the categories that are not shown. See categories.ts. */
+  hiddenCategories: z.array(z.string()).default([]),
   createdAt: timestamp,
   updatedAt: timestamp,
 });
