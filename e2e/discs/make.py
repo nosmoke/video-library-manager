@@ -1,8 +1,9 @@
 """Makes dvd.tar.gz and blu-ray.tar.gz: two tiny discs for the tests, without copyrighted content.
+Also dvd-image.tar.gz, with an image of the first one.
 
 Each has a red trailer of 5 seconds and then a blue movie of 30 seconds, with
-three chapters and silent sound. Run it on Linux with ffmpeg and dvdauthor
-installed; it is needed only to change the discs. The Blu-ray files are written
+three chapters and silent sound. Run it on Linux with ffmpeg, dvdauthor
+and genisoimage installed; it is needed only to change the discs. The Blu-ray files are written
 here byte by byte, because no free program in Ubuntu makes them.
 """
 
@@ -33,6 +34,12 @@ def pack(name, folder):
     shutil.move(f"{name}.tar.gz", os.path.join(HERE, f"{name}.tar.gz"))
 
 
+def make_image():
+    # Both file systems of a DVD, as on a real one.
+    run(*"genisoimage -quiet -dvd-video -udf -V DVD -o dvd.iso .".split())
+    pack("dvd-image", "dvd.iso")
+
+
 def make_dvd():
     for number, (color, seconds) in enumerate(PARTS):
         run(
@@ -52,6 +59,7 @@ def make_dvd():
     run("dvdauthor", "-o", "dvd", "-x", "dvd.xml", env={**os.environ, "VIDEO_FORMAT": "NTSC"})
     os.chdir("dvd")
     pack("dvd", "VIDEO_TS")
+    make_image()
     os.chdir("..")
 
 

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -99,7 +100,7 @@ test("MPC closes by itself at the end with its default options", async () => {
 });
 
 /** Unpacks a tiny disc. It has a trailer of 5 seconds, and goes on to a movie of 30 seconds. */
-function disc(name: "dvd" | "blu-ray", ...path: string[]): string {
+function disc(name: "dvd" | "dvd-image" | "blu-ray", ...path: string[]): string {
   const place = join(folder, ...path);
   mkdirSync(place, { recursive: true });
   copyFileSync(new URL(`./discs/${name}.tar.gz`, import.meta.url), join(place, "disc.tar.gz"));
@@ -128,6 +129,15 @@ test("MPC plays a DVD folder, and the movie on it is measured", async () => {
   expect(report.furthestSeconds).toBeLessThan(25);
   // The scan knows it better.
   expect(report.durationSeconds).toBeNull();
+});
+
+test("MPC plays an image of a DVD, and lets go of it", async () => {
+  const image = join(disc("dvd-image", ...DISC_FOLDER, "Image"), "dvd.iso");
+  const report = await playDisc(image, mpc, closeAfter(24_000));
+  expect(report.furthestSeconds).toBeGreaterThan(6);
+  expect(report.furthestSeconds).toBeLessThan(27);
+  // Windows refuses this while the image is open as a drive.
+  await expect(async () => rmSync(image)).toPass({ timeout: 10_000 });
 });
 
 test("MPC plays the movie of a Blu-ray folder", async () => {
@@ -165,6 +175,12 @@ test.describe("VLC", () => {
     expect(report.openSeconds).toBeGreaterThan(SECONDS - 2);
   });
 
+  test("plays an image of a DVD to its end", async () => {
+    const image = join(disc("dvd-image", ...DISC_FOLDER, "Image in VLC"), "dvd.iso");
+    const report = await playDisc(image, vlc("--play-and-exit"));
+    expect(report.openSeconds).toBeGreaterThan(SECONDS - 2);
+  });
+
   test("plays a Blu-ray folder", async () => {
     const place = disc("blu-ray", ...DISC_FOLDER, "Blu-ray in VLC");
     const log = join(folder, "vlc.log");
@@ -189,6 +205,9 @@ test("a problem is explained by its cause", async () => {
     );
   expect(await problem({ file: join(folder, "missing.avi") })).toBe("file-missing");
   expect(await problem({ file: join(folder, "VIDEO_TS") })).toBe("file-missing");
+  const broken = join(folder, "broken.iso");
+  writeFileSync(broken, "no image");
+  expect(await problem({ file: broken })).toBe("image-failed");
   const gone = "Z:\\gone";
   expect(await problem({ folder: gone, file: `${gone}\\a.avi` })).toBe("folder-unreachable");
   const player = { preset: "custom", path: "C:\\missing.exe", arguments: [] };

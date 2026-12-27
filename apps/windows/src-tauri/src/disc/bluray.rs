@@ -67,8 +67,7 @@ pub fn read(parts: &[Part]) -> Option<Feature> {
         .collect();
     let mut longest: Option<Playlist> = None;
     for part in parts.iter().filter(|part| part.name.ends_with(".mpls")) {
-        let Some(playlist) = description(&part.path).and_then(|data| describe(&data, &clips))
-        else {
+        let Some(playlist) = description(part).and_then(|data| describe(&data, &clips)) else {
             continue;
         };
         // Often there are several of the same length, of which the first is the usual one.

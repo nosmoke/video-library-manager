@@ -56,7 +56,7 @@ pub fn read(parts: &[Part]) -> Option<Feature> {
     ["ifo", "bup"].iter().find_map(|extension| {
         let name = format!("vts_{set:02}_0.{extension}");
         let part = parts.iter().find(|part| part.name == name)?;
-        describe(&description(&part.path)?)
+        describe(&description(part)?)
     })
 }
 

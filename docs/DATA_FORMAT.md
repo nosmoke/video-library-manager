@@ -238,6 +238,9 @@ allowed account can read these counts, so the rules refuse any field that is not
   from their names and sizes and the beginning of the film. Its name is that of the folder it is in:
   use `namedPath` and never the last part of `path`. A scan removes videos that are a part of a disc,
   which versions before 0.7.6 listed one by one.
+- Since 0.9.68, an image of a DVD is one video too. Its `path` ends in `.iso`, and is also its name. The rest is
+  the same as for the folder inside it, so an image that is unpacked counts as moved. An image of anything else
+  is never listed. Older versions of the Windows app take a known image for missing.
 - Where a folder is on each PC, the player, and whether the app starts in full screen stay on that PC
   (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that

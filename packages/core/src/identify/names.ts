@@ -1,6 +1,6 @@
 /** What can be read from a file name with certainty, without asking Claude. */
 
-import { isDisc, namedPath } from "../discs.ts";
+import { isDiscFolder, namedPath } from "../discs.ts";
 import { isAudioFile } from "../paths.ts";
 
 /** Shows that never had seasons often use the year. */
@@ -35,7 +35,7 @@ export function splitPath(path: string): { folders: string[]; stem: string } {
   const folders = (named || path).split("/");
   const file = folders.pop() ?? "";
   // The name of a folder has no extension, but can end like one: "Movie.2009".
-  if (isDisc(path)) return { folders, stem: file };
+  if (isDiscFolder(path)) return { folders, stem: file };
   return { folders, stem: file.replace(/\.[a-z0-9]{2,5}$/i, "") };
 }
 

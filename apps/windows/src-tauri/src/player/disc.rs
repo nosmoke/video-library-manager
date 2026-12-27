@@ -1,4 +1,5 @@
-//! Copies of discs in the library: a DVD or a Blu-ray as a folder of files.
+//! Copies of discs in the library: a DVD or a Blu-ray as a folder of files, or
+//! a DVD as an image.
 //! Each player wants to be told in its own way which part of it to open.
 
 use std::path::{Path, PathBuf};
@@ -12,9 +13,13 @@ pub enum Kind {
 #[derive(Debug, PartialEq)]
 pub struct Disc {
     pub kind: Kind,
-    /// Holds VIDEO_TS.IFO for a DVD, and is BDMV for a Blu-ray.
+    /// Holds VIDEO_TS.IFO for a DVD, and is BDMV for a Blu-ray. The file itself for
+    /// an image, which VLC opens like a folder. Other players get the drive that it
+    /// is opened as; see image.rs.
     pub folder: PathBuf,
 }
+
+pub use crate::disc::is_image;
 
 impl Disc {
     /// The library names a disc by its folder, `VIDEO_TS` or `BDMV`. A DVD
@@ -27,6 +32,8 @@ impl Disc {
             (Kind::Dvd, path.parent()?)
         } else if name.eq_ignore_ascii_case("BDMV") {
             (Kind::BluRay, path)
+        } else if is_image(name) {
+            (Kind::Dvd, path)
         } else {
             return None;
         };
@@ -89,6 +96,8 @@ mod tests {
             Disc::of(&movie.join("BDMV")).map(|disc| disc.first_file()),
             Some(movie.join("BDMV").join("index.bdmv"))
         );
+        let image = movie.join("Up.ISO");
+        assert_eq!(Disc::of(&image), dvd(image.clone()));
         for other in ["Up.mkv", "VTS_01_0.IFO", "VIDEO_TS.mkv", "index.bdmv"] {
             assert_eq!(Disc::of(&movie.join(other)), None, "{other}");
         }

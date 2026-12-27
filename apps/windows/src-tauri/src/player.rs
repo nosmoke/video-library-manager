@@ -2,6 +2,7 @@
 //! it was watched until the player closes.
 
 mod disc;
+mod image;
 pub mod locate;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod mpc;
@@ -168,6 +169,12 @@ fn wait(mut child: Child) -> Report {
     }
 }
 
+/// Whether Windows has to open an image as a drive first. Only VLC surely opens one by itself.
+fn image_to_open(kind: Kind, file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default();
+    kind != Kind::Vlc && disc::is_image(&name.to_string_lossy())
+}
+
 /// Starts the player on a thread of its own and reports twice: when it has
 /// started, and when it has closed.
 fn open_player(
@@ -180,6 +187,15 @@ fn open_player(
     let (started, has_started) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let kind = Kind::of(&program);
+        let image = match image_to_open(kind, &file).then(|| image::Image::open(&file)) {
+            Some(Err(error)) => {
+                let _ = started.send(Err(PlayError::new("image-failed", error)));
+                return;
+            }
+            Some(Ok(image)) => Some(image),
+            None => None,
+        };
+        let file = image.as_ref().map_or(file, |image| image.folder().into());
         let is_dvd = Disc::of(&file).is_some_and(|disc| disc.kind == disc::Kind::Dvd);
         let listener = (kind == Kind::Mpc)
             .then(|| mpc::Listener::open(is_dvd))
@@ -194,10 +210,15 @@ fn open_player(
             }
             Ok(child) => {
                 let _ = started.send(Ok(()));
-                ended(match listener {
+                let report = match listener {
                     Some(listener) => listener.follow(child),
                     None => wait(child),
-                });
+                };
+                if let Some(image) = image {
+                    // Another window may play it now.
+                    image.close(report.handed_over);
+                }
+                ended(report);
             }
         }
     });
@@ -208,7 +229,7 @@ fn open_player(
 
 #[derive(Debug, Serialize)]
 pub struct PlayError {
-    /// `folder-unreachable`, `file-missing`, `player-missing` or `start-failed`.
+    /// `folder-unreachable`, `file-missing`, `player-missing`, `image-failed` or `start-failed`.
     code: &'static str,
     detail: String,
 }
@@ -313,7 +334,9 @@ pub async fn play_video(
     let handle = app.clone();
     // An unreachable share can take many seconds to answer.
     let started = tauri::async_runtime::spawn_blocking(move || {
-        if !Disc::of(&file).map_or_else(|| file.is_file(), |disc| disc.first_file().is_file()) {
+        let is_there =
+            file.is_file() || Disc::of(&file).is_some_and(|disc| disc.first_file().is_file());
+        if !is_there {
             return Err(if folder.is_dir() {
                 PlayError::new("file-missing", file.display())
             } else {
@@ -451,6 +474,19 @@ mod tests {
             texts(arguments(Kind::Vlc, &[], &dvd, None, Some(60.0))),
             ["--no-one-instance", "dvd:///movies/Up%201/VIDEO_TS"]
         );
+    }
+
+    #[test]
+    fn only_vlc_opens_an_image_by_itself() {
+        let image = Path::new("movies").join("Up 1.iso");
+        assert_eq!(
+            texts(arguments(Kind::Vlc, &[], &image, None, Some(60.0))),
+            ["--no-one-instance", "dvd:///movies/Up%201.iso"]
+        );
+        assert!(!image_to_open(Kind::Vlc, &image));
+        assert!(image_to_open(Kind::Mpc, &image));
+        assert!(image_to_open(Kind::Other, &image));
+        assert!(!image_to_open(Kind::Mpc, Path::new("Up.mkv")));
     }
 
     #[test]
