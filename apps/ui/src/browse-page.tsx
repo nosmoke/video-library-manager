@@ -153,7 +153,12 @@ export function BrowsePage({ route: opened }: { route: Route }) {
     () => (canJump ? jumpsFor(shown, sort, descending, colors) : []),
     [canJump, shown, sort, descending, colors],
   );
-  const genres = useMemo(() => commonGenres(pool), [pool]);
+  const common = useMemo(() => commonGenres(pool), [pool]);
+  // Genres narrow the results together, so one that no result has would leave nothing.
+  const genres = useMemo(
+    () => common.filter((genre) => items.some((item) => item.genres.includes(genre))),
+    [common, items],
+  );
   const quick = [
     ...(facets.some(({ id }) => id === "watched") ? [["watched", "Not watched"] as const] : []),
     ...genres.map((genre) => ["genre", genre] as const),
