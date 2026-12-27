@@ -303,6 +303,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   do films made mostly of a band performing or rehearsing. A feature film that tells a story stays in
   Movies, even one full of music. Claude tells them apart from the file and folder names, and a person can
   move any movie by hand, which is never undone.
+- Since 0.9.66, a concert without a performer gets one, such as a movie that a person moved. Claude is asked
+  once on each PC, from the names of the file and its folder, and the title when it may see that. It names none
+  for a festival. Claude is not asked about discs, so for a concert that is only on disc, the app looks in the
+  title for a performer of the library, somebody in the cast, or what is before "Live".
 - Musicals on a stage have a section of their own since 0.9.45, Staged musicals. They were with the concerts from
   0.9.21 on, and the app looks through the movies and concerts once more to move them. A musical in a concert
   hall or live for television is one too. The movie version of a musical stays in Movies. The limits of a

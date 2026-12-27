@@ -665,6 +665,22 @@ test("a movie becomes a concert, and Claude changes nothing that a person decide
   expect(await entry()).toMatchObject({ isConcert: true, performer: "Ada Reed" });
 }); // prettier-ignore
 
+test("a concert that a person moved gets a performer, and keeps the one it has", async () => {
+  const add = (id: string, fields: object) =>
+    setDoc(ref("titles", id), titleSchema.parse({ ...title, kind: "movie", performer: null, ...fields }));
+  const userFields = ["isConcert", "isMusical"];
+  await add("c", { isConcert: true, userFields });
+  await add("known", { isConcert: true, performer: "Ada Reed" });
+  await add("film", { isConcert: false });
+  await save.savePerformers(store, new Map(["c", "known", "film", "gone"].map((id) => [id, "The Lanterns"])), 9);
+  expect(await read("titles", "c")).toMatchObject({ performer: "The Lanterns", isConcert: true, userFields, updatedAt: 9 });
+  expect(unpackTitle(await titleEntry("c"))).toMatchObject({ performer: "The Lanterns", isConcert: true });
+  expect(await read("titles", "known")).toMatchObject({ performer: "Ada Reed" });
+  expect(unpackTitle(await titleEntry("known"))).toMatchObject({ performer: "Ada Reed" });
+  expect(await read("titles", "film")).toMatchObject({ performer: null });
+  expect(await read("titles", "gone")).toBeUndefined();
+}); // prettier-ignore
+
 test("a concert becomes a staged musical, unless a person decided", async () => {
   const entry = async () => unpackTitle(await titleEntry("c"));
   const place = (id: string, where: "movies" | "concerts" | "musicals", by: "user" | "claude") =>

@@ -8,12 +8,16 @@ import {
   RETRY_INSTRUCTIONS,
   RETRY_JSON_SCHEMA,
   WEB_SERIES_JSON_SCHEMA,
+  PERFORMER_INSTRUCTIONS,
+  PERFORMERS_JSON_SCHEMA,
   concertsQuestion,
+  performersQuestion,
   questionFor,
   retryQuestionFor,
   readAnswers,
   pagesQuestion,
   readConcerts,
+  readPerformers,
   readPages,
   readWebSeries,
   webSeriesInstructions,
@@ -21,6 +25,7 @@ import {
   withKnownWebSeries,
   type Answer,
   type FoundConcert,
+  type UnnamedConcert,
   type NamedTitle,
   type QuestionItem,
   type Retry,
@@ -98,6 +103,15 @@ export async function askConcerts(paths: string[]): Promise<FoundConcert[]> {
   const concerts = readConcerts(output, paths.length);
   if (!concerts) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
   return concerts;
+}
+
+/** Asks whose concerts these are. */
+export async function askPerformers(concerts: UnnamedConcert[]): Promise<(string | null)[]> {
+  const question = performersQuestion(concerts);
+  const output = await ask(PERFORMER_INSTRUCTIONS, PERFORMERS_JSON_SCHEMA, question);
+  const performers = readPerformers(output, concerts.length);
+  if (!performers) throw new IdentifyError("failed", "Claude Code gave an unexpected answer.");
+  return performers;
 }
 
 /** Searches the web for pages with the posters of these titles. */

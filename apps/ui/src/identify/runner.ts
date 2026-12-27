@@ -49,6 +49,7 @@ import {
   type EpisodeInfo,
   type FileEntry,
   type FoundConcert,
+  type UnnamedConcert,
   type FilmList,
   type Looked,
   type QuestionItem,
@@ -64,6 +65,8 @@ import {
   type WebGroup,
   type Youtube,
   CONCERTS_PER_QUESTION,
+  PERFORMERS_PER_QUESTION,
+  performerInName,
   WEB_ENTRIES_PER_QUESTION,
   REVIEW_BELOW,
   namedPath,
@@ -163,6 +166,11 @@ export interface Backend {
   placeMovies(
     movies: ReadonlyMap<string, { place: MoviePlace; performer: string | null }>,
   ): Promise<void>;
+  /** Whose concerts these are, or null for one without a main performer. */
+  askPerformers(concerts: UnnamedConcert[]): Promise<(string | null)[]>;
+  savePerformers(performers: ReadonlyMap<string, string>): Promise<void>;
+  /** Concerts without a main performer, so that this PC asks about each only once. */
+  noPerformer: { has(titleId: string): boolean; add(titleId: string): void };
   /** Remembers, for every device, that all movies were looked through. */
   concertsChecked(): Promise<void>;
   /** Gives series that are in the library their English names, by what TMDB calls them. */
@@ -637,6 +645,47 @@ export function concertCandidates(library: LibraryIndex): [string, FileEntry][] 
   return [...found].toSorted(([, a], [, b]) => (a.path < b.path ? -1 : 1));
 }
 
+/**
+ * The concerts that nobody named a performer for: those with a video, by title, and the performers
+ * of those that are only on disc, which their names give.
+ */
+export function performersWanted(
+  library: LibraryIndex,
+  skip: Backend["noPerformer"],
+): { ask: [string, FileEntry][]; named: [string, string][] } {
+  const open = [...library.titles].filter(
+    ([id, title]) =>
+      title.kind === "movie" &&
+      title.isConcert &&
+      !title.isMusical &&
+      !title.performer &&
+      !skip.has(id),
+  );
+  if (open.length === 0) return { ask: [], named: [] };
+  const wanted = new Set(open.map(([id]) => id));
+  const onDisk = new Set<string>();
+  const videos = new Map<string, FileEntry>();
+  for (const [id, file] of library.files) {
+    if (!file.titleId || !wanted.has(file.titleId)) continue;
+    onDisk.add(file.titleId);
+    if (file.role !== "main" || library.ignored.has(id)) continue;
+    const known = videos.get(file.titleId);
+    if (!known || file.path < known.path) videos.set(file.titleId, file);
+  }
+  const known = new Set(
+    [...library.titles.values()].flatMap(({ kind, isConcert, performer }) =>
+      performer && (kind === "music-video" || isConcert) ? [performer] : [],
+    ),
+  );
+  return {
+    ask: [...videos].toSorted(([, a], [, b]) => (a.path < b.path ? -1 : 1)),
+    named: open.flatMap(([id, title]): [string, string][] => {
+      const performer = onDisk.has(id) ? null : performerInName(title, known);
+      return performer ? [[id, performer]] : [];
+    }),
+  };
+}
+
 const rank = (file: FileEntry) => `${file.role === "main" ? 0 : 1}${file.path}`;
 
 export class Runner {
@@ -665,6 +714,8 @@ export class Runner {
   readonly #fromDiscs = new Set<string>();
   /** And for the songs of music videos. */
   readonly #sung = new Set<string>();
+  /** And for the performers of concerts. */
+  readonly #performed = new Set<string>();
   /** When covers were out of reach. */
   #noCovers = 0;
   /** The same for the songs of albums, and what was checked in each folder. */
@@ -735,6 +786,7 @@ export class Runner {
     this.#renewed.clear();
     this.#fromDiscs.clear();
     this.#sung.clear();
+    this.#performed.clear();
     this.#noCovers = 0;
     this.#noAlbums = 0;
     this.#checkedAlbums.clear();
@@ -825,6 +877,7 @@ export class Runner {
       this.#wantedFromDiscs(library).length > 0 ||
       this.#wantedFilms(library).length > 0 ||
       songsWanted(library).some((id) => !this.#sung.has(id)) ||
+      this.#hasUnnamed(library, backend) ||
       this.#wantedAlbums(library).fetch.length > 0 ||
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       this.#wantedTrailers(library, backend).fetch.length > 0 ||
@@ -990,6 +1043,7 @@ export class Runner {
     if (settings.groupWebSeries)
       await update(() => this.#groupWebSeries(backend, settings, active));
     if (settings.findConcerts) await update(() => this.#findConcerts(backend, active));
+    await update(() => this.#findPerformers(backend, settings, active));
     if (settings.findNames) await update(() => this.#findNames(backend, settings, active));
     if (settings.findCovers) await update(() => this.#findCovers(backend, active));
     await update(() => this.#findSongs(backend, active));
@@ -1177,6 +1231,62 @@ export class Runner {
       this.#set({ done: i + part.length });
     }
     await backend.concertsChecked();
+  }
+
+  #wantedPerformers(library: LibraryIndex, backend: Backend) {
+    const { ask, named } = performersWanted(library, backend.noPerformer);
+    const isOpen = ([id]: [string, unknown]) => !this.#performed.has(id);
+    return { ask: ask.filter(isOpen), named: named.filter(isOpen) };
+  }
+
+  #hasUnnamed(library: LibraryIndex, backend: Backend): boolean {
+    const { ask, named } = this.#wantedPerformers(library, backend);
+    return ask.length + named.length > 0;
+  }
+
+  /**
+   * Says whose concerts those are that have no performer, because a person moved them there or they
+   * are only on disc. Claude is not asked about discs.
+   */
+  async #findPerformers(
+    backend: Backend,
+    { sources }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    const { ask, named } = this.#wantedPerformers(library, backend);
+    if (ask.length + named.length === 0) return;
+    this.#set({ working: "grouping", done: 0, total: ask.length + named.length });
+    const save = async (performers: [string, string][]) => {
+      await backend.savePerformers(new Map(performers));
+      for (const [id] of performers) this.#performed.add(id);
+    };
+    for (const part of inParts(named, PERFORMERS_PER_QUESTION)) {
+      if (!active()) return;
+      this.#needRoom(part.length + 32, part.length);
+      await save(part);
+    }
+    if (ask.length === 0) return;
+    const roots = await backend.rootNames();
+    let done = named.length;
+    for (const part of inParts(ask, PERFORMERS_PER_QUESTION)) {
+      if (!active()) return;
+      this.#needRoom(part.length + 32, part.length);
+      const found = await backend.askPerformers(
+        part.map(([id, { rootId, path }]) => {
+          const { name, year } = library.titles.get(id)!;
+          return {
+            path: [roots.get(rootId) ?? "Library", namedPath(path)].filter(Boolean).join("/"),
+            ...(sources.tmdbForClaude ? { title: name, ...(year === null ? {} : { year }) } : {}),
+          };
+        }),
+      );
+      if (this.#backend !== backend || !active()) return;
+      await save(part.flatMap(([id], n) => (found[n] ? [[id, found[n]]] : [])));
+      for (const [n, [id]] of part.entries()) if (!found[n]) backend.noPerformer.add(id);
+      done += part.length;
+      this.#set({ done });
+    }
   }
 
   /**
