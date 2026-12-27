@@ -96,7 +96,7 @@ mod windows {
             })?;
             let handle = Handle(handle);
             // SAFETY: the handle is open, and the other values may be missing.
-            let attached = check(unsafe {
+            check(unsafe {
                 AttachVirtualDisk(
                     handle.0,
                     ptr::null_mut(),
@@ -105,9 +105,8 @@ mod windows {
                     ptr::null(),
                     ptr::null(),
                 )
-            });
-            // Attaching fails when the person has opened the image already. It has a drive then.
-            let device = device(&handle).map_err(|error| attached.err().unwrap_or(error))?;
+            })?;
+            let device = device(&handle)?;
             let since = Instant::now();
             loop {
                 if let Some(folder) = dvd_on(&device) {
@@ -191,9 +190,10 @@ mod windows {
             let start = image.folder().join("VIDEO_TS.IFO");
             assert!(fs::read(&start).unwrap().starts_with(b"DVDVIDEO-VMG"));
 
-            // A second player, or File Explorer, has it open too.
+            // A second player gets a drive of its own.
             let second = Image::open(&path).unwrap();
-            assert_eq!(second.folder(), image.folder());
+            assert_ne!(second.folder(), image.folder());
+            assert!(second.folder().join("VIDEO_TS.IFO").is_file());
             drop(second);
             assert!(start.is_file());
 
