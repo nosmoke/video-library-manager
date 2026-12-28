@@ -43,7 +43,7 @@ import { ChoosingPosters } from "./poster.tsx";
 import { usePosterHues } from "./poster-colors.ts";
 import { Rail } from "./rail.tsx";
 import { useWholeLibrary } from "./library-index.ts";
-import { videosOf } from "./ignored.ts";
+import { shownVideosOf } from "./ignored.ts";
 import { RateTitles } from "./rating.tsx";
 import { recall, remember } from "./remembered.ts";
 import { href, replace, type Route } from "./route.ts";
@@ -438,7 +438,7 @@ function Chosen({ items, onClose }: { items: Item[]; onClose: () => void }) {
       <button
         className="primary"
         disabled={!items.some(({ owned }) => owned)}
-        onClick={() => startGrouping(items.flatMap(({ target }) => videosOf(target, whole)))}
+        onClick={() => startGrouping(items.flatMap(({ target }) => shownVideosOf(target, whole)))}
       >
         Group into a series…
       </button>

@@ -65,7 +65,7 @@ const library = (
     trailers: new Map(),
     ignored: new Set(ignored),
     languages: ["en", "he"],
-    ignoredMarks: { files: {}, folders: [], kept: {} },
+    ignoredMarks: { files: {}, folders: [], kept: {}, dismissed: {} },
   }) as LibraryIndex;
 
 const movie = (name: string): Answer => ({

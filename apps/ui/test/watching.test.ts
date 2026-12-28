@@ -34,6 +34,7 @@ const {
   isPartWatched,
   isStarted,
   isWatched,
+  nextOf,
   resumeWatching,
   stoppedIn,
 } = await import("../src/watching.ts");
@@ -70,7 +71,7 @@ const library: LibraryIndex = {
   albums: new Map(),
   trailers: new Map(),
   ignored: new Set(),
-  ignoredMarks: { files: {}, folders: [], kept: {} },
+  ignoredMarks: { files: {}, folders: [], kept: {}, dismissed: {} },
   languages: ["en", "he"],
 };
 const items = (all: Record<string, Record<string, number>>): ProfileItems =>
@@ -421,6 +422,29 @@ test("a series on disc is continued, with or without videos", () => {
   // What is ignored is not next, also when a disc has it.
   const hidden = { ...mixed, ignored: new Set(["v12"]) };
   expect(next(hidden, [1, 2], { s1e1: 5 })).toEqual({ season: 2, episode: 1 });
+});
+
+test("an ignored episode is not said to be missing", () => {
+  const video = (episode: number) =>
+    [`v${episode}`, file({ titleId: "box", season: 1, episode })] as const;
+  const target = { type: "title", id: "box" } as const;
+  // With a list of the episodes, and without one, where the numbers tell.
+  const listed = [1, 2, 3].map((episode) => ({ season: 1, episode, airDate: "2001-01-01" }));
+  for (const episodes of [listed, undefined]) {
+    const box: LibraryIndex = {
+      ...library,
+      titles: new Map([["box", title("series", "Box")]]),
+      files: new Map([video(1), video(2), video(3)]),
+      ignored: new Set(["v2"]),
+    };
+    const next = (from: LibraryIndex, watched: Record<string, number>) =>
+      nextOf(from, items({ title_box: watched }), target, noDiscs, episodes);
+    expect(next(box, { s1e1: 5 })).toMatchObject({ state: "play", fileId: "v3", gaps: [] });
+    const last = { ...box, ignored: new Set(["v3"]) };
+    expect(next(last, { s1e2: 5 })).toEqual({ state: "finished" });
+    // One that was watched before it was ignored still counts, where a list knows it.
+    if (episodes) expect(next(box, { s1e2: 5 })).toMatchObject({ fileId: "v3" });
+  }
 });
 
 test("a video that is watched together is played for everyone", async () => {

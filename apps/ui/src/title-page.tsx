@@ -55,7 +55,7 @@ import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { WhoSeesThis } from "./limits.tsx";
 import { SeriesNote, TvdbCredit } from "./releases.tsx";
 import { formatDay, formatPartialDay, formatDuration, plural } from "./text.ts";
-import { toggleIgnored, videosOf } from "./ignored.ts";
+import { dismissIgnored, toggleIgnored, videosOf } from "./ignored.ts";
 import { ICONS } from "./icons.ts";
 import { PictureButton } from "./identify/change-picture.tsx";
 import { placeMovies, setWebSeries, type MoviePlace } from "./identify/save.ts";
@@ -162,7 +162,7 @@ function IgnoredItem({ target, route }: { target: ItemTarget; route: Route }) {
 function Details({ item, route }: { item: Item; route: Route }) {
   const isEdited = useEditButtons(route);
   const library = useLibrary();
-  const { files: allFiles, ignored } = library;
+  const { files: allFiles, ignored, ignoredMarks } = library;
   const ignoredCount = useMemo(
     () => videosOf(item.target, library).filter((id) => ignored.has(id)).length,
     [item, library, ignored],
@@ -311,11 +311,20 @@ function Details({ item, route }: { item: Item; route: Route }) {
         </header>
         {isSeries && <SeriesNote item={item} isEnded={record?.isEnded ?? false} />}
         <People item={item} song={song} />
-        {ignoredCount > 0 && (
-          <p className="remark">
-            {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
-            <a href={href("ignored")}>ignored</a>.
-          </p>
+        {ignoredCount > 0 && !ignoredMarks.dismissed[item.target.id] && (
+          <div className="remark with-close">
+            <p>
+              {plural(ignoredCount, "video")} of this title {ignoredCount === 1 ? "is" : "are"}{" "}
+              <a href={href("ignored")}>ignored</a>.
+            </p>
+            <button
+              aria-label="Do not show this again for this title"
+              title="Do not show this again for this title"
+              onClick={() => dismissIgnored(library, item.target.id, item.name)}
+            >
+              ✕
+            </button>
+          </div>
         )}
         <PhysicalCopies item={item} isEdited={isEdited} />
         {isSeries ? (
@@ -656,7 +665,6 @@ function Series({
       find && numbered.seasons.length === 0 ? videosByYear(files, youtube!.videos, find) : null,
     [find, numbered, files, youtube],
   );
-  const view = byYear ?? numbered;
   const library = useLibrary();
   // A profile with limits gets no links to what is not in the library.
   const isLimited = useWholeLibrary() !== library;
@@ -676,6 +684,19 @@ function Series({
       return new Set(all.flatMap(([, { path }]) => byYear.placeOf(path) ?? []).map(episodeKey));
     return heldEpisodes(new Map(all)).get(titleId) ?? new Set<string>();
   }, [library, titleId, byYear]);
+  // Once the message about them is dismissed, the page has no trace of the ignored ones.
+  const isDismissed = library.ignoredMarks.dismissed[titleId] === true;
+  const view = useMemo(() => {
+    const all = byYear ?? numbered;
+    if (!isDismissed || ignored.size === 0) return all;
+    const seasons = all.seasons
+      .map((each) => ({
+        ...each,
+        episodes: each.episodes.filter((one) => isHere(one) || !ignored.has(episodeKey(one))),
+      }))
+      .filter((each) => each.episodes.length > 0 || each.extras.length > 0);
+    return { ...all, seasons };
+  }, [byYear, numbered, isDismissed, ignored]);
   const episodes = view.seasons.flatMap((each) => each.episodes);
   // With all of them or none, there is nothing to choose.
   const isPartial = episodes.some(isHere) && !episodes.every(isHere);
@@ -730,6 +751,7 @@ function Series({
           season={season}
           notOut={notOut}
           ignored={ignored}
+          isDismissed={isDismissed}
           isOnDisc={physical?.seasons.includes(season.season) ?? false}
           canMarkAbsent={
             byYear === null &&
@@ -787,6 +809,7 @@ function Series({
   );
 }
 
+const IGNORED = "Ignored";
 const NOT_HERE = "Not in your library";
 
 function Season({
@@ -795,6 +818,7 @@ function Season({
   season,
   notOut,
   ignored,
+  isDismissed,
   isOnDisc,
   canMarkAbsent,
   onlyOwned,
@@ -808,6 +832,8 @@ function Season({
   /** By episodeKey, as is the next. */
   notOut: ReadonlySet<string>;
   ignored: ReadonlySet<string>;
+  /** Whether nothing may say that an episode is ignored. One with extras is still listed. */
+  isDismissed: boolean;
   /** Whether a DVD or Blu-ray has this season. */
   isOnDisc: boolean;
   /**
@@ -829,7 +855,7 @@ function Season({
   const absence = (episode: SeriesEpisode) => {
     const { info, files } = episode;
     if (files.length > 0) return null;
-    if (ignored.has(episodeKey(episode))) return "Ignored";
+    if (ignored.has(episodeKey(episode))) return IGNORED;
     const isLater = notOut.has(episodeKey(episode)) || (info?.airDate ?? "") > today;
     return isLater ? "Not out yet" : isOnDisc ? "On disc" : NOT_HERE;
   };
@@ -878,7 +904,7 @@ function Season({
             <Episode
               key={episode.videoId ?? episode.episode}
               episode={episode}
-              absence={absence(episode)}
+              absence={isDismissed && absence(episode) === IGNORED ? null : absence(episode)}
               target={target}
               seriesNames={seriesNames}
               markKey={markKeyOf(episode)}
