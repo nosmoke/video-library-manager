@@ -199,6 +199,11 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   Discs. Hiding Missing also hides "Just out and coming up" on Home.
 - The shortcut of a hidden category does nothing, and is not in the list of shortcuts. The Settings keep it, so
   that its keys are not given to something else.
+- Since 1.0.2, a full page asks who is watching at each start of the Windows app and each time the website is
+  opened, also with a single profile, and nothing of the library is shown before. The last profile on the device
+  is only where the keys start. Loading the page again keeps the profile, and so does moving between pages. Signing
+  out, or deleting the profile in use, asks again. Scans go on while the page waits. Only About can be opened without choosing.
+- Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with

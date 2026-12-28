@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OWNER, clearDatabase, signIn } from "./emulator.ts";
+import { OWNER, clearDatabase, enter, signIn } from "./emulator.ts";
 import { openPage } from "./library.ts";
 import { standInForNative } from "./native-stand-in.ts";
 
@@ -136,6 +136,8 @@ test("a clock in the middle of the top bar tells the time in full screen", async
   has24Hours = false;
   await page.setViewportSize({ width: 1280, height: 700 });
   await page.reload();
+  // The clock of the test hides that this is only a reload.
+  await enter(page);
   await expect(clock).toHaveText("9:05 PM");
   // The taskbar has the time otherwise.
   await button(page, "Leave full screen").click();

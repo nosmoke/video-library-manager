@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { titleSchema, fileSchema } from "@vlm/core";
-import { OWNER, clearDatabase, list, ownerId, signInHere } from "./emulator.ts";
+import { OWNER, clearDatabase, enter, list, ownerId, signInHere } from "./emulator.ts";
 import { fill, openPage, write } from "./library.ts";
 
 /** The PIN, and what is hidden without it. The other tests start with editing on. */
@@ -162,6 +162,8 @@ test("editing goes off by itself when nobody uses the app", async ({ page }) => 
   await page.clock.install();
   await page.goto("/#/title/lantern");
   await page.reload();
+  // The clock of the test hides that this is only a reload.
+  await enter(page);
   await button(page, "Edit").click();
   await choosePin(page, "2468");
   await expect(button(page, "Turn off editing")).toBeVisible();

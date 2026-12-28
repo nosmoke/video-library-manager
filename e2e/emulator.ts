@@ -61,8 +61,23 @@ export async function signIn(page: Page, email: string) {
   await signInHere(page, email);
 }
 
-/** Signs in on the page that is open. */
+/** Signs in on the page that is open, and goes on as the first profile. */
 export async function signInHere(page: Page, email: string) {
+  await signInOnly(page, email);
+  if (email === OWNER) await enter(page);
+}
+
+/** Chooses a profile on the page that every start begins with, the last one or the one named. */
+export async function enter(page: Page, name?: string) {
+  const choices = page.locator(".who li button");
+  // The first use of a database that has just started can be slow, above all on Windows.
+  await expect(choices.first()).toBeVisible({ timeout: 20_000 });
+  await (name === undefined ? choices.first() : choices.filter({ hasText: name })).click();
+  await expect(page.locator(".who")).toHaveCount(0);
+}
+
+/** Signs in, and leaves the choice of a profile open. */
+export async function signInOnly(page: Page, email: string) {
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   await page.evaluate(
     (address) =>

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { episodeOutline, fileSchema, titleSchema, type FilmList } from "@vlm/core";
-import { clearDatabase } from "./emulator.ts";
+import { clearDatabase, enter } from "./emulator.ts";
 import { fill, openLibrary, write } from "./library.ts";
 
 /** What is missing from series and film series, and what comes out later. */
@@ -199,11 +199,9 @@ test("a limited profile sees no movies whose rating is not known", async ({ page
       updatedAt: 0,
     },
   });
-  await page.evaluate(
-    (key) => localStorage.setItem(key, "kids"),
-    `vlm.profile.${library.split("/")[1]}`,
-  );
-  await page.reload();
+  await page.goto("about:blank");
+  await page.goto("/#/missing");
+  await enter(page, "Kids");
   await expect(page.getByRole("heading", { name: "Missing and upcoming" })).toBeVisible();
   await expect(line(page, "The Harbor").first()).toBeVisible();
   await expect(line(page, "Lantern Forever")).toBeHidden();

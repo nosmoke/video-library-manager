@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { enter } from "./emulator.ts";
 import {
   episodeListSchema,
   fileSchema,
@@ -95,6 +96,7 @@ async function openReview(page: Page, { files, titles, episodes = {} }: Library 
     type Test = { signInForTest(a: string): Promise<{ user: { uid: string } }> };
     return (await (window as unknown as Test).signInForTest(email)).user.uid;
   }, OWNER);
+  await enter(page);
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
 
   await write(`libraries/${uid}/settings/shared`, { tmdbKey: "0".repeat(32) });

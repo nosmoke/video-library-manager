@@ -275,6 +275,8 @@ test("the arrow keys reach everything on every page", async ({ page }) => {
     ),
     ..."this-pc backup usage settings about".split(" "),
   ];
+  // The poster under the mouse is larger, and must not be passed by.
+  await page.mouse.move(640, 432);
   const missed: Record<string, string[]> = {};
   for (const address of addresses) {
     await go(page, address);
