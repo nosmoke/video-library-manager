@@ -133,6 +133,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   where a button opens the folder.
 - An extra that is about one episode is listed under that episode, and not with those of the season. Since 0.9.69,
   it has a label that says what it is, because it looked like a copy of the episode.
+- Since 0.9.70, at most three subtitles of a video are shown, those in the languages a person knows first. A
+  button says how many more there are, and shows all of them when the mouse is over it or when it is pressed.
 - The app never renames, moves or changes video files. It writes one hidden marker file into each
   library folder, and only from a PC that may write there.
 - A DVD folder (`VIDEO_TS`) or Blu-ray folder (`BDMV`) is one video with the name of the folder it is

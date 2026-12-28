@@ -386,6 +386,79 @@ test("an extra of an episode says what it is", async ({ page, isMobile }) => {
     });
 });
 
+test("many subtitles are cut to three, with a sign that shows them all", async ({
+  page,
+  isMobile,
+}) => {
+  const library = await openLibrary(page);
+  const subtitles = (languages: string[]) => ({
+    subtitles: languages.map((language) => ({
+      language, format: "SRT", title: null, forced: false, hearingImpaired: false, file: null,
+    })),
+  }); // prettier-ignore
+  const file = (episode: number, fields: object) =>
+    fileSchema.parse({
+      rootId: "root", path: `Harbor/Harbor 1x0${episode}.mkv`, titleId: "harbor", type: "episode",
+      size: 1, modifiedAt: 1, fingerprint: `${episode}`, addedAt: 1, updatedAt: 1,
+      identifiedBy: "claude", confidence: 1, durationSeconds: 1994, height: 1080, season: 1, episode,
+      audio: [{ language: "en", channels: 6 }], ...fields,
+    }); // prettier-ignore
+  const many = ["ar", "da", "nl", "en", "fi", "fr", "de", "he", "it", "no", "es", "sv"];
+  const files = new Map([
+    ["many", file(1, subtitles(many))],
+    ["few", file(2, subtitles(["da", "en", "fr"]))],
+  ]);
+  const titles = new Map([
+    [
+      "harbor",
+      titleSchema.parse({ kind: "series", name: "Harbor", source: "claude", createdAt: 1, updatedAt: 1 }),
+    ],
+  ]); // prettier-ignore
+  await fill(library, { titles, files, episodes: new Map() }, titles.keys());
+  await write({ [`${library}/settings/shared`]: { knownLanguages: ["en", "he"] } });
+  await page.goto("/#/title/harbor");
+
+  const groups = page.locator(".episodes").getByRole("group", { name: "Subtitles" });
+  // Those in known languages come first.
+  await expect(groups).toHaveText(["EnglishHebrewArabic+9", "EnglishDanishFrench"]);
+  const more = groups.getByRole("button", { name: "+9, show all 12 subtitles" });
+  const all = page.getByRole("list", { name: "All subtitles" });
+  await expect(all).toHaveCount(0);
+
+  if (isMobile) {
+    await more.tap();
+  } else {
+    await more.hover();
+    await expect(all.getByRole("listitem")).toHaveCount(12);
+    // A click does not close what the mouse has opened, and the list itself can be pointed at.
+    await more.click();
+    await expect(all).toBeVisible();
+    await all.getByText("Swedish").hover();
+  }
+  await expect(all.getByRole("listitem")).toHaveCount(12);
+  await expect(all.getByText("Swedish")).toBeInViewport();
+  if (process.env.VLM_SCREENSHOTS)
+    await page.screenshot({
+      path: `${process.env.VLM_SCREENSHOTS}/subtitles-${isMobile ? "phone" : "desktop"}.png`,
+    });
+  if (isMobile) await more.tap();
+  else await page.mouse.move(0, 0);
+  await expect(all).toHaveCount(0);
+
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(all).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(all).toHaveCount(0);
+
+  await page.goto("/#/files");
+  const row = page.locator('[data-target="file_many"]');
+  await expect(row).toContainText("Audio: English 5.1 · Subtitles: English, Hebrew, Arabic +9");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    page.viewportSize()!.width,
+  );
+});
+
 test("something that is gone says so", async ({ page }) => {
   await open(page, "title/unknown");
   await expect(heading(page, "Not in your library")).toBeVisible();

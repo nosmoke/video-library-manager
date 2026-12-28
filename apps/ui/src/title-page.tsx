@@ -18,7 +18,6 @@ import {
   seriesView,
   episodeName,
   targetKey,
-  trackNames,
   videoFinder,
   videoName,
   videosByYear,
@@ -77,6 +76,7 @@ import {
   SeasonActions,
 } from "./watching-parts.tsx";
 import { useWantedEpisode, withoutEpisode, type Wanted } from "./wanted-episode.ts";
+import { MoreSubtitles, SHOWN_SUBTITLES, useTrackNames } from "./track-names.tsx";
 import { YoutubeTrailer } from "./trailer.tsx";
 import { YoutubeButton } from "./youtube-dialog.tsx";
 
@@ -574,20 +574,21 @@ const FilePath = ({ path }: { path: string }) => (
 
 /** The audio and subtitles of one file. What is not known is left out. */
 function Tracks({ file }: { file: CatalogFile }) {
-  const { audio, subtitles } = trackNames(file);
+  const { audio, subtitles } = useTrackNames(file);
   const kinds = [
-    ["Audio", ICONS.audio, audio, "No audio"],
-    ["Subtitles", ICONS.subtitles, subtitles, "No subtitles"],
+    ["Audio", ICONS.audio, audio, audio, "No audio"],
+    ["Subtitles", ICONS.subtitles, subtitles, subtitles?.slice(0, SHOWN_SUBTITLES), "No subtitles"],
   ] as const;
   return (
     (audio || subtitles) && (
       <span className="tracks">
         {kinds.map(
-          ([label, icon, names, none]) =>
+          ([label, icon, names, shown, none]) =>
             names && (
               <span key={label} role="group" aria-label={label} title={label}>
                 <Icon path={icon} />
-                {names.length > 0 ? names.map((name) => <span key={name}>{name}</span>) : none}
+                {names.length > 0 ? shown!.map((name) => <span key={name}>{name}</span>) : none}
+                {names === subtitles && <MoreSubtitles names={names} />}
               </span>
             ),
         )}
