@@ -18,7 +18,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
-| `profiles/{id}`                | A person's name, color, limits and hidden categories                                                |
+| `profiles/{id}`                | A person's name, color, animal, limits and hidden categories                                        |
 | `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
@@ -192,6 +192,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `editingPin` in `settings/shared` is the PIN that turns on editing, as a salted hash. Null means that
   nobody has chosen one, and the app then asks for one before anything can be edited. It hides screens
   and protects no data: whoever is signed in can still write every record, also with an older app.
+- `idleMinutes` in `settings/shared` is how long nobody uses the app before it leaves the profile and asks
+  who is watching. 0 is never, and without it, it is 120.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that
@@ -331,6 +333,13 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   the same account. Changing the limits needs editing, and so the PIN.
 - Single titles are added to and removed from the lists with `arrayUnion` and `arrayRemove`, so that two
   devices do not undo each other's changes.
+
+## Icon of a profile
+
+- `animal` in a profile is the ID of a silhouette in `apps/ui/src/animals.ts`, shown on the color. Null, or
+  no field, means the first letter of the name, and so does an unknown ID, which a newer version may have
+  saved. Saving the profile keeps such an ID unless another icon is chosen. Apps before 1.0.4 keep the
+  field but show the letter.
 
 ## Categories of a profile
 

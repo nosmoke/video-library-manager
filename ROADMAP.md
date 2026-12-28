@@ -208,7 +208,20 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   opened, also with a single profile, and nothing of the library is shown before. The last profile on the device
   is only where the keys start. Loading the page again keeps the profile, and so does moving between pages. Signing
   out, or deleting the profile in use, asks again. Scans go on while the page waits. Only About can be opened without choosing.
+- Since 1.0.3, a profile can be logged out, from the panel that switches profiles or the command box, and logs out
+  by itself after 2 hours without use. The Settings change that time, for all profiles and devices, or turn it off.
+  A key, a click, a touch, scrolling and another page are use, and so is a video that plays, in a player that the
+  app opened or as a trailer. Moving the mouse alone is not. Logging out leads to the page that asks who is watching,
+  and from there to Home. It also ends editing and watching together. The Google account stays signed in, and scans go on.
+- Since 1.0.5, the wall behind that page has the posters of the profile under the keys or the mouse: what it is in
+  the middle of, what it watched last, and titles of the same genres. Only movies and series with a poster from
+  the web, and nothing that its limits or hidden categories leave out. A profile without enough of them has the
+  drawn wall. The marks of a profile are read when it is highlighted, and later only what changed. On a phone,
+  where nothing is highlighted before a tap, it is the last profile.
 - Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
+- Since 1.0.4, a profile has an animal silhouette as its icon, or the first letter of its name, which stays the
+  default. The 34 animals are from Game-icons.net and Noto Emoji, except the giducat, which is our own. They
+  are part of the app, so they need no connection. Two profiles may have the same one.
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with

@@ -2054,12 +2054,15 @@ details {
   --link: oklch(0.86 0.09 var(--hue));
   --danger-text: #ffb4a8;
   color: var(--text);
-  background:
-    linear-gradient(rgb(13 11 28 / 0.55), rgb(13 11 28 / 0.55)),
-    url("./posters.jpg") 80% 50% / cover #0d0b1c;
   display: grid;
   grid-template-rows: 1fr auto;
   min-height: 100dvh;
+}
+.gate,
+.profile-wall.drawn {
+  background:
+    linear-gradient(rgb(13 11 28 / 0.55), rgb(13 11 28 / 0.55)),
+    url("./posters.jpg") 80% 50% / cover #0d0b1c;
 }
 .gate main {
   align-content: center;
@@ -2078,6 +2081,65 @@ details {
   margin-top: 1.25rem;
 }
 /* Choosing a profile, on the whole screen. */
+.who {
+  isolation: isolate;
+}
+/* The posters of a profile, hung like those in posters.jpg: the wall goes away to the left. */
+.profile-walls {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.profile-wall {
+  position: absolute;
+  inset: 0;
+  background-color: #0d0b1c;
+}
+.hung {
+  position: absolute;
+  inset: 0;
+  perspective: 150vh;
+  perspective-origin: 50% 50%;
+  filter: blur(0.42vh) brightness(0.44) saturate(0.8);
+  mask-image: linear-gradient(to right, transparent 30%, #000 85%);
+}
+.hung > div {
+  position: absolute;
+  top: 50%;
+  right: -4vh;
+  display: grid;
+  grid-template-rows: repeat(3, 30vh);
+  grid-auto-flow: column;
+  gap: 5.5vh 4.5vh;
+  /* The first column is the one on the right. */
+  direction: rtl;
+  transform: translateY(-50%) rotateY(-32deg);
+  transform-origin: 100% 50%;
+}
+.hung img {
+  height: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border: 0.7vh solid #8a6c5e;
+  box-shadow: 0 1.5vh 3vh rgb(0 0 0 / 0.8);
+}
+@media (max-width: 720px) {
+  .hung {
+    mask-image: linear-gradient(to right, transparent, #000 75%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .profile-wall {
+    animation: wall-in 0.9s ease;
+  }
+  @keyframes wall-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
 .who main {
   display: grid;
   justify-items: center;
@@ -2281,6 +2343,11 @@ textarea {
   color: var(--on-accent);
   border-radius: 50%;
 }
+.avatar svg {
+  width: 72%;
+  fill: currentColor;
+  fill-rule: evenodd;
+}
 .profile-button {
   flex: none;
   margin-inline-start: auto;
@@ -2374,6 +2441,14 @@ textarea {
   width: 30px;
   height: 30px;
   border-radius: 50%;
+}
+.profiles .animals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 44px);
+}
+.animals .avatar {
+  width: 34px;
+  height: 34px;
 }
 .color input:checked + span {
   box-shadow:

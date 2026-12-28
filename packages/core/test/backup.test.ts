@@ -295,6 +295,7 @@ test("ignored videos, discs and settings", () => {
     settings: {
       ratingCountry: "IL",
       watchedThreshold: 0.85,
+      idleMinutes: 0,
       webSeriesCheckedAt: 5,
       knownLanguages: ["en", "fr"],
     },
@@ -320,12 +321,20 @@ test("ignored videos, discs and settings", () => {
     ratingCountry: "IL",
     ratingCountryChangedAt: 99,
     knownLanguages: ["en", "fr"],
+    idleMinutes: 0,
   });
   // An empty library needs no second look at titles that were looked through.
   expect(plan(before, {}).settings).toMatchObject({
     webSeriesCheckedAt: 5,
     ratingCountryChangedAt: 0,
   });
+});
+
+test("the animal of a profile comes back too", () => {
+  const backup = save({});
+  backup.profiles.get("p")!.profile.animal = "fox";
+  const { profiles } = planRestore(backup, now({}, backup), { undo: false }, 99);
+  expect(profiles.get("p")).toMatchObject({ name: "Dana", animal: "fox" });
 });
 
 test("the categories that a profile hides come back too", () => {
