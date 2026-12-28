@@ -17,7 +17,7 @@ import {
 } from "./profiles.ts";
 import { href, type Route } from "./route.ts";
 import { StatisticsView, isVisible } from "./statistics-view.tsx";
-import { fileName, itemName, localDay } from "./watching.ts";
+import { fileName, localDay, viewingName } from "./watching.ts";
 import { plural } from "./text.ts";
 import { useCommands } from "./watching-parts.tsx";
 
@@ -194,7 +194,7 @@ function History({ profile }: { profile: ProfileRef }) {
                 file && entry.fileId
                   ? fileName(library, { ...file, id: entry.fileId })
                   : target
-                    ? itemName(library, target)
+                    ? viewingName(library, target, entry.watchKey)
                     : "No longer in the library";
               return (
                 <li key={entry.id} data-target={target ? targetKey(target) : undefined}>

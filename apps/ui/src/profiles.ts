@@ -257,6 +257,8 @@ export interface WatchedSave {
   change: WatchedChange;
   /** What to add to the history, or to take out of it. */
   byHand?: readonly ViewableFile[];
+  /** The same for a change of what has no video here, such as an episode on a disc. */
+  isKeyByHand?: boolean;
 }
 
 /**
@@ -273,10 +275,34 @@ export function saveWatched(saves: readonly WatchedSave[]): Promise<void> {
   return batch.commit();
 }
 
-function addWatched(batch: WriteBatch, { profile, change, byHand = [] }: WatchedSave): void {
+function addWatched(
+  batch: WriteBatch,
+  { profile, change, byHand = [], isKeyByHand = false }: WatchedSave,
+): void {
   if (change.size === 0) return;
   for (const [target, times] of change) mark(batch, profile, target, orDeleted(times));
   const removed = new Set<string>();
+  const add = (
+    id: string,
+    entry: Pick<HistoryEntry, "fileId" | "titleId" | "watchKey">,
+    at: number,
+  ) =>
+    batch.set(doc(historyOf(profile), id), {
+      ...entry,
+      startedAt: at,
+      watchedSeconds: null,
+      completed: true,
+      deviceId: null,
+    } satisfies HistoryEntry);
+  for (const [record, times] of isKeyByHand ? change : []) {
+    const target = parseTargetKey(record);
+    if (!target) continue;
+    const [titleId, fileId] = target.type === "title" ? [target.id, null] : [null, target.id];
+    for (const [key, at] of Object.entries(times)) {
+      if (at === null) removed.add(byHandId(record, key));
+      else add(byHandId(record, key), { fileId, titleId, watchKey: key }, at);
+    }
+  }
   for (const file of byHand) {
     const { target, keys } = marksOf(file);
     const times = change.get(target) ?? {};
@@ -285,15 +311,11 @@ function addWatched(batch: WriteBatch, { profile, change, byHand = [] }: Watched
       removed.add(byHandId(target, handKey(file)));
       if (times[keys[0]!] === null) removed.add(byHandId(target, keys[0]!));
     } else
-      batch.set(doc(historyOf(profile), byHandId(target, handKey(file))), {
-        fileId: file.id,
-        titleId: file.titleId,
-        watchKey: keys[0]!,
-        startedAt: at,
-        watchedSeconds: null,
-        completed: true,
-        deviceId: null,
-      } satisfies HistoryEntry);
+      add(
+        byHandId(target, handKey(file)),
+        { fileId: file.id, titleId: file.titleId, watchKey: keys[0]! },
+        at,
+      );
   }
   for (const id of removed) batch.delete(doc(historyOf(profile), id));
 }

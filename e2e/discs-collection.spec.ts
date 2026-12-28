@@ -271,6 +271,18 @@ test("episodes and seasons on disc are marked as watched, beside those with a vi
   await isOn("Watched Part 2.1", false);
   await button("Undo").click();
   await isOn("Watched Part 2.1", true);
+
+  // Those that were marked one by one are in the history, the latest first.
+  await page.goto("/#/history");
+  const rows = page.locator(".rows li");
+  await expect(rows.locator("bdi")).toHaveText(["The Harbor S2 E2", "The Harbor S2 E1"]);
+  await expect(rows.first()).toContainText("Marked by hand");
+  await page.goto("/#/title/harbor");
+  await season("Season 2").click();
+  await button("Watched Part 2.2").click();
+  await isOn("Watched Part 2.2", false);
+  await page.goto("/#/history");
+  await expect(rows.locator("bdi")).toHaveText(["The Harbor S2 E1"]);
 });
 
 test("each season of a series that is only on disc can be marked", async ({ page }) => {
