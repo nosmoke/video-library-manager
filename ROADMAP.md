@@ -447,6 +447,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Since 0.9.71, the message on the page of a title about its ignored videos can be dismissed for good, for every
   profile and without the PIN. After that the page has no trace of them, and a series does not list its ignored
   episodes. The Ignored page still has them all. Changing a title leaves its ignored videos where they are.
+- Since 1.0.0, the folders for the limits of a profile can be searched. A folder on one of the three lists is not
+  offered for any of them, and neither is what is inside a folder of the same list. A folder inside a folder of
+  another list still is, such as one to hide inside one that is shown.
 - Showing only the episodes that are here applies to every series, on each device separately.
 - What is missing is worked out for series and film series with at least one full video in the library.
   Specials are left out, because every source numbers them differently. Ignored videos are not missing.
