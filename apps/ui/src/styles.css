@@ -2102,7 +2102,7 @@ details {
   inset: 0;
   perspective: 150vh;
   perspective-origin: 50% 50%;
-  filter: blur(0.42vh) brightness(0.44) saturate(0.8);
+  filter: blur(0.28vh) brightness(0.44) saturate(0.8);
   mask-image: linear-gradient(to right, transparent 30%, #000 85%);
 }
 .hung > div {
