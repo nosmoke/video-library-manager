@@ -3,14 +3,17 @@ import {
   buildCatalog,
   fileSchema,
   foldersOf,
+  foldersToAdd,
   limitLibrary,
   packFile,
   packTitle,
   profileLimitsSchema,
   searchCatalog,
+  searchFolders,
   titleSchema,
   unpackFile,
   unpackTitle,
+  type Target,
 } from "@vlm/core";
 import { sampleLibrary } from "../src/sample.ts";
 
@@ -166,4 +169,42 @@ test("a hidden title is in no list, not found, and its files do not stand alone"
 test("folders are offered with those above them, once each", () => {
   const paths = ["a/b/1.mkv", "a/b/2.mkv", "A/c.mkv", "top.mkv"].map((path) => file(path));
   expect(foldersOf(paths).map(({ path }) => path)).toEqual(["", "a", "a/b"]);
+});
+
+test("a folder that was selected is not offered again", () => {
+  const folders = ["", "Movies", "Movies/Old", "Movies 2", "Series", "Series/New"].map((path) => ({
+    rootId: "r",
+    path,
+  }));
+  const elsewhere = { rootId: "other", path: "Movies" };
+  const folder = (path: string) => ({ type: "folder" as const, rootId: "r", path });
+  const offered = (list: Target[], others: Target[]) =>
+    foldersToAdd([...folders, elsewhere], list, others).map(
+      ({ rootId, path }) => `${rootId}:${path}`,
+    );
+
+  expect(offered([], [])).toHaveLength(7);
+  // With what is inside it, in the same list. Windows ignores case.
+  expect(offered([folder("movies")], [])).toEqual([
+    "r:", "r:Movies 2", "r:Series", "r:Series/New", "other:Movies",
+  ]); // prettier-ignore
+  // Only the folder itself, in another list.
+  expect(offered([{ type: "title", id: "t" }], [folder("Movies"), folder("series/new")])).toEqual([
+    "r:", "r:Movies/Old", "r:Movies 2", "r:Series", "other:Movies",
+  ]); // prettier-ignore
+  expect(offered([folder("")], [])).toEqual(["other:Movies"]);
+});
+
+test("folders are found by any words of their names", () => {
+  const folders = ["", "Films/Amélie", "Kids", "Kids/Films", "Kids/Films/Old"].map((path) => ({
+    path,
+    name: ["Media", ...path.split("/").filter(Boolean)].join(" / "),
+  }));
+  const found = (query: string) => searchFolders(folders, query).map(({ path }) => path);
+  expect(found(" ")).toHaveLength(5);
+  expect(found("amelie")).toEqual(["Films/Amélie"]);
+  expect(found("FILMS")).toEqual(["Kids/Films", "Films/Amélie", "Kids/Films/Old"]);
+  expect(found("old kid")).toEqual(["Kids/Films/Old"]);
+  expect(found("media")[0]).toBe("");
+  expect(found("nothing")).toEqual([]);
 });

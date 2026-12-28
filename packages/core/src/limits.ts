@@ -9,6 +9,7 @@ import {
 } from "./format.ts";
 import { isInFolder, pathKey } from "./paths.ts";
 import type { FilmList } from "./releases.ts";
+import { searchable } from "./search.ts";
 
 export interface LibraryEntries {
   titles: ReadonlyMap<string, TitleEntry>;
@@ -174,6 +175,48 @@ export function foldersOf(files: Iterable<FileEntry>): { rootId: string; path: s
     (a, b) =>
       a.rootId.localeCompare(b.rootId) || a.path.localeCompare(b.path, "en", { numeric: true }),
   );
+}
+
+/**
+ * The folders that can still be added to a list. Those in it are left out with all that is inside
+ * them, because the list covers that already. Of the other lists, only the folders themselves are
+ * left out: hiding one folder inside a folder that is shown makes sense.
+ */
+export function foldersToAdd<T extends { rootId: string; path: string }>(
+  folders: readonly T[],
+  list: readonly Target[],
+  otherLists: readonly Target[],
+): T[] {
+  const others = new Set(
+    otherLists.flatMap((target) =>
+      target.type === "folder" ? [`${target.rootId}/${pathKey(target.path)}`] : [],
+    ),
+  );
+  const chosen = list.filter((target) => target.type === "folder");
+  return folders.filter(
+    ({ rootId, path }) =>
+      !others.has(`${rootId}/${pathKey(path)}`) &&
+      !chosen.some((folder) => folder.rootId === rootId && isInFolder(path, folder.path)),
+  );
+}
+
+/**
+ * The folders with all these words in their names or in those of the folders above them. Those that
+ * have the words in their own name come first, before everything inside them.
+ */
+export function searchFolders<T extends { name: string; path: string }>(
+  folders: readonly T[],
+  query: string,
+): T[] {
+  const words = searchable(query).split(" ").filter(Boolean);
+  if (words.length === 0) return [...folders];
+  const hasAll = (text: string) => {
+    const name = searchable(text);
+    return words.every((word) => name.includes(word));
+  };
+  const found = folders.filter(({ name }) => hasAll(name));
+  const isItself = ({ name, path }: T) => hasAll(path === "" ? name : path.split("/").at(-1)!);
+  return [...found.filter(isItself), ...found.filter((folder) => !isItself(folder))];
 }
 
 export function sameTarget(a: Target, b: Target): boolean {
