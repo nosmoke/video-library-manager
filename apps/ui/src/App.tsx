@@ -8,6 +8,7 @@ import { useBackupLibrary } from "./backup.ts";
 import { isBrowsing, isSection } from "./browsing.ts";
 import { Logo } from "./logo.tsx";
 import { GoToActions, UnlessHidden } from "./categories.tsx";
+import { ChooseProfile } from "./choose-profile.tsx";
 import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { stopEditing, useEditing, useEditingEnds, whenEditing } from "./editing.ts";
@@ -21,6 +22,7 @@ import { WholeLibraryContext, useLibraryIndex } from "./library-index.ts";
 import { findPage } from "./navigation.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { can, platform } from "./platform.ts";
+import { useChosenProfile } from "./profile-choice.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
 import { goBack, goForward, useCanGoForward, useRoute } from "./route.ts";
@@ -51,7 +53,8 @@ export function App() {
 
   const overlay = useOverlay();
   const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
-  const isOpen = session.state === "ready";
+  const hasChosen = useChosenProfile(uid) !== null;
+  const isOpen = uid !== null && hasChosen;
   const editing = useEditing();
   useEditingEnds();
 
@@ -264,21 +267,25 @@ export function App() {
     signOut: () => void signOut(),
   };
   const isReady = session.state === "ready";
-  const content = (
-    <>
-      <GoToActions />
-      <Shell current={page.id} place={place} profile={isReady && <ProfileButton />}>
-        <UnlessHidden page={page.id}>
-          {page.render({ route, account, databaseVersion })}
-        </UnlessHidden>
-      </Shell>
-      {overlay === "commands" && (
-        <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
-      )}
-      <Correction route={route} />
-      {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
-    </>
-  );
+  // About shows nothing of the library, and is there before signing in too.
+  const content =
+    uid !== null && !hasChosen && page.id !== "about" ? (
+      <ChooseProfile uid={uid} />
+    ) : (
+      <>
+        <GoToActions />
+        <Shell current={page.id} place={place} profile={isReady && <ProfileButton />}>
+          <UnlessHidden page={page.id}>
+            {page.render({ route, account, databaseVersion })}
+          </UnlessHidden>
+        </Shell>
+        {overlay === "commands" && (
+          <CommandBox target={commandTarget} onClose={() => showOverlay(null)} />
+        )}
+        <Correction route={route} />
+        {overlay === "shortcuts" && <ShortcutHelp onClose={() => showOverlay(null)} />}
+      </>
+    );
   return (
     <WholeLibraryContext value={library}>
       <RootsContext value={roots}>

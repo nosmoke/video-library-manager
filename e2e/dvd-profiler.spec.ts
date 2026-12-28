@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fileSchema, titleSchema } from "@vlm/core";
-import { clearDatabase, list } from "./emulator.ts";
+import { clearDatabase, enter, list } from "./emulator.ts";
 import { fill, openLibrary, write } from "./library.ts";
 import { standInForNative } from "./native-stand-in.ts";
 
@@ -178,6 +178,8 @@ test("updates by itself once a day, and only when a disc changed", async ({ page
   };
   await page.clock.install();
   await page.reload();
+  // The clock of the test hides that this is only a reload.
+  await enter(page);
   await page.getByLabel("Collection").selectOption("Mine");
   await expect(update(page)).toBeEnabled();
   // Never before the person has done it once.
@@ -231,6 +233,8 @@ test("asks before it removes many discs by itself", async ({ page }) => {
   profiles = Array.from({ length: 25 }, (_, n) => profile(`d${n}`, `Nobody knows ${n}`, 2001));
   await page.clock.install();
   await page.reload();
+  // The clock of the test hides that this is only a reload.
+  await enter(page);
   await page.getByLabel("Collection").selectOption("Mine");
   await update(page).click();
   const result = page.getByRole("region", { name: "Update" });

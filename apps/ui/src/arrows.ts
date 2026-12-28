@@ -64,9 +64,22 @@ function choicesIn(area: Element | null): HTMLElement[] {
   );
 }
 
-/** The first line of a link that goes on in the next one. */
-const boxOf = (element: HTMLElement): DOMRect =>
-  element.getClientRects()[0] ?? element.getBoundingClientRect();
+/**
+ * The first line of a link that goes on in the next one. The poster under the mouse is drawn larger
+ * and over its neighbors, so it counts with its own size, or the keys would pass it by.
+ */
+function boxOf(element: HTMLElement): DOMRect {
+  const box = element.getClientRects()[0] ?? element.getBoundingClientRect();
+  const scale = parseFloat(getComputedStyle(element).scale);
+  if (!(scale > 0) || scale === 1) return box;
+  const [width, height] = [box.width / scale, box.height / scale];
+  return new DOMRect(
+    box.x + (box.width - width) / 2,
+    box.y + (box.height - height) / 2,
+    width,
+    height,
+  );
+}
 
 /** Scrolls on if a bar lies over the element. */
 function uncover(element: HTMLElement): void {

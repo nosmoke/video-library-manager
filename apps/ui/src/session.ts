@@ -6,6 +6,7 @@ import { services, signIn } from "./firebase.ts";
 import { connect, registerDevice, type Connection } from "./library.ts";
 import { startUsageMeter } from "./usage-meter.ts";
 import { appVersion, native, platform } from "./platform.ts";
+import { leaveProfile } from "./profile-choice.ts";
 
 export type Session =
   | { state: "not-configured" }
@@ -51,6 +52,7 @@ export function useSession() {
     const stop = onAuthStateChanged(auth, async (user) => {
       const mine = ++latest;
       if (!user) {
+        leaveProfile();
         setSession({ state: "signed-out", busy: false, error: null });
         return;
       }

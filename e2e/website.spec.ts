@@ -147,7 +147,7 @@ test("About stays as it is when the library opens", async ({ page }) => {
       (window as unknown as { signInForTest(a: string): Promise<unknown> }).signInForTest(address),
     OWNER,
   );
-  await expect(page.getByRole("button", { name: /^Switch profile/ })).toBeVisible();
+  await expect(page.getByTestId("database-version")).toHaveText(String(versions.database));
   await expect(page.getByRole("heading", { name: "About", exact: true })).toHaveAttribute(
     "data-same-element",
     "yes",

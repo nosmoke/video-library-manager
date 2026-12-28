@@ -33,6 +33,7 @@ import type { Firestore } from "./metered.ts";
 import { Notices, notify, reportFailure } from "./notices.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
 import { itemHref } from "./poster.tsx";
+import { chooseProfile, lastProfile, leaveProfile, useChosenProfile } from "./profile-choice.ts";
 import { ProfileDialog, openProfiles } from "./profile-dialog.tsx";
 import {
   createFirstProfile,
@@ -55,7 +56,6 @@ import { useFacets } from "./watching-parts.tsx";
 
 const EMPTY: ProfileItems = new Map();
 const NOT_LOADED = "Your profiles could not be loaded. Restart the app or reload the page.";
-const chosenKey = (uid: string) => `vlm.profile.${uid}`;
 
 /**
  * Loads the profiles and the marks of the chosen one, for everything inside,
@@ -77,10 +77,7 @@ export function WatchingProvider({
 }) {
   const overlay = useOverlay();
   const [profiles, setProfiles] = useState<NamedProfile[]>([]);
-  // Each device remembers its own choice.
-  const [choice, setChoice] = useState<{ uid: string; id: string } | null>(null);
-  const chosen =
-    uid === null ? null : choice?.uid === uid ? choice.id : localStorage.getItem(chosenKey(uid));
+  const chosen = useChosenProfile(uid);
   const [marks, setMarks] = useState<{ profileId: string; items: ProfileItems } | null>(null);
   const [shared, setShared] = useState(DEFAULT_SHARED_SETTINGS);
 
@@ -94,7 +91,6 @@ export function WatchingProvider({
   }, [db, uid]);
   useEffect(() => {
     if (!db || !uid) return;
-    let isFirst = true;
     const stop = followProfiles(
       { db, uid },
       (all) => {
@@ -103,10 +99,6 @@ export function WatchingProvider({
           const name = ownerName?.trim().split(/\s+/)[0] || "Me";
           createFirstProfile({ db, uid }, name.slice(0, 60)).catch(reportFailure(NOT_LOADED));
         }
-        // Only when starting, and not while someone adds a second profile.
-        if (isFirst && all.length > 1 && localStorage.getItem(chosenKey(uid)) === null)
-          openProfiles();
-        isFirst = false;
       },
       reportFailure(NOT_LOADED),
     );
@@ -122,7 +114,15 @@ export function WatchingProvider({
     if (countryChangedAt > 0) identifier.refreshSoon();
   }, [countryChangedAt]);
 
-  const current = profiles.find(({ id }) => id === chosen) ?? profiles[0] ?? null;
+  const current = useMemo(
+    () => profiles.find(({ id }) => id === chosen) ?? null,
+    [profiles, chosen],
+  );
+  // It was deleted, here or on another device. Nobody else is chosen in its place.
+  const isGone = chosen !== null && current === null && profiles.length > 0;
+  useEffect(() => {
+    if (isGone) leaveProfile();
+  }, [isGone]);
   const profileId = current?.id ?? null;
   useEffect(() => {
     if (!db || !uid || profileId === null) return;
@@ -251,16 +251,12 @@ export function WatchingProvider({
       profile: current && { ...current, ref: { db, uid, profileId: current.id } },
       profiles,
       choose: (id) => {
-        if (id !== profileId) setPartners([]);
-        localStorage.setItem(chosenKey(uid), id);
-        setChoice({ uid, id });
+        // Whoever comes back after a restart goes on with the same partners.
+        if (id !== (profileId ?? lastProfile(uid))) setPartners([]);
+        chooseProfile(uid, id);
       },
       partners: allPartners,
-      setPartners: (ids) => {
-        // Whoever chose a partner has said who they are too, and is not asked at the next start.
-        if (profileId !== null) localStorage.setItem(chosenKey(uid), profileId);
-        setPartners(ids);
-      },
+      setPartners,
       items: isOwn ? allMarks : EMPTY,
       // What the partners have watched already must be known before anything is marked.
       ready: isOwn && partnerMarks !== null,
@@ -291,9 +287,9 @@ export function WatchingProvider({
           <CatalogContext value={catalog}>
             <ShownCatalogContext value={shownCatalog}>
               <DiscsContext value={discs}>
-                {watching && <Shortcuts watching={watching} />}
+                {watching && chosen !== null && <Shortcuts watching={watching} />}
                 {children}
-                {db && uid && overlay === "profiles" && (
+                {db && uid && current && overlay === "profiles" && (
                   <ProfileDialog library={{ db, uid }} onClose={() => showOverlay(null)} />
                 )}
                 {db && uid && <PinDialog store={{ db, uid }} />}

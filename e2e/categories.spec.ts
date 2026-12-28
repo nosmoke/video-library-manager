@@ -101,8 +101,6 @@ test("a hidden category is gone from the menu, Home, the lists and search, and c
   await expect(main(page).getByRole("link", { name: "Drama", exact: true })).toHaveCount(0);
 
   await page.reload();
-  // With two profiles, the app asks at the next start.
-  await page.locator(".profile-choice", { hasText: "Me" }).click();
   await openPage(page, "Settings");
   await expect(category(page, "TV series")).not.toBeChecked();
   await category(page, "TV series").click();
