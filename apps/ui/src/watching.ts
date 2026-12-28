@@ -579,6 +579,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     target: string,
     keys: readonly string[],
     at: number | null,
+    byHand: boolean,
   ): Change | null {
     const old = viewer.items.get(target)?.watched ?? {};
     const changed = keys.filter((key) =>
@@ -590,6 +591,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     const to = (timeOf: (key: string) => number | null): WatchedSave => ({
       profile: viewer.ref,
       change: new Map([[target, Object.fromEntries(changed.map((key) => [key, timeOf(key)]))]]),
+      isKeyByHand: byHand,
     });
     return { now: to(() => at), before: to((key) => old[key] ?? null) };
   }
@@ -597,7 +599,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
   /** Marks a movie or an episode that has no video here. */
   function setKeyWatched(target: ItemTarget, key: string, watched: boolean): () => void {
     const at = watched ? Date.now() : null;
-    return forEveryone((viewer) => changeKeys(viewer, targetKey(target), [key], at));
+    return forEveryone((viewer) => changeKeys(viewer, targetKey(target), [key], at, true));
   }
 
   /** Marks an episode on a disc, which the app cannot play, so that the one after it is next. */
@@ -658,7 +660,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
           at,
           false,
         ),
-        changeKeys(viewer, targetKey(target), keys, at),
+        changeKeys(viewer, targetKey(target), keys, at, false),
       ),
     );
     const amount = changed.size === 1 ? "1 episode" : `${changed.size} episodes`;
@@ -810,6 +812,14 @@ export function commands(library: LibraryIndex, watching: Watching) {
     playNext,
     playItem,
   };
+}
+
+/** What a viewing was of, when its file is not known, such as an episode on a disc. */
+export function viewingName(library: LibraryIndex, target: ItemTarget, key: string): string {
+  const name = itemName(library, target);
+  const [, season, episode] = /^s(\d+)e(\d+)$/.exec(key) ?? [];
+  if (!season || !episode || !library.titles.has(target.id)) return name;
+  return `${name} ${episodeLabel({ season: Number(season), episode: Number(episode) })}`;
 }
 
 /** A file as a person would call it: its title, with the episode if it is one. */

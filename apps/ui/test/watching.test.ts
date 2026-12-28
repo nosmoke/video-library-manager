@@ -37,6 +37,7 @@ const {
   nextOf,
   resumeWatching,
   stoppedIn,
+  viewingName,
 } = await import("../src/watching.ts");
 
 const title = (kind: "series" | "movie" | "other", name: string): TitleEntry =>
@@ -548,8 +549,24 @@ test("a season that is watched together keeps what the other had watched before"
 test("an episode without a video is marked alone", () => {
   act(items({ title_show: { s2e1: 5 } })).setKeyWatched(show, "s2e2", true);
   expect(saved()).toEqual({ title_show: { s2e2: now } });
+  // One alone goes into the history, and many at once do not.
+  expect(lastSaves()[0]!.isKeyByHand).toBe(true);
+  act(new Map()).toggleSeason({
+    target: show,
+    name: "Season 2",
+    files: [],
+    keys: ["s2e1", "s2e2"],
+  });
+  expect(lastSaves()[0]!.isKeyByHand).toBe(false);
   act(items({ title_show: { s2e1: 5, s2e2: 6 } })).setKeyWatched(show, "s2e2", false);
   expect(saved()).toEqual({ title_show: { s2e2: null } });
+});
+
+test("the history says which episode was watched on disc", () => {
+  expect(viewingName(library, show, "s2e12")).toBe("Show S2 E12");
+  expect(viewingName(library, film, "main")).toBe("Film");
+  const gone = { type: "title", id: "gone" } as const;
+  expect(viewingName(library, gone, "s1e1")).toBe("No longer in the library");
 });
 
 test("only a series can be marked as not followed, and it can be undone", () => {

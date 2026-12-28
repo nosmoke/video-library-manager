@@ -190,6 +190,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   away, or marking by hand, never changes what someone had watched before.
 - Since 1.0.1, removing an entry from the history can be undone, from the message that says so. It comes back
   exactly as it was. Only the last removal can be undone, as with every such message.
+- Since 1.0.6, an episode or a movie that is only on disc is in the history when it is marked as watched by itself,
+  as one with a video is. It counts in the statistics as marked by hand, without time. What was marked before is
+  not added, because its record does not say whether it was marked alone or with its season.
 - Since 0.9.46, a series can be marked as "Not following", for one profile. "Just out and coming up" on Home then
   leaves it out. Its own page and "Missing and upcoming" still show what is new, because they are for looking
   something up, and Continue watching still offers the next episode that is in the library.

@@ -377,7 +377,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove
-  it. Its `watchKey` is the one of the video.
+  it. Its `watchKey` is the one of the video. Since 1.0.6, what has no video here, such as an episode on a
+  disc, gets an entry too, `hand_{target}_{watchKey}`. Its `fileId` is null, so take the episode from
+  `watchKey`. Marks made before have no entry. Marking a season or a series adds none.
 - Removing a viewing deletes its record, and Undo writes the same record again under the same ID. Neither
   changes a mark.
 - `stopped` in an item says where a video was stopped, under `f:{fileId}`, or `main` for a file

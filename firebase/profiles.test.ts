@@ -309,6 +309,24 @@ test("marking by hand adds one entry, and unmarking removes only that one", asyn
   seen.stop();
 });
 
+test("an episode without a video is in the history when it is marked alone", async () => {
+  const db = device();
+  const save = (times: Record<string, number | null>, isKeyByHand: boolean) =>
+    profiles.saveWatched([
+      { profile: profile(db), change: new Map([["title_t", times]]), isKeyByHand },
+    ]);
+  const inHistory = async () => (await profiles.readHistory(profile(db))).entries;
+  await save({ s1e1: 5 }, true);
+  await save({ s1e2: 6 }, true);
+  await save({ s2e1: 7, s2e2: 7 }, false);
+  expect(await inHistory()).toMatchObject([
+    { titleId: "t", fileId: null, watchKey: "s1e2", startedAt: 6, watchedSeconds: null },
+    { titleId: "t", fileId: null, watchKey: "s1e1", startedAt: 5, watchedSeconds: null },
+  ]);
+  await save({ s1e2: null }, true);
+  expect((await inHistory()).map(({ watchKey }) => watchKey)).toEqual(["s1e1"]);
+});
+
 test("each copy of a movie has its own mark, place and entry in the history", async () => {
   const db = device();
   const [cut, other] = [file({ id: "cut" }), file({ id: "other" })];
