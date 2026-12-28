@@ -9,7 +9,7 @@ import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
 import { ShortcutSettings } from "./shortcut-list.tsx";
 import { StartSettings } from "./start-settings.tsx";
-import { PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
+import { IdleSetting, PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
 
 export function SettingsPage({ account }: { account: Account }) {
   return (
@@ -20,6 +20,7 @@ export function SettingsPage({ account }: { account: Account }) {
         Signed in as <span className="selectable">{account.email}</span>
       </p>
       <button onClick={account.signOut}>Sign out</button>
+      <IdleSetting />
       <CategorySettings />
       <PinSetting />
       {can("window") && <StartSettings />}

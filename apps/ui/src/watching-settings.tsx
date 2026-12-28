@@ -157,3 +157,48 @@ export function WatchedSetting() {
     </section>
   );
 }
+
+const IDLE_CHOICES: readonly (readonly [minutes: number, label: string])[] = [
+  [15, "15 minutes"],
+  [30, "30 minutes"],
+  [60, "1 hour"],
+  [120, "2 hours"],
+  [180, "3 hours"],
+  [240, "4 hours"],
+  [360, "6 hours"],
+  [480, "8 hours"],
+  [720, "12 hours"],
+  [0, "Never"],
+];
+
+/** For the Settings page: when a profile that nobody uses is logged out, on every device. */
+export function IdleSetting() {
+  const { profile, shared } = useWatching();
+  if (!profile) return null;
+  return (
+    <section>
+      <h2>Logging out</h2>
+      <label className="field">
+        Log out of the profile when the app has not been used for
+        <select
+          value={shared.idleMinutes}
+          onChange={(event) =>
+            void changeSharedSettings(profile.ref, {
+              idleMinutes: Number(event.target.value),
+            }).catch(reportFailure("The setting could not be saved. Try again in a moment."))
+          }
+        >
+          {IDLE_CHOICES.map(([minutes, label]) => (
+            <option key={minutes} value={minutes}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        The app then asks again who is watching. It does not log out while a video is playing. This
+        applies to all profiles, on every device.
+      </p>
+    </section>
+  );
+}

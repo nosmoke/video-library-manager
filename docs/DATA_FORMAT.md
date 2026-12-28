@@ -192,6 +192,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - `editingPin` in `settings/shared` is the PIN that turns on editing, as a salted hash. Null means that
   nobody has chosen one, and the app then asks for one before anything can be edited. It hides screens
   and protects no data: whoever is signed in can still write every record, also with an older app.
+- `idleMinutes` in `settings/shared` is how long nobody uses the app before it leaves the profile and asks
+  who is watching. 0 is never, and without it, it is 120.
 - `ratingCountry` in `settings/shared` is the country of the age ratings. When it changes,
   `ratingCountryChangedAt` makes every title that was fetched earlier due once.
 - A rating given by hand puts `minimumAge` and `ratingLabel` in `userFields`, also when it says that

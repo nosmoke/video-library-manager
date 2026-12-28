@@ -40,6 +40,7 @@ const BACKUP_VERSION = 1;
  */
 export const BACKUP_SETTINGS = [
   "watchedThreshold",
+  "idleMinutes",
   "ratingCountry",
   "ratingCountryChangedAt",
   "knownLanguages",
@@ -435,6 +436,7 @@ function planSettings(
   const change: Partial<BackupSettings> = {};
   if (saved.watchedThreshold !== now.watchedThreshold)
     change.watchedThreshold = saved.watchedThreshold;
+  if (saved.idleMinutes !== now.idleMinutes) change.idleMinutes = saved.idleMinutes;
   if (saved.tmdbForClaude !== now.tmdbForClaude) change.tmdbForClaude = saved.tmdbForClaude;
   if (!isSame(saved.knownLanguages, now.knownLanguages))
     change.knownLanguages = saved.knownLanguages;

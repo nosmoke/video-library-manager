@@ -59,7 +59,7 @@ type View =
 
 export function ProfileDialog({ library, onClose }: { library: Library; onClose: () => void }) {
   const [view, setView] = useState<View>({ name: "choose" });
-  const { profile: current, profiles, choose, partners, setPartners } = useWatching();
+  const { profile: current, profiles, choose, logOut, partners, setPartners } = useWatching();
   const together = partners.map(({ id }) => id);
   const editing = useEditing();
   const limited =
@@ -117,7 +117,7 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
                 <>
                   What you watch now is saved to{" "}
                   <bdi>{listNames([current, ...partners].map(({ name }) => name))}</bdi>. This ends
-                  when you switch profile, or after 12 hours.
+                  when you switch profile or log out, or after 12 hours.
                 </>
               ) : (
                 "Press Together next to whoever is watching with you, and what you watch is saved to both."
@@ -130,6 +130,7 @@ export function ProfileDialog({ library, onClose }: { library: Library; onClose:
                 Add a profile
               </button>
             )}
+            <button onClick={logOut}>Log out</button>
             <button onClick={onClose}>Close</button>
           </div>
         </>
