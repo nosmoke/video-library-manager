@@ -142,7 +142,7 @@ jobs:
           $env:VLM_WINDOWS_TEST_APP = "$PWD\apps\windows\src-tauri\target\release\video-library-manager.exe"
           npx firebase emulators:exec --config firebase.json --project demo-vlm --only firestore,auth "npx playwright test --project=windows"
           exit $LASTEXITCODE
-      - name: Update an installation that has the former name
+      - name: Update earlier versions
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

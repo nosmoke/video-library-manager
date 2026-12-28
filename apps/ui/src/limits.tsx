@@ -5,12 +5,14 @@ import {
   TITLE_KINDS,
   buildCatalog,
   foldersOf,
+  foldersToAdd,
   isLimited,
   languageName,
   limitLibrary,
   maximumAgeOf,
   profileLimitsSchema,
   sameTarget,
+  searchFolders,
   targetKey,
   typeOfTitle,
   type ItemTarget,
@@ -18,10 +20,20 @@ import {
   type Target,
   type TitleKind,
 } from "@vlm/core";
-import { useDeferredValue, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useDeferredValue,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Dialog } from "./dialog.tsx";
 import { ICONS } from "./icons.ts";
 import { useWholeLibrary } from "./library-index.ts";
+import { clickFor } from "./move-sound.ts";
 import { notify, reportFailure } from "./notices.tsx";
 import { changeLimits, setVisibility, type Library, type NamedProfile } from "./profiles.ts";
 import { useRoots } from "./roots.ts";
@@ -136,10 +148,12 @@ export function EditLimits({
     back();
   }
 
+  const onlyFolders = filter.folders.map((folder): Target => ({ type: "folder", ...folder }));
   const list = (kind: "alwaysShow" | "alwaysHide", label: string) => (
     <TargetList
       label={label}
       targets={limits[kind]}
+      otherLists={[...onlyFolders, ...limits[kind === "alwaysShow" ? "alwaysHide" : "alwaysShow"]]}
       nameOf={nameOf}
       folders={choices.folders}
       change={(targets) => change({ [kind]: targets })}
@@ -209,7 +223,8 @@ export function EditLimits({
       <TargetList
         label="Only these folders"
         none="All"
-        targets={filter.folders.map((folder) => ({ type: "folder", ...folder }))}
+        targets={onlyFolders}
+        otherLists={[...limits.alwaysShow, ...limits.alwaysHide]}
         nameOf={nameOf}
         folders={choices.folders}
         change={(targets) =>
@@ -283,6 +298,7 @@ function TargetList({
   label,
   none = "None",
   targets,
+  otherLists,
   nameOf,
   folders,
   change,
@@ -291,13 +307,13 @@ function TargetList({
   /** What an empty list means. */
   none?: string;
   targets: Target[];
+  /** What is on the other lists of this profile. */
+  otherLists: Target[];
   nameOf: (target: Target) => string;
   folders: { rootId: string; path: string }[];
   change: (targets: Target[]) => void;
 }) {
-  const free = folders
-    .map((folder): Target => ({ type: "folder", ...folder }))
-    .filter((folder) => !targets.some((target) => sameTarget(target, folder)));
+  const free = foldersToAdd(folders, targets, otherLists);
   return (
     <details open={targets.length > 0 || undefined}>
       <summary>
@@ -318,23 +334,138 @@ function TargetList({
         ))}
       </ul>
       {free.length > 0 && (
-        <select
-          aria-label={`Add a folder to “${label}”`}
-          value=""
-          onChange={({ target: { value } }) => {
-            const folder = free[Number(value)];
-            if (folder) change([...targets, folder]);
-          }}
-        >
-          <option value="">Add a folder…</option>
-          {free.map((folder, index) => (
-            <option key={JSON.stringify(folder)} value={index}>
-              {nameOf(folder)}
-            </option>
-          ))}
-        </select>
+        <AddFolder
+          label={`Add a folder to “${label}”`}
+          folders={free}
+          nameOf={nameOf}
+          add={(folder) => change([...targets, folder])}
+        />
       )}
     </details>
+  );
+}
+
+type FolderTarget = Extract<Target, { type: "folder" }>;
+
+/** As many as anyone scrolls through. More would only slow down the typing. */
+const MOST_FOLDERS = 200;
+
+/** A button that opens a list of folders to search in. It stays open, to add several. */
+function AddFolder({
+  label,
+  ...picker
+}: {
+  label: string;
+  folders: { rootId: string; path: string }[];
+  nameOf: (target: Target) => string;
+  add: (folder: FolderTarget) => void;
+}) {
+  const [isOpen, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="add-folder">
+      <button
+        ref={button}
+        type="button"
+        aria-label={label}
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        Add a folder…
+      </button>
+      {isOpen && (
+        <FolderSearch
+          {...picker}
+          close={() => {
+            setOpen(false);
+            button.current?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function FolderSearch({
+  folders,
+  nameOf,
+  add,
+  close,
+}: {
+  folders: { rootId: string; path: string }[];
+  nameOf: (target: Target) => string;
+  add: (folder: FolderTarget) => void;
+  close: () => void;
+}) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [position, setPosition] = useState(0);
+  const found = searchFolders(
+    folders.map((folder) => ({ ...folder, name: nameOf({ type: "folder", ...folder }) })),
+    text,
+  );
+  const shown = found.slice(0, MOST_FOLDERS);
+  const current = Math.min(position, shown.length - 1);
+
+  const choose = (folder: (typeof shown)[number] | undefined) => {
+    if (folder) add({ type: "folder", rootId: folder.rootId, path: folder.path });
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      if (shown.length === 0) return;
+      const next = (current + step + shown.length) % shown.length;
+      setPosition(next);
+      if (next !== current) clickFor(event);
+      document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") choose(shown[current]);
+    else if (event.key === "Escape") close();
+    else return;
+    // Enter would save the limits, and Esc would close the whole dialog.
+    event.preventDefault();
+  };
+  return (
+    <>
+      <input
+        autoFocus
+        role="combobox"
+        aria-label="Search folders"
+        aria-expanded="true"
+        aria-controls={id}
+        aria-activedescendant={shown.length > 0 ? `${id}-${current}` : undefined}
+        placeholder="Search folders"
+        autoComplete="off"
+        spellCheck={false}
+        dir="auto"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setPosition(0);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      <ul id={id} role="listbox" aria-label="Folders">
+        {shown.map((folder, index) => (
+          <li
+            key={JSON.stringify([folder.rootId, folder.path])}
+            id={`${id}-${index}`}
+            role="option"
+            aria-selected={index === current}
+            onPointerMove={() => setPosition(index)}
+            // The box keeps the focus, to go on typing.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(folder)}
+          >
+            <bdi>{folder.name}</bdi>
+          </li>
+        ))}
+      </ul>
+      {found.length === 0 && <p role="status">No other folder has this name.</p>}
+      {found.length > shown.length && (
+        <p>And {formatNumber(found.length - shown.length)} more. Type to find them.</p>
+      )}
+    </>
   );
 }
 
