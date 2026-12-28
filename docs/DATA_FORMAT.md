@@ -369,6 +369,8 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove
   it. Its `watchKey` is the one of the video.
+- Removing a viewing deletes its record, and Undo writes the same record again under the same ID. Neither
+  changes a mark.
 - `stopped` in an item says where a video was stopped, under `f:{fileId}`, or `main` for a file
   that is not identified. Before 0.9.12 it had the key of the video. It is saved in the
   batch that completes the viewing, so it costs one write at most. It counts only for its `fileId`, and

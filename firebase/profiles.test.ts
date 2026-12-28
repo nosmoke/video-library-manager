@@ -383,6 +383,23 @@ test("the history is read in pages, newest first", async () => {
   expect((await profiles.readHistory(profile(db), null, 1)).entries[0]!.startedAt).toBe(4);
 });
 
+test("a viewing that was removed from the history comes back as it was", async () => {
+  const db = device();
+  const record = {
+    fileId: "f", titleId: "t", watchKey: "main", startedAt: 5, watchedSeconds: 60,
+    completed: true, deviceId: "pc", fromNewerApp: "kept",
+  }; // prettier-ignore
+  const place = doc(db, libraryPath(UID, "profiles", "p", "history", "h"));
+  await setDoc(place, record);
+  const [entry] = (await profiles.readHistory(profile(db))).entries;
+  await profiles.deleteHistoryEntry(profile(db), "h");
+  expect((await profiles.readHistory(profile(db))).entries).toEqual([]);
+
+  await profiles.restoreHistoryEntry(profile(db), entry!);
+  const { docs } = await getDocs(collection(db, libraryPath(UID, "profiles", "p", "history")));
+  expect(docs.map((one) => [one.id, one.data()])).toEqual([["h", record]]);
+});
+
 test("limits are changed in parts, by several devices", async () => {
   const [a, b] = [device(), device()].map((db) => ({ db, uid: UID }));
   const { id, saved } = profiles.createProfile(a!, { name: "Kid", color: "#5b8def" });

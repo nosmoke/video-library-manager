@@ -4,12 +4,14 @@ import { useShownCatalog } from "./catalog.ts";
 import { Grid } from "./grid.tsx";
 import { useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
-import { reportFailure } from "./notices.tsx";
+import { notify, reportFailure } from "./notices.tsx";
 import { usePosterColors } from "./page-colors.ts";
 import {
   deleteHistoryEntry,
   markedTargets,
+  onHistoryRestored,
   readHistory,
+  restoreHistoryEntry,
   type NamedHistoryEntry,
   type ProfileRef,
 } from "./profiles.ts";
@@ -131,16 +133,39 @@ function History({ profile }: { profile: ProfileRef }) {
     };
   }, [load]);
 
+  useEffect(
+    () =>
+      onHistoryRestored((owner, entry) => {
+        if (owner.uid !== uid || owner.profileId !== profileId) return;
+        // "Show older" will bring one that is further down than what is loaded.
+        if (next !== null && entry.startedAt < next) return;
+        setEntries((before) =>
+          [...before.filter(({ id }) => id !== entry.id), entry].toSorted(
+            (a, b) => b.startedAt - a.startedAt,
+          ),
+        );
+      }),
+    [uid, profileId, next],
+  );
+
   function loadFrom(after: number | null) {
     setState("loading");
     void load(after);
   }
 
-  function remove(entry: NamedHistoryEntry) {
+  function remove(entry: NamedHistoryEntry, name: string) {
     setEntries((before) => before.filter(({ id }) => id !== entry.id));
     deleteHistoryEntry(profile, entry.id).catch(
       reportFailure("The entry could not be removed. Try again in a moment."),
     );
+    const undo = () =>
+      void restoreHistoryEntry(profile, entry).catch(
+        reportFailure("The entry could not be put back. Try again in a moment."),
+      );
+    notify({
+      text: `Removed ${name} from the history`,
+      actions: [{ label: "Undo", run: undo }],
+    });
   }
 
   const visible = entries.filter(isVisible(library, whole));
@@ -181,7 +206,7 @@ function History({ profile }: { profile: ProfileRef }) {
                     <span>{name}</span>
                   )}
                   <span className="quiet-text">{describeViewing(entry)}</span>
-                  <button aria-label={`Remove ${name}`} onClick={() => remove(entry)}>
+                  <button aria-label={`Remove ${name}`} onClick={() => remove(entry, name)}>
                     Remove
                   </button>
                 </li>
