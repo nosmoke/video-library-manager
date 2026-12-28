@@ -69,6 +69,8 @@ export interface Watching {
   profile: (NamedProfile & { ref: ProfileRef }) | null;
   profiles: NamedProfile[];
   choose: (profileId: string) => void;
+  /** Leaves the profile, and asks who is watching. */
+  logOut: () => void;
   /** Those who are watching together with the profile. What is watched is saved to them too. */
   partners: (NamedProfile & Viewer)[];
   setPartners: (profileIds: readonly string[]) => void;

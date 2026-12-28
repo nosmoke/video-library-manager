@@ -295,6 +295,7 @@ test("ignored videos, discs and settings", () => {
     settings: {
       ratingCountry: "IL",
       watchedThreshold: 0.85,
+      idleMinutes: 0,
       webSeriesCheckedAt: 5,
       knownLanguages: ["en", "fr"],
     },
@@ -320,6 +321,7 @@ test("ignored videos, discs and settings", () => {
     ratingCountry: "IL",
     ratingCountryChangedAt: 99,
     knownLanguages: ["en", "fr"],
+    idleMinutes: 0,
   });
   // An empty library needs no second look at titles that were looked through.
   expect(plan(before, {}).settings).toMatchObject({

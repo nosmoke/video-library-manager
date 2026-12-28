@@ -10,9 +10,10 @@ import {
   withoutCategories,
   targetKey,
   type ProfileItems,
+  type SharedSettings,
   type UnclearCopy,
 } from "@vlm/core";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DiscsContext, useDiscCollection } from "./discs.ts";
 import { listNames } from "./text.ts";
 import { useMarksOf } from "./marks-of.ts";
@@ -29,6 +30,8 @@ import {
   useWholeLibrary,
 } from "./library-index.ts";
 import { PinDialog } from "./editing-parts.tsx";
+import { markUse } from "./idle.ts";
+import { leaveToChoice, useIdleLogOut } from "./log-out.ts";
 import type { Firestore } from "./metered.ts";
 import { Notices, notify, reportFailure } from "./notices.tsx";
 import { showOverlay, useOverlay } from "./overlay.ts";
@@ -79,14 +82,16 @@ export function WatchingProvider({
   const [profiles, setProfiles] = useState<NamedProfile[]>([]);
   const chosen = useChosenProfile(uid);
   const [marks, setMarks] = useState<{ profileId: string; items: ProfileItems } | null>(null);
-  const [shared, setShared] = useState(DEFAULT_SHARED_SETTINGS);
+  /** Null until they are loaded. */
+  const [loaded, setLoaded] = useState<SharedSettings | null>(null);
+  const shared = loaded ?? DEFAULT_SHARED_SETTINGS;
 
   useEffect(() => {
     if (!db || !uid) return;
-    const stop = followSharedSettings({ db, uid }, setShared);
+    const stop = followSharedSettings({ db, uid }, setLoaded);
     return () => {
       stop();
-      setShared(DEFAULT_SHARED_SETTINGS);
+      setLoaded(null);
     };
   }, [db, uid]);
   useEffect(() => {
@@ -134,6 +139,13 @@ export function WatchingProvider({
   }, [db, uid, profileId]);
 
   const { partners, setPartners } = useTogether(uid, profileId, profiles);
+  const logOut = useCallback(() => {
+    // Whoever watched along may be gone by the time that someone comes back.
+    setPartners([]);
+    leaveToChoice();
+  }, [setPartners]);
+  // Not with the default while the settings load, because the time in them may be longer.
+  useIdleLogOut(chosen !== null && loaded ? loaded.idleMinutes : null, logOut);
   const partnerMarks = useMarksOf(
     db,
     uid,
@@ -253,8 +265,10 @@ export function WatchingProvider({
       choose: (id) => {
         // Whoever comes back after a restart goes on with the same partners.
         if (id !== (profileId ?? lastProfile(uid))) setPartners([]);
+        markUse();
         chooseProfile(uid, id);
       },
+      logOut,
       partners: allPartners,
       setPartners,
       items: isOwn ? allMarks : EMPTY,
@@ -273,6 +287,7 @@ export function WatchingProvider({
     allPartners,
     partnerMarks,
     setPartners,
+    logOut,
     marks,
     allMarks,
     shared,
@@ -419,6 +434,12 @@ function Shortcuts({ watching }: { watching: Watching }) {
       group: "App",
       keys: ["u"],
       run: openProfiles,
+    },
+    {
+      id: "log-out",
+      label: "Log out of the profile",
+      group: "App",
+      run: watching.logOut,
     },
     {
       id: "watch-together",
