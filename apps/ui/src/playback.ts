@@ -12,6 +12,7 @@ import {
   type SharedSettings,
   type ViewingResult,
 } from "@vlm/core";
+import { markUse } from "./idle.ts";
 import { native, type PlayErrorCode } from "./platform.ts";
 import { knownPlayer } from "./players.ts";
 import { endViewing, startViewing, type ProfileRef } from "./profiles.ts";
@@ -108,7 +109,10 @@ export async function play(input: {
 
   const follow = async (): Promise<ViewingResult> => {
     try {
-      const report = await native.playbackReport(playing).finally(() => open--);
+      const report = await native.playbackReport(playing).finally(() => {
+        open--;
+        markUse();
+      });
       if (!viewers || !viewing) return "partly";
       const result = judgeViewing(report, file.durationSeconds, watchedThreshold);
       const place =

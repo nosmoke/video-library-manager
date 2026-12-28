@@ -97,7 +97,8 @@ test("signing out, or deleting the profile in use, asks again", async ({ page })
   await expect(question(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".who li")).toHaveCount(1);
-  expect(await list(`${library}/profiles`)).toHaveLength(1);
+  // The page shows it before the server has it.
+  await expect.poll(async () => (await list(`${library}/profiles`)).length).toBe(1);
   await choice(page, "Ann").click();
   await expect(now(page, "Ann")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -144,4 +145,74 @@ test("many profiles with long names fit the screen", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Gil", exact: true }).click();
   await expect(now(page, "Gil")).toBeVisible();
+});
+
+test("logging out asks again, and whoever is next starts at Home", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
+  await start(page);
+  await choice(page, "Ann").click();
+  await expect(now(page, "Ann")).toBeVisible();
+  await page.keyboard.press("Shift+U");
+  await page.evaluate(() => (window.location.hash = "#/movies?show=wall"));
+  await expect(page.locator(".grid [data-target]").first()).toBeVisible();
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Log out" }).click();
+
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("[data-target]")).toHaveCount(0);
+  await expect(choice(page, "Ann")).toBeFocused();
+  expect(await page.evaluate(() => sessionStorage.getItem("vlm.editing"))).toBeNull();
+  await expect(page).toHaveURL(/#\/home$/);
+  // Going back does not lead around it, and the Google account is still signed in after a refresh.
+  await page.goBack();
+  await expect(question(page)).toBeVisible();
+  await page.reload();
+  await expect(question(page)).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#/home"));
+
+  // Nobody watches along any more.
+  await choice(page, "Ann").click();
+  await expect(now(page, "Ann")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu, now Home" })).toBeVisible();
+
+  // Also from the command box.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("log out");
+  await page.keyboard.press("Enter");
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a profile that nobody uses is logged out after the time in the settings", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await start(page);
+  await choice(page, "Ben").click();
+  await expect(now(page, "Ben")).toBeVisible();
+  await page.clock.fastForward("01:50:00");
+  await page.keyboard.press("Shift");
+  await page.clock.fastForward("01:50:00");
+  await expect(now(page, "Ben")).toBeVisible();
+  await page.clock.fastForward("00:11:00");
+  await expect(question(page)).toBeVisible();
+
+  await choice(page, "Ben").click();
+  await page.evaluate(() => (window.location.hash = "#/settings"));
+  const time = page.getByLabel("Log out of the profile when the app has not been used for");
+  await expect(time).toHaveValue("120");
+  await time.selectOption("15 minutes");
+  await expect(time).toHaveValue("15");
+  await page.clock.fastForward("00:16:00");
+  await expect(question(page)).toBeVisible();
+
+  await choice(page, "Ann").click();
+  await page.evaluate(() => (window.location.hash = "#/settings"));
+  await expect(time).toHaveValue("15");
+  await time.selectOption("Never");
+  await expect(time).toHaveValue("0");
+  await page.clock.fastForward("30:00:00");
+  await expect(time).toHaveValue("0");
+  await expect(question(page)).toHaveCount(0);
 });

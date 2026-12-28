@@ -50,6 +50,8 @@ export const startGrouping = (fileIds: string[]): void => ask({ fileIds, asSerie
 export function Correction({ route }: { route: Route }) {
   const now = useSyncExternalStore(subscribe, () => asked);
   const library = useLibrary();
+  // Logging out leaves the page with the dialog open, which the next profile should not get.
+  useEffect(() => () => ask(null), []);
   if (!now) return null;
   const { fileIds } = now;
   const saved = (titleId: string) => {
