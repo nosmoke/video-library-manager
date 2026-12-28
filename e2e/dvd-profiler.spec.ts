@@ -159,8 +159,10 @@ test("saves when only background work must wait, and keeps the result when nothi
   expect(await list(`${library}/discs`)).not.toEqual([]);
 });
 
-/** Editing goes off when nobody uses the app, and these tests let days pass. */
+/** The profile is logged out when nobody uses the app, and these tests let days pass. */
 async function editAgain(page: Page) {
+  await enter(page);
+  await page.evaluate(() => (window.location.hash = "#/dvd-profiler"));
   await page.getByRole("button", { name: "Turn on editing…" }).click();
   const dialog = page.getByRole("dialog", { name: "PIN" });
   // The first time, it is chosen and typed twice.

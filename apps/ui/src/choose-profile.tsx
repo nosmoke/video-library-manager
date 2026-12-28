@@ -5,6 +5,7 @@ import { Logo } from "./logo.tsx";
 import { showOverlay } from "./overlay.ts";
 import { lastProfile } from "./profile-choice.ts";
 import { Avatar } from "./profile-dialog.tsx";
+import { ProfileWall } from "./profile-wall.tsx";
 import { Icon, Versions } from "./shell.tsx";
 import { listNames } from "./text.ts";
 import { useWatching } from "./watching.ts";
@@ -40,6 +41,12 @@ export function ChooseProfile({ uid }: { uid: string }) {
     requestAnimationFrame(() => togetherButton.current?.focus());
   }
 
+  // Under the mouse or the keys, whichever came last. The wall behind the page is about this one, or
+  // about the main one of several, because its home page is next.
+  const [pointedAt, setPointedAt] = useState<string | null>(null);
+  const highlighted =
+    (isPicking && main) || (profiles.find(({ id }) => id === pointedAt) ?? first ?? null);
+
   return (
     <div
       className="gate who"
@@ -47,6 +54,7 @@ export function ChooseProfile({ uid }: { uid: string }) {
         if (event.key === "Escape" && isPicking) stopPicking();
       }}
     >
+      <ProfileWall key={uid} uid={uid} profile={highlighted} />
       <main>
         <Logo />
         <h1>Who is watching?</h1>
@@ -60,6 +68,8 @@ export function ChooseProfile({ uid }: { uid: string }) {
                 <li key={profile.id}>
                   <button
                     autoFocus={profile === first}
+                    onFocus={() => setPointedAt(profile.id)}
+                    onPointerEnter={() => setPointedAt(profile.id)}
                     aria-pressed={isPicking ? isPicked : undefined}
                     onClick={() => {
                       if (!isPicking) return enter(profile.id);

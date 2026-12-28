@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { OWNER, clearDatabase, enter, list, ownerId, signInOnly } from "./emulator.ts";
 import { fill, write } from "./library.ts";
-import { sampleLibrary } from "../packages/core/src/sample.ts";
+import { fileSchema, titleSchema } from "@vlm/core";
+import { sampleLibrary, type SampleLibrary } from "../packages/core/src/sample.ts";
 
 /** The page that every start begins with. */
 const question = (page: Page) => page.getByRole("heading", { name: "Who is watching?" });
@@ -209,4 +210,241 @@ test("many profiles with long names fit the screen", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Gil", exact: true }).click();
   await expect(now(page, "Gil")).toBeVisible();
+});
+
+/** Movies with a poster, alternately of two genres. */
+const posters: SampleLibrary = {
+  titles: new Map(
+    Array.from({ length: 40 }, (_, i) => [
+      `movie-${i}`,
+      titleSchema.parse({
+        kind: "movie",
+        name: `Movie ${i}`,
+        genres: [i % 2 === 0 ? "Drama" : "Comedy"],
+        source: "tmdb",
+        minimumAge: i < 20 ? 0 : 17,
+        tmdb: { type: "movie", id: i + 1, fetchedAt: 1, posterPath: `/poster${i}.jpg` },
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    ]),
+  ),
+  files: new Map(
+    Array.from({ length: 40 }, (_, i) => [
+      `file-${i}`,
+      fileSchema.parse({
+        rootId: "root",
+        path: `Movie ${i}.mkv`,
+        titleId: `movie-${i}`,
+        type: "movie",
+        size: 1,
+        modifiedAt: 1,
+        fingerprint: `file-${i}`,
+        addedAt: 1,
+        updatedAt: 1,
+      }),
+    ]),
+  ),
+  episodes: new Map(),
+};
+
+test("the wall behind the page has the posters of the highlighted profile", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("https://image.tmdb.org/**", (route) =>
+    // One that is gone leaves no hole in the wall.
+    route.request().url().endsWith("/poster2.jpg")
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="60"><rect width="100%" height="100%" fill="#205a9a"/></svg>',
+        }),
+  );
+  await page.goto("/");
+  await signInOnly(page, OWNER);
+  await expect(page.locator(".who li")).toHaveCount(1, { timeout: 20_000 });
+  const library = `libraries/${await ownerId()}`;
+  await fill(library, posters);
+  const person = (name: string, at: number, limits: object | null = null) => ({
+    name, color: "#e0678f", createdAt: at, updatedAt: at, limits,
+  }); // prettier-ignore
+  const watched = { watched: { main: 5 }, updatedAt: 5, syncedAt: new Date() };
+  await write({
+    [`${library}/profiles/first/items/title_movie-0`]: watched,
+    [`${library}/profiles/ben/items/title_movie-1`]: watched,
+    [`${library}/profiles/first`]: person("Ann", 1, { maximumAge: 10 }),
+    [`${library}/profiles/ben`]: person("Ben", 2),
+    [`${library}/profiles/cleo`]: person("Cleo", 3),
+  });
+  await page.reload();
+  await expect(page.locator(".who li")).toHaveCount(3);
+
+  /** The numbers of the movies on the wall. */
+  const wall = () =>
+    page
+      .locator(".profile-wall")
+      .last()
+      .locator("img")
+      .evaluateAll((all) => [
+        ...new Set(all.map((image) => Number(/poster(\d+)/.exec((image as HTMLImageElement).src)![1]))),
+      ]); // prettier-ignore
+  const sorted = async () => (await wall()).toSorted((a, b) => a - b);
+  // Dramas that Ann may see, with the one she watched first.
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+  expect((await wall())[0]).toBe(0);
+  // It is only a picture, and the logo is the only one with a name.
+  await expect(page.locator(".who").getByRole("img")).toHaveCount(1);
+  if (isMobile) return;
+
+  await page.keyboard.press("ArrowRight");
+  await expect(choice(page, "Ben")).toBeFocused();
+  await expect.poll(sorted).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
+  await choice(page, "Ann").hover();
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+  // Cleo has watched nothing, so the drawn wall is back.
+  await choice(page, "Cleo").hover();
+  await expect(page.locator(".profile-wall").last()).toHaveClass(/drawn/);
+
+  // With several, it stays with the main one, wherever the mouse goes.
+  await page.getByRole("button", { name: "Watching together" }).click();
+  await choice(page, "Ben").click();
+  await choice(page, "Ann").click();
+  await expect(page.locator(".together-hint")).toContainText("is saved to Ben and Ann");
+  await page.waitForTimeout(1000);
+  expect(await sorted()).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
+  // Ann is still under the mouse.
+  await page.keyboard.press("Escape");
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+});
+
+test("a profile shows an animal instead of its letter, until the letter is chosen again", async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
+  const library = await start(page);
+  // One that a newer version saved shows the letter here.
+  await write({
+    [`${library}/profiles/ben`]: {
+      name: "Ben", color: "#4fb286", animal: "of-the-future", createdAt: 2, updatedAt: 2,
+    },
+  }); // prettier-ignore
+  const icon = (name: string) => choice(page, name).locator(".avatar");
+  await expect(icon("Ben")).toHaveCSS("background-color", "rgb(79, 178, 134)");
+  await expect(icon("Ben")).toHaveText("B");
+  await expect(icon("Ann")).toHaveText("A");
+  await choice(page, "Ann").click();
+
+  const edit = async (name: string) => {
+    await page.keyboard.press("u");
+    await page.getByRole("button", { name: `Edit ${name}` }).click();
+  };
+  const option = (name: string) => page.getByRole("radio", { name, exact: true });
+  await edit("Ann");
+  await expect(option("Letter")).toBeChecked();
+  // All of them fit in the dialog.
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  await option("Fox").check();
+  await option("Color 3").check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(icon("Ann").locator("svg")).toBeVisible();
+  await expect(icon("Ann")).toHaveText("");
+  await expect(icon("Ann")).toHaveCSS("background-color", "rgb(79, 178, 134)");
+  await page.keyboard.press("Escape");
+  await expect(now(page, "Ann").locator(".avatar svg")).toBeVisible();
+
+  // A new name leaves the unknown one as it is.
+  await edit("Ben");
+  await expect(option("Letter")).toBeChecked();
+  await page.getByLabel("Name").fill("Benny");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(async () =>
+      (await list(`${library}/profiles`)).map(({ fields }) => [
+        (fields.name as { stringValue: string }).stringValue,
+        (fields.animal as { stringValue: string }).stringValue,
+      ]),
+    )
+    .toEqual(expect.arrayContaining([["Ann", "fox"], ["Benny", "of-the-future"]])); // prettier-ignore
+
+  await visit(page);
+  await expect(icon("Ann").locator("svg")).toBeVisible();
+  await choice(page, "Ann").click();
+  await edit("Ann");
+  await expect(option("Fox")).toBeChecked();
+  await option("Letter").check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(icon("Ann")).toHaveText("A");
+});
+
+test("logging out asks again, and whoever is next starts at Home", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
+  await start(page);
+  await choice(page, "Ann").click();
+  await expect(now(page, "Ann")).toBeVisible();
+  await page.keyboard.press("Shift+U");
+  await page.evaluate(() => (window.location.hash = "#/movies?show=wall"));
+  await expect(page.locator(".grid [data-target]").first()).toBeVisible();
+  await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Log out" }).click();
+
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("[data-target]")).toHaveCount(0);
+  await expect(choice(page, "Ann")).toBeFocused();
+  expect(await page.evaluate(() => sessionStorage.getItem("vlm.editing"))).toBeNull();
+  await expect(page).toHaveURL(/#\/home$/);
+  // Going back does not lead around it, and the Google account is still signed in after a refresh.
+  await page.goBack();
+  await expect(question(page)).toBeVisible();
+  await page.reload();
+  await expect(question(page)).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#/home"));
+
+  // Nobody watches along any more.
+  await choice(page, "Ann").click();
+  await expect(now(page, "Ann")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu, now Home" })).toBeVisible();
+
+  // Also from the command box.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("log out");
+  await page.keyboard.press("Enter");
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a profile that nobody uses is logged out after the time in the settings", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await start(page);
+  await choice(page, "Ben").click();
+  await expect(now(page, "Ben")).toBeVisible();
+  await page.clock.fastForward("01:50:00");
+  await page.keyboard.press("Shift");
+  await page.clock.fastForward("01:50:00");
+  await expect(now(page, "Ben")).toBeVisible();
+  await page.clock.fastForward("00:11:00");
+  await expect(question(page)).toBeVisible();
+
+  await choice(page, "Ben").click();
+  await page.evaluate(() => (window.location.hash = "#/settings"));
+  const time = page.getByLabel("Log out of the profile when the app has not been used for");
+  await expect(time).toHaveValue("120");
+  await time.selectOption("15 minutes");
+  await expect(time).toHaveValue("15");
+  await page.clock.fastForward("00:16:00");
+  await expect(question(page)).toBeVisible();
+
+  await choice(page, "Ann").click();
+  await page.evaluate(() => (window.location.hash = "#/settings"));
+  await expect(time).toHaveValue("15");
+  await time.selectOption("Never");
+  await expect(time).toHaveValue("0");
+  await page.clock.fastForward("30:00:00");
+  await expect(time).toHaveValue("0");
+  await expect(question(page)).toHaveCount(0);
 });

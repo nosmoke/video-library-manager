@@ -152,3 +152,30 @@ test("a video that is watched together is in both histories, and both can resume
   await expect.poll(() => seconds("ben")).toEqual([{ integerValue: "800" }]);
   expect(await seconds("first")).toEqual([{ integerValue: "800" }]);
 });
+
+test("a profile stays logged in while the player is open, however long", async ({ page }) => {
+  let close = () => {};
+  const result = report;
+  report = new Promise<object>((resolve) => (close = () => resolve(result)));
+  await page.clock.install();
+  const library = await openLibrary(page);
+  await write({
+    [`${library}/index/00`]: {
+      titles: { movie: JSON.stringify([0, "Example Movie"]) },
+      files: { m: video("m.mkv", "movie", 0) },
+      updatedAt: new Date(),
+    },
+  });
+  await go(page, "title/movie");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => played.length).toBe(1);
+  await page.clock.fastForward("05:00:00");
+  await expect(page.locator(".who")).toHaveCount(0);
+
+  close();
+  await expect(page.getByRole("button", { name: "Resume from 43:10" })).toBeVisible();
+  await page.clock.fastForward("01:55:00");
+  await expect(page.locator(".who")).toHaveCount(0);
+  await page.clock.fastForward("00:06:00");
+  await expect(page.locator(".who")).toBeVisible();
+});

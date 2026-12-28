@@ -190,6 +190,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   away, or marking by hand, never changes what someone had watched before.
 - Since 1.0.1, removing an entry from the history can be undone, from the message that says so. It comes back
   exactly as it was. Only the last removal can be undone, as with every such message.
+- Since 1.0.6, an episode or a movie that is only on disc is in the history when it is marked as watched by itself,
+  as one with a video is. It counts in the statistics as marked by hand, without time. What was marked before is
+  not added, because its record does not say whether it was marked alone or with its season.
 - Since 0.9.46, a series can be marked as "Not following", for one profile. "Just out and coming up" on Home then
   leaves it out. Its own page and "Missing and upcoming" still show what is new, because they are for looking
   something up, and Continue watching still offers the next episode that is in the library.
@@ -205,10 +208,24 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   opened, also with a single profile, and nothing of the library is shown before. The last profile on the device
   is only where the keys start. Loading the page again keeps the profile, and so does moving between pages. Signing
   out, or deleting the profile in use, asks again. Scans go on while the page waits. Only About can be opened without choosing.
+- Since 1.0.3, a profile can be logged out, from the panel that switches profiles or the command box, and logs out
+  by itself after 2 hours without use. The Settings change that time, for all profiles and devices, or turn it off.
+  A key, a click, a touch, scrolling and another page are use, and so is a video that plays, in a player that the
+  app opened or as a trailer. Moving the mouse alone is not. Logging out leads to the page that asks who is watching,
+  and from there to Home. It also ends editing and watching together. The Google account stays signed in, and scans go on.
+- Since 1.0.5, the wall behind that page has the posters of the profile under the keys or the mouse: what it is in
+  the middle of, what it watched last, and titles of the same genres. Only movies and series with a poster from
+  the web, and nothing that its limits or hidden categories leave out. A profile without enough of them has the
+  drawn wall. The marks of a profile are read when it is highlighted, and later only what changed. On a phone,
+  where nothing is highlighted before a tap, it is the last profile.
 - Since 1.0.7, that page has a "Watching together" button, when there are several profiles. After it, a click adds
   a check mark, and Start enters with at least two. The first one picked is the main one, whose home page, favorites
-  and limits count. Without the button, one click on a profile enters as before.
+  and limits count. Without the button, one click on a profile enters as before. Once someone is
+  picked, the wall has the posters of the main one.
 - Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
+- Since 1.0.4, a profile has an animal silhouette as its icon, or the first letter of its name, which stays the
+  default. The 34 animals are from Game-icons.net and Noto Emoji, except the giducat, which is our own. They
+  are part of the app, so they need no connection. Two profiles may have the same one.
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with
