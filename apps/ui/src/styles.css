@@ -2120,6 +2120,48 @@ details {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.who li button[aria-pressed] {
+  position: relative;
+}
+.who li button[aria-pressed="true"] {
+  color: var(--text);
+  background: rgb(255 255 255 / 0.16);
+  border-color: var(--text);
+}
+.who .pick-mark {
+  position: absolute;
+  top: 0.6rem;
+  inset-inline-end: 0.6rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: rgb(13 11 28 / 0.6);
+  border: 2px solid var(--text);
+  border-radius: 50%;
+}
+.who [aria-pressed="true"] .pick-mark {
+  color: #0d0b1c;
+  background: var(--text);
+}
+.who .pick-mark svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.who [aria-pressed="false"] .pick-mark svg {
+  visibility: hidden;
+}
+.who .row {
+  justify-content: center;
+  margin-top: clamp(1rem, 4vh, 2.5rem);
+}
+/* Its place is kept, so that nothing moves when several are chosen. */
+.who .together-hint {
+  min-height: 2lh;
+  max-width: 34rem;
+  margin: 1rem 0 0;
+  overflow-wrap: anywhere;
+}
 .who .avatar {
   width: clamp(5.5rem, 13vw, 9rem);
   height: clamp(5.5rem, 13vw, 9rem);

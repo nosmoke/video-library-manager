@@ -97,7 +97,8 @@ test("signing out, or deleting the profile in use, asks again", async ({ page })
   await expect(question(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".who li")).toHaveCount(1);
-  expect(await list(`${library}/profiles`)).toHaveLength(1);
+  // The page shows it before the server has it.
+  await expect.poll(async () => (await list(`${library}/profiles`)).length).toBe(1);
   await choice(page, "Ann").click();
   await expect(now(page, "Ann")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -124,6 +125,70 @@ test("watching together goes on after a restart, but not for someone else", asyn
   await visit(page);
   await choice(page, "Ann").click();
   await expect(now(page, "Ann")).toBeVisible();
+});
+
+test("several profiles can enter together", async ({ page }) => {
+  const library = await start(page);
+  await write({
+    [`${library}/profiles/cleo`]: { name: "Cleo", color: "#4fb286", createdAt: 3, updatedAt: 3 },
+  });
+  await expect(page.locator(".who li")).toHaveCount(3);
+  const together = page.getByRole("button", { name: "Watching together" });
+  const begin = page.getByRole("button", { name: "Start", exact: true });
+  const hint = page.locator(".together-hint");
+  const top = async () => (await page.locator(".who h1").boundingBox())!.y;
+  const before = await top();
+
+  // Back to one click, by button and by key.
+  await together.click();
+  await expect(choice(page, "Ann")).toBeFocused();
+  await expect(choice(page, "Ann")).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(together).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(begin).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(together).toBeFocused();
+  await expect(choice(page, "Ann")).not.toHaveAttribute("aria-pressed");
+
+  // The first one picked is the main one, and the next one takes over when that is undone.
+  await together.click();
+  await choice(page, "Ann").click();
+  await expect(begin).toBeDisabled();
+  await choice(page, "Cleo").click();
+  await expect(hint).toContainText("home page and favorites of Ann");
+  await choice(page, "Ann").click();
+  await expect(choice(page, "Ann")).toHaveAttribute("aria-pressed", "false");
+  await expect(hint).toContainText("home page and favorites of Cleo");
+  await expect(begin).toBeDisabled();
+  await choice(page, "Ben").click();
+  await expect(hint).toContainText("is saved to Cleo and Ben");
+  expect(await top()).toBe(before);
+  await begin.click();
+  await expect(
+    page.getByRole("button", { name: "Switch profile, now Cleo, together with Ben" }),
+  ).toBeVisible();
+
+  // It replaces who was there before, also for the same profile, and works with the keys alone.
+  await visit(page);
+  await expect(choice(page, "Cleo")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(together).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(choice(page, "Cleo")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await choice(page, "Ann").focus();
+  await page.keyboard.press("Space");
+  await begin.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Switch profile, now Cleo, together with Ann" }),
+  ).toBeVisible();
+
+  // One click still enters at once.
+  await visit(page);
+  await choice(page, "Ben").click();
+  await expect(now(page, "Ben")).toBeVisible();
 });
 
 test("many profiles with long names fit the screen", async ({ page }) => {

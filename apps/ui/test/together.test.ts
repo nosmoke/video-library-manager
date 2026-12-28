@@ -40,6 +40,14 @@ test("it ends for another profile, for a deleted one, and by itself", () => {
   expect(names(open())).toEqual([]);
 });
 
+test("whoever is about to be chosen can bring partners along", () => {
+  const view = open("ann");
+  act(() => view.result.current.setPartners(["cleo"], "ben"));
+  expect(names(view)).toEqual([]);
+  view.rerender({ uid: "u", profileId: "ben", all: profiles });
+  expect(names(view)).toEqual(["cleo"]);
+});
+
 test("damaged data means nobody", () => {
   localStorage.setItem("vlm.together.u", '{"partners":"ben"}');
   expect(names(open())).toEqual([]);
