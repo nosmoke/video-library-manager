@@ -5,7 +5,6 @@ import {
   SECTIONS,
   buildCatalog,
   describeQuality,
-  describeShortTracks,
   facetOptions,
   fileTitle,
   filterItems,
@@ -16,6 +15,7 @@ import {
   searchCatalog,
   searchable,
   sortItems,
+  trackNames,
   unpackFile,
   unpackTitle,
   isNamed,
@@ -211,12 +211,20 @@ test("audio and subtitle filters tell none from not read", () => {
 
 test("tracks are described in words", () => {
   expect(
-    describeShortTracks({ audio: ["en 5.1", "he 2.0", "und", "en 5.1"], subtitles: ["he", "fr+"] }),
-  ).toEqual([
-    "Audio: English 5.1, Hebrew stereo, Unknown language",
-    "Subtitles: Hebrew, French (separate file)",
-  ]);
-  expect(describeShortTracks({ audio: null, subtitles: [] })).toEqual(["No subtitles"]);
+    trackNames({ audio: ["en 5.1", "he 2.0", "und", "en 5.1"], subtitles: ["he", "fr+"] }),
+  ).toEqual({
+    audio: ["English 5.1", "Hebrew stereo", "Unknown language"],
+    subtitles: ["Hebrew", "French (separate file)"],
+  });
+  expect(trackNames({ audio: null, subtitles: [] })).toEqual({ audio: null, subtitles: [] });
+});
+
+test("subtitles in known languages come first", () => {
+  const tracks = { audio: ["fr", "en"], subtitles: ["ar", "da", "en", "fr", "he+"] };
+  expect(trackNames(tracks, ["en", "he"])).toEqual({
+    audio: ["French", "English"],
+    subtitles: ["English", "Hebrew (separate file)", "Arabic", "Danish", "French"],
+  });
 });
 
 test("a filter counts what each value would show", () => {

@@ -1,5 +1,4 @@
 import {
-  describeShortTracks,
   HDR_NAMES,
   discKind,
   isFileIn,
@@ -21,6 +20,7 @@ import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { useRoots } from "./roots.ts";
 import { href, replace, type Route } from "./route.ts";
 import { formatDuration, formatMoment, formatNumber, plural } from "./text.ts";
+import { TrackText } from "./track-names.tsx";
 
 const ROWS = 200;
 const byPath = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -324,11 +324,6 @@ function Pick({
   );
 }
 
-function TrackList({ file }: { file: FileEntry }) {
-  const parts = describeShortTracks(file);
-  return parts.length > 0 && <span className="folder">{parts.join(" · ")}</span>;
-}
-
 /** Each part leads to the files in that folder. */
 function FolderPath({
   page,
@@ -400,7 +395,11 @@ function FileRow({
         {disc && <span className="tag">{disc}</span>}
         {file.missing && <span className="tag">Missing</span>}
         <FolderPath page={page} folder={folder} roots={roots} />
-        <TrackList file={file} />
+        {(file.audio || file.subtitles) && (
+          <span className="folder">
+            <TrackText file={file} />
+          </span>
+        )}
       </td>
       <td>{file.durationSeconds === null ? "" : formatDuration(file.durationSeconds)}</td>
       <td>
