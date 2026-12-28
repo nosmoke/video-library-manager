@@ -1294,6 +1294,54 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+/* The steps on Home until the first titles are there. */
+.first-run {
+  max-width: 44rem;
+}
+.first-run ol {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.first-run li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  column-gap: 1rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
+}
+.first-run li:not([aria-current], .done) {
+  color: var(--quiet);
+}
+.first-run h3 {
+  margin: 0;
+  line-height: 2rem;
+}
+.first-run [aria-current] > h3 {
+  color: var(--text);
+}
+.first-run li > div {
+  grid-column: 2;
+}
+.first-run .field button {
+  justify-self: start;
+}
+.first-run .buttons {
+  flex-wrap: wrap;
+}
+.step-number {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.first-run [aria-current] > .step-number {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: transparent;
+}
 .review {
   padding: 0;
   list-style: none;

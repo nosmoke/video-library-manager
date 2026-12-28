@@ -21,7 +21,7 @@ import { identifier, useRunnerState } from "./identifier.ts";
 import { plural } from "../text.ts";
 import { asIdentifyError, type Reason } from "./problem.ts";
 import { unidentified } from "./runner.ts";
-import { changeSharedSettings, useSharedSettings } from "../shared-settings.ts";
+import { changeSharedSettings, useSharedSettings, type Store } from "../shared-settings.ts";
 
 const WHAT_TO_DO: Record<Reason, string> = {
   "not-installed":
@@ -63,6 +63,24 @@ const time = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
+export function turnIdentification(on: boolean): void {
+  updateLocalSettings((now) => ({ identification: { ...now.identification, on } }));
+  if (on) void identifier.start();
+  else identifier.stop();
+}
+
+/** Why identification stopped, and what helps. */
+export function IdentificationProblem() {
+  const { problem, retryAt } = useRunnerState();
+  if (!problem) return null;
+  return (
+    <p role="alert">
+      {problem.message} {WHAT_TO_DO[problem.reason]}
+      {retryAt !== null && ` Next try: ${time.format(retryAt)}.`}
+    </p>
+  );
+}
+
 export function IdentificationPage() {
   const library = useLibrary();
   const { identification } = useLocalSettings();
@@ -102,11 +120,6 @@ export function IdentificationPage() {
       ).length,
     [library],
   );
-  const turn = (on: boolean) => {
-    updateLocalSettings((now) => ({ identification: { ...now.identification, on } }));
-    if (on) void identifier.start();
-    else identifier.stop();
-  };
   const active = identification.on && (!problem || retryAt !== null);
   const restOfScores = !active
     ? "The rest waits until you start identification above."
@@ -154,17 +167,16 @@ export function IdentificationPage() {
             <a href={href("this-pc")}>Look at the scan</a>
           </p>
         )}
-        {problem && (
-          <p role="alert">
-            {problem.message} {WHAT_TO_DO[problem.reason]}
-            {retryAt !== null && ` Next try: ${time.format(retryAt)}.`}
-          </p>
-        )}
+        <IdentificationProblem />
         <p>
           {active ? (
-            <button onClick={() => turn(false)}>Stop</button>
+            <button onClick={() => turnIdentification(false)}>Stop</button>
           ) : (
-            <button className="primary" disabled={!settings?.tmdbKey} onClick={() => turn(true)}>
+            <button
+              className="primary"
+              disabled={!settings?.tmdbKey}
+              onClick={() => turnIdentification(true)}
+            >
               {problem ? "Start again" : "Start"}
             </button>
           )}{" "}
@@ -209,23 +221,7 @@ export function IdentificationPage() {
         terms first, and then create the key. Either the API key or the read access token works. It
         is saved in your library, so your other devices can use it too.
       </p>
-      <div className="buttons">
-        <button onClick={() => void openLink("https://www.themoviedb.org/api-terms-of-use")}>
-          Read the terms
-        </button>
-        <button onClick={() => void openLink("https://www.themoviedb.org/settings/api")}>
-          Create a key
-        </button>
-      </div>
-      <SecretField
-        label="TMDB key"
-        saved={Boolean(settings?.tmdbKey)}
-        save={async (key) => {
-          if (!store) return;
-          if (key) await createTmdb(key).search("movie", "Metropolis");
-          await changeSharedSettings(store, { tmdbKey: key });
-        }}
-      />
+      <TmdbKey store={store} saved={Boolean(settings?.tmdbKey)} />
       <label className="check">
         <input
           type="checkbox"
@@ -377,6 +373,31 @@ export function IdentificationPage() {
         </a>
         .
       </p>
+    </>
+  );
+}
+
+/** Where to get the key of TMDB, and the field for it. A key that TMDB refuses is not saved. */
+export function TmdbKey({ store, saved }: { store: Store | null; saved: boolean }) {
+  return (
+    <>
+      <div className="buttons">
+        <button onClick={() => void openLink("https://www.themoviedb.org/api-terms-of-use")}>
+          Read the terms
+        </button>
+        <button onClick={() => void openLink("https://www.themoviedb.org/settings/api")}>
+          Create a key
+        </button>
+      </div>
+      <SecretField
+        label="TMDB key"
+        saved={saved}
+        save={async (key) => {
+          if (!store) return;
+          if (key) await createTmdb(key).search("movie", "Metropolis");
+          await changeSharedSettings(store, { tmdbKey: key });
+        }}
+      />
     </>
   );
 }

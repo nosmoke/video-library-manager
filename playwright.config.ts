@@ -38,6 +38,7 @@ export default defineConfig({
       name: "scan",
       testMatch: [
         "scan.spec.ts",
+        "first-run.spec.ts",
         "identify.spec.ts",
         "several-pcs.spec.ts",
         "dvd-profiler.spec.ts",

@@ -17,6 +17,10 @@ test.beforeEach(clearDatabase);
 test("the owner signs in, and an empty database is prepared", async ({ page }) => {
   await signIn(page, OWNER);
   await expect(page.getByRole("heading", { name: "Your library is empty" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Windows app" })).toHaveAttribute(
+    "href",
+    "https://github.com/nosmoke/video-library-manager/releases/latest",
+  );
   await page.getByRole("button", { name: "Menu, now Home" }).click();
   await expect(page.getByRole("contentinfo")).toHaveText(`Website ${versions.web}`);
   await page.getByRole("button", { name: "Close" }).click();

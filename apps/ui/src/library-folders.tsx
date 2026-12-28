@@ -58,22 +58,6 @@ export function LibraryFolders() {
   );
   const parts = finderParts(db, uid, roots, files);
 
-  const add = async () => {
-    setError(null);
-    try {
-      const location = await native.pickFolder();
-      if (!location) return;
-      await addFolder(db, uid, location, roots, native, async (place) =>
-        recognizeFolder(
-          place,
-          await missingFolders(parts, getLocalSettings().rootLocations),
-          parts,
-        ),
-      );
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : String(problem));
-    }
-  };
   const remove = async (id: string) => {
     setError(null);
     try {
@@ -129,9 +113,7 @@ export function LibraryFolders() {
           </li>
         ))}
       </ul>
-      <button onClick={() => void add()} disabled={isWorking(status)}>
-        Add a folder…
-      </button>
+      <AddFolder />
       {error && <p role="alert">{error}</p>}
       {finder.used.map(({ rootId, location }) => (
         <p key={rootId} role="status">
@@ -238,6 +220,46 @@ export function LibraryFolders() {
           </button>
         </form>
       </dialog>
+    </>
+  );
+}
+
+/** The button to choose a folder of this PC. */
+export function AddFolder({ isMain = false }: { isMain?: boolean }) {
+  const roots = useRoots();
+  const { files } = useWholeLibrary();
+  const status = useScanStatus();
+  const [error, setError] = useState<string | null>(null);
+  const uid = services?.auth.currentUser?.uid;
+  if (!services || !uid) return null;
+  const { db } = services;
+  const add = async () => {
+    setError(null);
+    try {
+      const location = await native.pickFolder();
+      if (!location) return;
+      const parts = finderParts(db, uid, roots, files);
+      await addFolder(db, uid, location, roots, native, async (place) =>
+        recognizeFolder(
+          place,
+          await missingFolders(parts, getLocalSettings().rootLocations),
+          parts,
+        ),
+      );
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+    }
+  };
+  return (
+    <>
+      <button
+        className={isMain ? "primary" : undefined}
+        onClick={() => void add()}
+        disabled={isWorking(status)}
+      >
+        Add a folder…
+      </button>
+      {error && <p role="alert">{error}</p>}
     </>
   );
 }

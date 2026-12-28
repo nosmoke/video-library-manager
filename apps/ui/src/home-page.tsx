@@ -2,6 +2,7 @@ import { SECTIONS, sectionOf, type Item } from "@vlm/core";
 import { useCallback, useMemo } from "react";
 import { SECTION_INFO } from "./browsing.ts";
 import { useShownCatalog } from "./catalog.ts";
+import { FirstRun, useSkipped } from "./first-run.tsx";
 import { FrontRow } from "./front-row.tsx";
 import { homeRows } from "./front-rows.ts";
 import { ICONS } from "./icons.ts";
@@ -12,6 +13,8 @@ import { href } from "./route.ts";
 import { Icon, InTopBar } from "./shell.tsx";
 import { usePersonalRows } from "./use-front-rows.ts";
 import { useHiddenPages } from "./categories.tsx";
+
+const DOWNLOAD = "https://github.com/nosmoke/video-library-manager/releases/latest";
 
 /** Everything there is to watch, a row for each section. */
 export function HomePage() {
@@ -36,7 +39,9 @@ export function HomePage() {
     },
     [catalog],
   );
-  if (rows.length > 0)
+  const isSkipped = useSkipped();
+  const isNew = ready && can("scan") && whole.titles.size === 0;
+  if (rows.length > 0 && !(isNew && !isSkipped))
     return (
       <>
         <InTopBar>
@@ -73,22 +78,31 @@ export function HomePage() {
           </p>
         </section>
       )}
-      {ready && whole.files.size === 0 && (
-        <section className="empty">
-          <h2>Your library is empty</h2>
-          {can("scan") ? (
-            <p>
-              Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>,
-              and scan them.
-            </p>
-          ) : (
-            <p>
-              Open the Windows app on the PC that holds your videos, choose their folders and scan
-              them. They then appear here.
-            </p>
-          )}
-        </section>
-      )}
+      {isNew ? <FirstRun /> : ready && whole.files.size === 0 && <NothingYet />}
     </>
+  );
+}
+
+/** On the website, or when only the videos were taken out of the library. */
+function NothingYet() {
+  return (
+    <section className="empty">
+      <h2>Your library is empty</h2>
+      {can("scan") ? (
+        <p>
+          Choose the folders that hold your videos on the page <a href="#/this-pc">This PC</a>, and
+          scan them.
+        </p>
+      ) : (
+        <p>
+          Install the{" "}
+          <a href={DOWNLOAD} target="_blank" rel="noreferrer">
+            Windows app
+          </a>{" "}
+          on the PC that holds your videos, and sign in with the same account. Its first page leads
+          you through the rest, and your videos then appear here.
+        </p>
+      )}
+    </section>
   );
 }
