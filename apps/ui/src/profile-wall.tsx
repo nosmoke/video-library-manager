@@ -14,7 +14,7 @@ const PLACES = ROWS * COLUMNS;
 /** In place of those that do not load. */
 const SPARE = 6;
 /** With fewer, the same ones would be all over the wall. */
-const LEAST = 8;
+const LEAST = 4;
 /** One slow poster should not hold up the others. */
 const LONGEST_WAIT = 5000;
 /** Passing over a profile on the way to another one should not cost a read. */

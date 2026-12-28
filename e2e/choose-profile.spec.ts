@@ -275,10 +275,13 @@ test("the wall behind the page has the posters of the highlighted profile", asyn
     [`${library}/profiles/ben/items/title_movie-1`]: watched,
     [`${library}/profiles/first`]: person("Ann", 1, { maximumAge: 10 }),
     [`${library}/profiles/ben`]: person("Ben", 2),
-    [`${library}/profiles/cleo`]: person("Cleo", 3),
+    [`${library}/profiles/cleo`]: person("Cleo", 3, { maximumAge: 10 }),
+    [`${library}/profiles/dan`]: person("Dan", 4, {
+      filter: { folders: [{ rootId: "root", path: "Nothing here" }] },
+    }),
   });
   await page.reload();
-  await expect(page.locator(".who li")).toHaveCount(3);
+  await expect(page.locator(".who li")).toHaveCount(4);
 
   /** The numbers of the movies on the wall. */
   const wall = () =>
@@ -290,20 +293,25 @@ test("the wall behind the page has the posters of the highlighted profile", asyn
         ...new Set(all.map((image) => Number(/poster(\d+)/.exec((image as HTMLImageElement).src)![1]))),
       ]); // prettier-ignore
   const sorted = async () => (await wall()).toSorted((a, b) => a - b);
-  // Dramas that Ann may see, with the one she watched first.
-  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
-  expect((await wall())[0]).toBe(0);
+  // All that Ann may see, with the one she watched first, and then the other dramas.
+  const forAnn = Array.from({ length: 20 }, (_, i) => i).filter((i) => i !== 2);
+  await expect.poll(sorted).toEqual(forAnn);
+  const [seen, ...others] = await wall();
+  expect(seen).toBe(0);
+  expect(others.slice(0, 8).every((i) => i % 2 === 0)).toBe(true);
   // It is only a picture, and the logo is the only one with a name.
   await expect(page.locator(".who").getByRole("img")).toHaveCount(1);
   if (isMobile) return;
 
   await page.keyboard.press("ArrowRight");
   await expect(choice(page, "Ben")).toBeFocused();
-  await expect.poll(sorted).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
-  await choice(page, "Ann").hover();
-  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
-  // Cleo has watched nothing, so the drawn wall is back.
+  await expect.poll(async () => (await wall())[0]).toBe(1);
+  expect(await wall()).toHaveLength(30);
+  // Cleo has watched nothing, and gets what the limits allow.
   await choice(page, "Cleo").hover();
+  await expect.poll(sorted).toEqual(forAnn);
+  // Dan may see nothing, so the drawn wall is back.
+  await choice(page, "Dan").hover();
   await expect(page.locator(".profile-wall").last()).toHaveClass(/drawn/);
 
   // With several, it stays with the main one, wherever the mouse goes.
@@ -312,10 +320,10 @@ test("the wall behind the page has the posters of the highlighted profile", asyn
   await choice(page, "Ann").click();
   await expect(page.locator(".together-hint")).toContainText("is saved to Ben and Ann");
   await page.waitForTimeout(1000);
-  expect(await sorted()).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
+  expect((await wall())[0]).toBe(1);
   // Ann is still under the mouse.
   await page.keyboard.press("Escape");
-  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+  await expect.poll(sorted).toEqual(forAnn);
 });
 
 test("a profile shows an animal instead of its letter, until the letter is chosen again", async ({
