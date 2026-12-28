@@ -578,6 +578,8 @@ export const profileSchema = z.looseObject({
     .string()
     .regex(/^#[0-9a-f]{6}$/)
     .default("#5b8def"),
+  /** Since 1.0.4: the animal shown instead of the first letter of the name. See animals.ts. */
+  animal: z.string().nullable().default(null),
   limits: profileLimitsSchema.nullable().default(null),
   /** Since 0.9.62: the categories that are not shown. See categories.ts. */
   hiddenCategories: z.array(z.string()).default([]),

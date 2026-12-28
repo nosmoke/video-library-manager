@@ -328,6 +328,13 @@ test("ignored videos, discs and settings", () => {
   });
 });
 
+test("the animal of a profile comes back too", () => {
+  const backup = save({});
+  backup.profiles.get("p")!.profile.animal = "fox";
+  const { profiles } = planRestore(backup, now({}, backup), { undo: false }, 99);
+  expect(profiles.get("p")).toMatchObject({ name: "Dana", animal: "fox" });
+});
+
 test("the categories that a profile hides come back too", () => {
   const backup = save({});
   backup.profiles.get("p")!.profile.hiddenCategories = ["discs"];

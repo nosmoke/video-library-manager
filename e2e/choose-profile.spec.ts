@@ -145,3 +145,64 @@ test("many profiles with long names fit the screen", async ({ page }) => {
   await page.getByRole("button", { name: "Gil", exact: true }).click();
   await expect(now(page, "Gil")).toBeVisible();
 });
+
+test("a profile shows an animal instead of its letter, until the letter is chosen again", async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem("vlm.editing", "on"));
+  const library = await start(page);
+  // One that a newer version saved shows the letter here.
+  await write({
+    [`${library}/profiles/ben`]: {
+      name: "Ben", color: "#4fb286", animal: "of-the-future", createdAt: 2, updatedAt: 2,
+    },
+  }); // prettier-ignore
+  const icon = (name: string) => choice(page, name).locator(".avatar");
+  await expect(icon("Ben")).toHaveCSS("background-color", "rgb(79, 178, 134)");
+  await expect(icon("Ben")).toHaveText("B");
+  await expect(icon("Ann")).toHaveText("A");
+  await choice(page, "Ann").click();
+
+  const edit = async (name: string) => {
+    await page.keyboard.press("u");
+    await page.getByRole("button", { name: `Edit ${name}` }).click();
+  };
+  const option = (name: string) => page.getByRole("radio", { name, exact: true });
+  await edit("Ann");
+  await expect(option("Letter")).toBeChecked();
+  // All of them fit in the dialog.
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  await option("Fox").check();
+  await option("Color 3").check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(icon("Ann").locator("svg")).toBeVisible();
+  await expect(icon("Ann")).toHaveText("");
+  await expect(icon("Ann")).toHaveCSS("background-color", "rgb(79, 178, 134)");
+  await page.keyboard.press("Escape");
+  await expect(now(page, "Ann").locator(".avatar svg")).toBeVisible();
+
+  // A new name leaves the unknown one as it is.
+  await edit("Ben");
+  await expect(option("Letter")).toBeChecked();
+  await page.getByLabel("Name").fill("Benny");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(async () =>
+      (await list(`${library}/profiles`)).map(({ fields }) => [
+        (fields.name as { stringValue: string }).stringValue,
+        (fields.animal as { stringValue: string }).stringValue,
+      ]),
+    )
+    .toEqual(expect.arrayContaining([["Ann", "fox"], ["Benny", "of-the-future"]])); // prettier-ignore
+
+  await visit(page);
+  await expect(icon("Ann").locator("svg")).toBeVisible();
+  await choice(page, "Ann").click();
+  await edit("Ann");
+  await expect(option("Fox")).toBeChecked();
+  await option("Letter").check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(icon("Ann")).toHaveText("A");
+});
