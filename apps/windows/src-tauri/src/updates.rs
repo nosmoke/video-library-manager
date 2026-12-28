@@ -166,7 +166,12 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_newer_release_is_an_update() {
-        for (version, update) in [("0.8.9", None), ("0.9.0", None), ("0.10.0", Some("0.10.0"))] {
+        for (version, update) in [
+            ("0.8.9", None),
+            ("0.9.0", None),
+            ("0.10.0", Some("0.10.0")),
+            ("1.0.0", Some("1.0.0")),
+        ] {
             let body = release(&format!("windows-v{version}"), "App_x64-setup.exe");
             assert_eq!(find_in(&body).await.unwrap().as_deref(), update);
         }
