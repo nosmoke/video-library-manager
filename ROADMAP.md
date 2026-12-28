@@ -207,8 +207,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   out, or deleting the profile in use, asks again. Scans go on while the page waits. Only About can be opened without choosing.
 - Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
 - Since 1.0.4, a profile has an animal silhouette as its icon, or the first letter of its name, which stays the
-  default. The 23 animals are from Game-icons.net and are part of the app, so they need no connection. Two
-  profiles may have the same one.
+  default. The 34 animals are from Game-icons.net and Noto Emoji, except the giducat, which is our own. They
+  are part of the app, so they need no connection. Two profiles may have the same one.
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with

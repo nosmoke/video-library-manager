@@ -117,9 +117,15 @@ export function AboutPage({ databaseVersion }: { databaseVersion: number | null 
           </Credit>
           <Credit role="Animals of the profiles">
             <span>
-              Icons made by Delapouite, Lorc, Caro Asercion and Cathelineau, from{" "}
+              Icons made by Delapouite, Lorc, Caro Asercion, Cathelineau, Skoll and Carl Olsen, from{" "}
               <Outside href="https://game-icons.net">Game-icons.net</Outside>, licensed under{" "}
-              <Outside href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</Outside>
+              <Outside href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</Outside>, and
+              silhouettes made from{" "}
+              <Outside href="https://github.com/googlefonts/noto-emoji">Noto Emoji</Outside> by
+              Google, licensed under the{" "}
+              <Outside href="https://www.apache.org/licenses/LICENSE-2.0">
+                Apache License 2.0
+              </Outside>
             </span>
           </Credit>
           <Credit role="Fonts of the titles">

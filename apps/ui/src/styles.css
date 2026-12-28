@@ -2284,6 +2284,7 @@ textarea {
 .avatar svg {
   width: 72%;
   fill: currentColor;
+  fill-rule: evenodd;
 }
 .profile-button {
   flex: none;

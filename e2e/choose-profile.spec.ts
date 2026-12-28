@@ -97,7 +97,8 @@ test("signing out, or deleting the profile in use, asks again", async ({ page })
   await expect(question(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".who li")).toHaveCount(1);
-  expect(await list(`${library}/profiles`)).toHaveLength(1);
+  // It leaves the page before the database has confirmed it.
+  await expect.poll(() => list(`${library}/profiles`)).toHaveLength(1);
   await choice(page, "Ann").click();
   await expect(now(page, "Ann")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
