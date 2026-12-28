@@ -25,8 +25,8 @@ a released one fails the tests.
   can update the app.
 
 The installer finds an installation by the name of the app. The app was renamed after 0.9.62, so
-`installer-hooks.nsh` looks for the former name too, and `scripts/test-windows-update.ps1` tests an update from
-0.9.62 on GitHub.
+`installer-hooks.nsh` looks for the former name too. On GitHub, `scripts/test-windows-update.ps1` tests updates
+from 0.1.0, 0.9.62 and the latest release.
 
 ## Rehearse a release
 
