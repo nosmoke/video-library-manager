@@ -493,6 +493,25 @@ export function deleteHistoryEntry(profile: ProfileRef, id: string): Promise<voi
     .commit();
 }
 
+type Restored = (profile: ProfileRef, entry: NamedHistoryEntry, saved: Promise<void>) => void;
+const restoredListeners = new Set<Restored>();
+
+/** Reports each viewing that is put back, because the person may have opened another page since. */
+export function onHistoryRestored(listener: Restored): () => void {
+  restoredListeners.add(listener);
+  return () => void restoredListeners.delete(listener);
+}
+
+/** Puts a removed viewing back as it was, under the same ID. */
+export function restoreHistoryEntry(profile: ProfileRef, entry: NamedHistoryEntry): Promise<void> {
+  const { id, ...record } = entry;
+  const saved = writeBatch(profile.db)
+    .set(doc(historyOf(profile), id), record)
+    .commit();
+  for (const listener of restoredListeners) listener(profile, entry, saved);
+  return saved;
+}
+
 /** Marked titles, the most recently marked first. */
 export function markedTargets(
   items: ProfileItems,
