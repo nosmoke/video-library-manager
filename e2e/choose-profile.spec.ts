@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { OWNER, clearDatabase, enter, list, ownerId, signInOnly } from "./emulator.ts";
 import { fill, write } from "./library.ts";
-import { sampleLibrary } from "../packages/core/src/sample.ts";
+import { fileSchema, titleSchema } from "@vlm/core";
+import { sampleLibrary, type SampleLibrary } from "../packages/core/src/sample.ts";
 
 /** The page that every start begins with. */
 const question = (page: Page) => page.getByRole("heading", { name: "Who is watching?" });
@@ -145,6 +146,101 @@ test("many profiles with long names fit the screen", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Gil", exact: true }).click();
   await expect(now(page, "Gil")).toBeVisible();
+});
+
+/** Movies with a poster, alternately of two genres. */
+const posters: SampleLibrary = {
+  titles: new Map(
+    Array.from({ length: 40 }, (_, i) => [
+      `movie-${i}`,
+      titleSchema.parse({
+        kind: "movie",
+        name: `Movie ${i}`,
+        genres: [i % 2 === 0 ? "Drama" : "Comedy"],
+        source: "tmdb",
+        minimumAge: i < 20 ? 0 : 17,
+        tmdb: { type: "movie", id: i + 1, fetchedAt: 1, posterPath: `/poster${i}.jpg` },
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    ]),
+  ),
+  files: new Map(
+    Array.from({ length: 40 }, (_, i) => [
+      `file-${i}`,
+      fileSchema.parse({
+        rootId: "root",
+        path: `Movie ${i}.mkv`,
+        titleId: `movie-${i}`,
+        type: "movie",
+        size: 1,
+        modifiedAt: 1,
+        fingerprint: `file-${i}`,
+        addedAt: 1,
+        updatedAt: 1,
+      }),
+    ]),
+  ),
+  episodes: new Map(),
+};
+
+test("the wall behind the page has the posters of the highlighted profile", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("https://image.tmdb.org/**", (route) =>
+    // One that is gone leaves no hole in the wall.
+    route.request().url().endsWith("/poster2.jpg")
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="60"><rect width="100%" height="100%" fill="#205a9a"/></svg>',
+        }),
+  );
+  await page.goto("/");
+  await signInOnly(page, OWNER);
+  await expect(page.locator(".who li")).toHaveCount(1, { timeout: 20_000 });
+  const library = `libraries/${await ownerId()}`;
+  await fill(library, posters);
+  const person = (name: string, at: number, limits: object | null = null) => ({
+    name, color: "#e0678f", createdAt: at, updatedAt: at, limits,
+  }); // prettier-ignore
+  const watched = { watched: { main: 5 }, updatedAt: 5, syncedAt: new Date() };
+  await write({
+    [`${library}/profiles/first/items/title_movie-0`]: watched,
+    [`${library}/profiles/ben/items/title_movie-1`]: watched,
+    [`${library}/profiles/first`]: person("Ann", 1, { maximumAge: 10 }),
+    [`${library}/profiles/ben`]: person("Ben", 2),
+    [`${library}/profiles/cleo`]: person("Cleo", 3),
+  });
+  await page.reload();
+  await expect(page.locator(".who li")).toHaveCount(3);
+
+  /** The numbers of the movies on the wall. */
+  const wall = () =>
+    page
+      .locator(".profile-wall")
+      .last()
+      .locator("img")
+      .evaluateAll((all) => [
+        ...new Set(all.map((image) => Number(/poster(\d+)/.exec((image as HTMLImageElement).src)![1]))),
+      ]); // prettier-ignore
+  const sorted = async () => (await wall()).toSorted((a, b) => a - b);
+  // Dramas that Ann may see, with the one she watched first.
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+  expect((await wall())[0]).toBe(0);
+  // It is only a picture, and the logo is the only one with a name.
+  await expect(page.locator(".who").getByRole("img")).toHaveCount(1);
+  if (isMobile) return;
+
+  await page.keyboard.press("ArrowRight");
+  await expect(choice(page, "Ben")).toBeFocused();
+  await expect.poll(sorted).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
+  await choice(page, "Ann").hover();
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
+  // Cleo has watched nothing, so the drawn wall is back.
+  await choice(page, "Cleo").hover();
+  await expect(page.locator(".profile-wall").last()).toHaveClass(/drawn/);
 });
 
 test("a profile shows an animal instead of its letter, until the letter is chosen again", async ({
