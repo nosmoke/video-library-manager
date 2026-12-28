@@ -262,9 +262,10 @@ export function WatchingProvider({
     return {
       profile: current && { ...current, ref: { db, uid, profileId: current.id } },
       profiles,
-      choose: (id) => {
+      choose: (id, partnerIds) => {
+        if (partnerIds) setPartners(partnerIds, id);
         // Whoever comes back after a restart goes on with the same partners.
-        if (id !== (profileId ?? lastProfile(uid))) setPartners([]);
+        else if (id !== (profileId ?? lastProfile(uid))) setPartners([]);
         markUse();
         chooseProfile(uid, id);
       },

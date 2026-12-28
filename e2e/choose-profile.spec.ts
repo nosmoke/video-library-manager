@@ -128,6 +128,70 @@ test("watching together goes on after a restart, but not for someone else", asyn
   await expect(now(page, "Ann")).toBeVisible();
 });
 
+test("several profiles can enter together", async ({ page }) => {
+  const library = await start(page);
+  await write({
+    [`${library}/profiles/cleo`]: { name: "Cleo", color: "#4fb286", createdAt: 3, updatedAt: 3 },
+  });
+  await expect(page.locator(".who li")).toHaveCount(3);
+  const together = page.getByRole("button", { name: "Watching together" });
+  const begin = page.getByRole("button", { name: "Start", exact: true });
+  const hint = page.locator(".together-hint");
+  const top = async () => (await page.locator(".who h1").boundingBox())!.y;
+  const before = await top();
+
+  // Back to one click, by button and by key.
+  await together.click();
+  await expect(choice(page, "Ann")).toBeFocused();
+  await expect(choice(page, "Ann")).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(together).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(begin).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(together).toBeFocused();
+  await expect(choice(page, "Ann")).not.toHaveAttribute("aria-pressed");
+
+  // The first one picked is the main one, and the next one takes over when that is undone.
+  await together.click();
+  await choice(page, "Ann").click();
+  await expect(begin).toBeDisabled();
+  await choice(page, "Cleo").click();
+  await expect(hint).toContainText("home page and favorites of Ann");
+  await choice(page, "Ann").click();
+  await expect(choice(page, "Ann")).toHaveAttribute("aria-pressed", "false");
+  await expect(hint).toContainText("home page and favorites of Cleo");
+  await expect(begin).toBeDisabled();
+  await choice(page, "Ben").click();
+  await expect(hint).toContainText("is saved to Cleo and Ben");
+  expect(await top()).toBe(before);
+  await begin.click();
+  await expect(
+    page.getByRole("button", { name: "Switch profile, now Cleo, together with Ben" }),
+  ).toBeVisible();
+
+  // It replaces who was there before, also for the same profile, and works with the keys alone.
+  await visit(page);
+  await expect(choice(page, "Cleo")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(together).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(choice(page, "Cleo")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await choice(page, "Ann").focus();
+  await page.keyboard.press("Space");
+  await begin.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Switch profile, now Cleo, together with Ann" }),
+  ).toBeVisible();
+
+  // One click still enters at once.
+  await visit(page);
+  await choice(page, "Ben").click();
+  await expect(now(page, "Ben")).toBeVisible();
+});
+
 test("many profiles with long names fit the screen", async ({ page }) => {
   const library = await start(page);
   await write(
@@ -241,6 +305,17 @@ test("the wall behind the page has the posters of the highlighted profile", asyn
   // Cleo has watched nothing, so the drawn wall is back.
   await choice(page, "Cleo").hover();
   await expect(page.locator(".profile-wall").last()).toHaveClass(/drawn/);
+
+  // With several, it stays with the main one, wherever the mouse goes.
+  await page.getByRole("button", { name: "Watching together" }).click();
+  await choice(page, "Ben").click();
+  await choice(page, "Ann").click();
+  await expect(page.locator(".together-hint")).toContainText("is saved to Ben and Ann");
+  await page.waitForTimeout(1000);
+  expect(await sorted()).toEqual(Array.from({ length: 20 }, (_, i) => 2 * i + 1));
+  // Ann is still under the mouse.
+  await page.keyboard.press("Escape");
+  await expect.poll(sorted).toEqual([0, 4, 6, 8, 10, 12, 14, 16, 18]);
 });
 
 test("a profile shows an animal instead of its letter, until the letter is chosen again", async ({

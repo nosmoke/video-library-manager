@@ -39,7 +39,11 @@ export function useTogether(
   uid: string | null,
   profileId: string | null,
   profiles: readonly NamedProfile[],
-): { partners: NamedProfile[]; setPartners: (ids: readonly string[]) => void } {
+): {
+  partners: NamedProfile[];
+  /** For the current profile, or for the one that is about to be chosen. */
+  setPartners: (ids: readonly string[], ownerId?: string) => void;
+} {
   const [changed, setChanged] = useState<{ uid: string; to: Together | null } | null>(null);
   const kept = useMemo(() => (uid === null ? null : read(uid)), [uid]);
   const saved = changed && changed.uid === uid ? changed.to : kept;
@@ -61,12 +65,12 @@ export function useTogether(
   }, [isOn, saved, profiles, profileId]);
 
   const setPartners = useCallback(
-    (ids: readonly string[]) => {
+    (ids: readonly string[], ownerId = profileId) => {
       if (uid === null) return;
       const to: Together | null =
-        profileId === null || ids.length === 0
+        ownerId === null || ids.length === 0
           ? null
-          : { profileId, partners: [...ids], until: Date.now() + TOGETHER_MS };
+          : { profileId: ownerId, partners: [...ids], until: Date.now() + TOGETHER_MS };
       if (to) localStorage.setItem(keyOf(uid), JSON.stringify(to));
       else localStorage.removeItem(keyOf(uid));
       setNow(Date.now());

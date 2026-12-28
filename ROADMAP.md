@@ -218,6 +218,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   the web, and nothing that its limits or hidden categories leave out. A profile without enough of them has the
   drawn wall. The marks of a profile are read when it is highlighted, and later only what changed. On a phone,
   where nothing is highlighted before a tap, it is the last profile.
+- Since 1.0.7, that page has a "Watching together" button, when there are several profiles. After it, a click adds
+  a check mark, and Start enters with at least two. The first one picked is the main one, whose home page, favorites
+  and limits count. Without the button, one click on a profile enters as before. Once someone is
+  picked, the wall has the posters of the main one.
 - Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
 - Since 1.0.4, a profile has an animal silhouette as its icon, or the first letter of its name, which stays the
   default. The 34 animals are from Game-icons.net and Noto Emoji, except the giducat, which is our own. They
