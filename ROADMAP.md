@@ -218,6 +218,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   the web, and nothing that its limits or hidden categories leave out. A profile without enough of them has the
   drawn wall. The marks of a profile are read when it is highlighted, and later only what changed. On a phone,
   where nothing is highlighted before a tap, it is the last profile.
+- Since 1.0.8, favorites and the wishlist are on that wall too, and lead to titles that are like them: by genres above
+  all, and by film series, directors and actors. Any others that the profile may see fill what is left, so a profile
+  that has watched nothing has a wall too. Only one with fewer than 4 posters in all has the drawn wall.
 - Since 1.0.7, that page has a "Watching together" button, when there are several profiles. After it, a click adds
   a check mark, and Start enters with at least two. The first one picked is the main one, whose home page, favorites
   and limits count. Without the button, one click on a profile enters as before. Once someone is

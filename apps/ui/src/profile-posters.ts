@@ -58,22 +58,40 @@ function shuffled(text: string): number {
   return (hash ^ (hash >>> 15)) >>> 0;
 }
 
-/** For each of the seeds in turn, the title that shares most of its genres. */
-function similarTo(seeds: readonly Item[], pool: readonly Item[], count: number, day: string) {
-  const found = new Set<Item>();
-  const known = new Set(seeds);
-  // Among equals, others each day, and the same ones when something changes meanwhile.
-  const rest = pool
-    .filter((item) => item.owned && item.genres.length > 0 && !known.has(item))
+/** Others each day, and the same ones when something changes meanwhile. */
+const mixed = (items: readonly Item[], day: string): Item[] =>
+  items
     .map((item) => ({ item, order: shuffled(day + item.key) }))
     .toSorted((a, b) => a.order - b.order)
     .map(({ item }) => item);
-  const lists = seeds.map(({ genres }) =>
+
+const inBoth = (some: readonly string[], others: readonly string[]): number =>
+  some.filter((one) => others.includes(one)).length;
+
+/** By genres above all, and also by film series and people. 0 for nothing in common. */
+function likenessOf(a: Item, b: Item): number {
+  const shared = inBoth(a.genres, b.genres);
+  const all = a.genres.length + b.genres.length - shared;
+  const isSameSeries = a.filmSeries !== null && a.filmSeries.id === b.filmSeries?.id;
+  return (
+    (all === 0 ? 0 : shared / all) +
+    (isSameSeries ? 1 : 0) +
+    (inBoth(a.directors, b.directors) > 0 ? 0.5 : 0) +
+    0.2 * Math.min(3, inBoth(a.actors, b.actors))
+  );
+}
+
+/** For each of the seeds in turn, the title that is most like it. */
+function similarTo(seeds: readonly Item[], pool: readonly Item[], count: number, day: string) {
+  const found = new Set<Item>();
+  // So that equals come in this order.
+  const rest = mixed(
+    pool.filter((item) => item.owned),
+    day,
+  );
+  const lists = seeds.map((seed) =>
     rest
-      .map((item) => {
-        const shared = item.genres.filter((genre) => genres.includes(genre)).length;
-        return { item, likeness: shared / (item.genres.length + genres.length - shared) };
-      })
+      .map((item) => ({ item, likeness: likenessOf(seed, item) }))
       .filter(({ likeness }) => likeness > 0)
       .toSorted((a, b) => b.likeness - a.likeness)
       .map(({ item }) => item),
@@ -92,8 +110,9 @@ function similarTo(seeds: readonly Item[], pool: readonly Item[], count: number,
 }
 
 /**
- * Titles that the profile is in the middle of, those it watched last, and others of the same genres,
- * mixed. Nothing that its limits or its categories hide. Empty for a profile that has watched nothing.
+ * Titles that the profile is in the middle of, those it watched last, its favorites and wishlist, and
+ * others that are like these, mixed. Any others fill the rest, and all of the wall of a profile that has watched nothing. Nothing
+ * that its limits or its categories hide.
  */
 export function profilePosters(
   /** All of the library, whatever the limits. */
@@ -122,9 +141,30 @@ export function profilePosters(
   const unfinished = [...new Set(shown(started.map(({ target }) => target)))];
   const known = new Set(unfinished);
   const recent = shown(lastWatched(visible, marks)).filter((item) => !known.has(item));
-  const seeds = inTurn([unfinished, recent]).slice(0, MOST_SEEDS);
-  const similar = similarTo(seeds, pool, count, day).filter(
-    (item) => !known.has(item) && !recent.includes(item),
+  recent.forEach((item) => known.add(item));
+  /** The titles with this mark, the latest first. */
+  const marked = (kind: "favoriteAt" | "wishlistAt") =>
+    [...marks]
+      .flatMap(([key, { [kind]: at }]) => {
+        const item = byKey.get(key);
+        return item && at != null && !known.has(item) ? [{ item, at }] : [];
+      })
+      .toSorted((a, b) => b.at - a.at)
+      .map(({ item }) => item);
+  const chosen = inTurn([marked("favoriteAt"), marked("wishlistAt")]);
+  chosen.forEach((item) => known.add(item));
+  const seeds = inTurn([unfinished, recent, chosen]).slice(0, MOST_SEEDS);
+  const similar = similarTo(
+    seeds,
+    pool.filter((item) => !known.has(item)),
+    count,
+    day,
   );
-  return inTurn([unfinished, recent, similar]).slice(0, count);
+  const own = inTurn([unfinished, recent, chosen, similar]).slice(0, count);
+  if (own.length === count) return own;
+  const others = mixed(
+    pool.filter((item) => item.owned && !own.includes(item)),
+    day,
+  );
+  return [...own, ...others].slice(0, count);
 }
