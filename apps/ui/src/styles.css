@@ -2162,6 +2162,11 @@ details {
   margin: 1rem 0 0;
   overflow-wrap: anywhere;
 }
+@media (max-width: 720px) {
+  .who .together-hint {
+    min-height: 3lh;
+  }
+}
 .who .avatar {
   width: clamp(5.5rem, 13vw, 9rem);
   height: clamp(5.5rem, 13vw, 9rem);
