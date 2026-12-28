@@ -590,16 +590,20 @@ function Tracks({ file }: { file: CatalogFile }) {
 function FileRow({
   file,
   name,
+  kind = null,
   date = null,
   isWanted = false,
 }: {
   file: CatalogFile;
   name: string;
+  /** What it is, where no heading says so. */
+  kind?: string | null;
   date?: string | null;
   /** Whether a search led here. */
   isWanted?: boolean;
 }) {
   const facts = [
+    kind && { text: kind, isStrong: true },
     date && formatDay(date),
     isAudioFile(file.path) && AUDIO_ONLY,
     file.durationSeconds && formatDuration(file.durationSeconds),
@@ -961,13 +965,18 @@ function Episode({
       ))}
       {extras.length > 0 && (
         <ul>
-          {extras.map((file) => (
-            <FileRow
-              key={file.id}
-              file={file}
-              name={file.label ?? EXTRA_LABELS[file.role as keyof typeof EXTRA_LABELS].one}
-            />
-          ))}
+          {extras.map((file) => {
+            const kind = EXTRA_LABELS[file.role as keyof typeof EXTRA_LABELS].one;
+            return (
+              <FileRow
+                key={file.id}
+                file={file}
+                name={file.label ?? kind}
+                // Without it, an extra looks like a second copy of the episode.
+                kind={file.label === null ? null : kind}
+              />
+            );
+          })}
         </ul>
       )}
     </li>
