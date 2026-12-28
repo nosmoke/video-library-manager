@@ -286,34 +286,28 @@ export const trackLanguages = (tracks: string[]): string[] =>
 const CHANNEL_NAMES: Record<string, string> = { "1.0": "mono", "2.0": "stereo" };
 
 /**
- * The short form in words: "Audio: English 5.1" and "Subtitles: Hebrew,
- * French (separate file)". What is not known is left out.
+ * The audio and subtitles of a file in words, each once: "English 5.1", and "French (separate
+ * file)". Null where nobody has looked. Subtitles in the languages that a person knows, given as
+ * tags, come first and in that order.
  */
-/** The languages of a file, each once. Null where nobody has looked. */
-export function trackNames({
-  audio,
-  subtitles,
-}: {
-  audio: string[] | null;
-  subtitles: string[] | null;
-}): { audio: string[] | null; subtitles: string[] | null } {
+export function trackNames(
+  { audio, subtitles }: { audio: string[] | null; subtitles: string[] | null },
+  knownLanguages: readonly string[] = [],
+): { audio: string[] | null; subtitles: string[] | null } {
   const spoken = audio?.map((track) => {
     const [tag, ...sound] = track.split(" ");
     return [languageName(tag!), ...sound.map((part) => CHANNEL_NAMES[part] ?? part)].join(" ");
   });
-  const written = subtitles?.map((track) =>
-    track.endsWith("+")
-      ? `${languageName(track.slice(0, -1))} (separate file)`
-      : languageName(track),
-  );
+  const placeOf = (track: string) => {
+    const place = knownLanguages.indexOf(track.replace("+", ""));
+    return place === -1 ? knownLanguages.length : place;
+  };
+  const written = subtitles
+    ?.toSorted((a, b) => placeOf(a) - placeOf(b))
+    .map((track) =>
+      track.endsWith("+")
+        ? `${languageName(track.slice(0, -1))} (separate file)`
+        : languageName(track),
+    );
   return { audio: spoken ? unique(spoken) : null, subtitles: written ? unique(written) : null };
-}
-
-/** The same in words. */
-export function describeShortTracks(file: Parameters<typeof trackNames>[0]): string[] {
-  const { audio, subtitles } = trackNames(file);
-  return [
-    audio && (audio.length > 0 ? `Audio: ${audio.join(", ")}` : "No audio"),
-    subtitles && (subtitles.length > 0 ? `Subtitles: ${subtitles.join(", ")}` : "No subtitles"),
-  ].filter((part) => part !== null);
 }

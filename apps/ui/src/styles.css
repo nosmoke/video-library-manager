@@ -711,7 +711,7 @@ select {
   gap: 0.4rem;
 }
 .facts li,
-.tracks > span > span {
+.tracks > span > span:not(.more-subtitles) {
   padding: 0.15rem 0.65rem;
   font-size: 0.9rem;
   font-weight: 600;
@@ -786,6 +786,53 @@ select {
   width: 19px;
   height: 19px;
   color: var(--link);
+}
+/* How many more subtitles there are, and all of them over the page. */
+.more-subtitles > button {
+  position: relative;
+  min-height: 0;
+  padding: 0.1rem 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+  background: none;
+  border: 1px dashed currentcolor;
+  border-radius: 8px;
+}
+/* A finger needs more room than the button takes in its line. */
+.more-subtitles > button::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem -0.4rem;
+}
+.more-subtitles > [popover] {
+  max-width: calc(100vw - 1rem);
+  max-height: 60dvh;
+  padding: 0.6rem 1rem;
+  overflow-y: auto;
+  font-size: 0.95rem;
+  line-height: 1.7;
+  color: var(--text);
+  text-align: start;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px var(--veil);
+}
+.more-subtitles > [popover] > span {
+  display: block;
+}
+/* Beside its button. An older browser shows it in the middle of the window. */
+@supports (position-area: bottom) {
+  .more-subtitles > [popover] {
+    position-area: bottom span-right;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    margin: 0;
+  }
 }
 /* What is missing from a series, and what comes next. */
 .series-notes {
@@ -971,7 +1018,7 @@ select {
   background: var(--tint);
   border-color: var(--link);
 }
-.wanted :is(.facts > li:not(.strong), .tracks > span > span) {
+.wanted :is(.facts > li:not(.strong), .tracks > span > span:not(.more-subtitles)) {
   background: var(--panel);
 }
 

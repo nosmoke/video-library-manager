@@ -4,7 +4,6 @@ import {
   isAudioFile,
   describeQuality,
   targetKey,
-  trackNames,
   type DuplicateFile,
   type DuplicateTitle,
   type DuplicateVideo,
@@ -19,6 +18,7 @@ import { posterAddress } from "../picture-address.ts";
 import { useRoots } from "../roots.ts";
 import { href } from "../route.ts";
 import { formatBytes, formatDuration, formatNumber, plural } from "../text.ts";
+import { TrackText } from "../track-names.tsx";
 import { CorrectDialog, kindNameOf } from "./correct-dialog.tsx";
 import { FolderButton, PlayButton, episodeText } from "./review-parts.tsx";
 
@@ -197,11 +197,12 @@ function Copy({
   onChange: (fileId: string) => void;
 }) {
   const roots = useRoots();
-  const { audio, subtitles } = trackNames(files[0]!);
-  const tracks = [
-    audio?.length ? `Audio: ${audio.join(", ")}` : null,
-    subtitles?.length ? `Subtitles: ${subtitles.join(", ")}` : null,
-  ];
+  const { audio, subtitles } = files[0]!;
+  // Only what a copy has helps to choose one.
+  const tracks = {
+    audio: audio?.length ? audio : null,
+    subtitles: subtitles?.length ? subtitles : null,
+  };
   return (
     <li>
       <Facts
@@ -214,7 +215,11 @@ function Copy({
           files.length > 1 && plural(files.length, "part"),
         ]}
       />
-      {tracks.some(Boolean) && <p>{tracks.filter(Boolean).join(" · ")}</p>}
+      {(tracks.audio || tracks.subtitles) && (
+        <p>
+          <TrackText file={tracks} />
+        </p>
+      )}
       {files.map((file) => {
         const fileName = file.path.split("/").at(-1);
         // Two folders of the library can hold files with the same path.
