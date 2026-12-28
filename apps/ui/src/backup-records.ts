@@ -272,9 +272,10 @@ export function restoreSteps(store: Store, plan: RestorePlan): Step[] {
   const first: [ref: ReturnType<typeof at>, data: object, merge: boolean][] = [];
   if (Object.keys(plan.settings).length > 0)
     first.push([at(store, "settings", "shared"), plan.settings, true]);
-  const { files: marks, folders, kept } = plan.ignored;
+  const { files: marks, folders, kept, dismissed } = plan.ignored;
   const hasKept = Object.keys(kept).length > 0;
-  if (Object.keys(marks).length > 0 || folders || hasKept)
+  const hasDismissed = Object.keys(dismissed).length > 0;
+  if (Object.keys(marks).length > 0 || folders || hasKept || hasDismissed)
     first.push([
       at(store, "settings", "ignored"),
       // An empty map would replace all marks.
@@ -282,6 +283,7 @@ export function restoreSteps(store: Store, plan: RestorePlan): Step[] {
         ...(Object.keys(marks).length > 0 && { files: marks }),
         ...(folders && { folders }),
         ...(hasKept && { kept }),
+        ...(hasDismissed && { dismissed }),
       },
       true,
     ]);

@@ -114,19 +114,23 @@ interface Change {
   remove?: IgnoredFolder | undefined;
   /** Copies to keep, with the ID of their title. Null takes the mark away. */
   kept?: Record<string, string | null>;
+  /** The title whose page stops mentioning its ignored videos, or mentions them again. */
+  dismissed?: FileMarks;
 }
 
-function save(uid: string | null, { files, add, remove, kept = {} }: Change): void {
+function save(uid: string | null, { files, add, remove, kept = {}, dismissed = {} }: Change): void {
   if (!services || !uid) return;
   const fieldsOf = (marks: Record<string, unknown>) =>
     Object.entries(marks).map(([id, mark]) => [id, mark ?? deleteField()]);
   const [fields, keptFields] = [fieldsOf(files), fieldsOf(kept)];
+  const dismissedFields = fieldsOf(dismissed);
   setDoc(
     recordOf(services.db, uid),
     {
       // An empty map would replace all marks.
       ...(fields.length > 0 && { files: Object.fromEntries(fields) }),
       ...(keptFields.length > 0 && { kept: Object.fromEntries(keptFields) }),
+      ...(dismissedFields.length > 0 && { dismissed: Object.fromEntries(dismissedFields) }),
       ...(add && { folders: arrayUnion(add) }),
       ...(remove && { folders: arrayRemove(remove) }),
     },
@@ -143,7 +147,10 @@ function apply(library: LibraryIndex, change: Change, text: string): void {
   const kept = Object.fromEntries(
     Object.keys(change.kept ?? {}).map((id) => [id, ignoredMarks.kept[id] ?? null]),
   );
-  const undo = { files: before, add: change.remove, remove: change.add, kept };
+  const dismissed = Object.fromEntries(
+    Object.keys(change.dismissed ?? {}).map((id) => [id, ignoredMarks.dismissed[id] ?? null]),
+  );
+  const undo = { files: before, add: change.remove, remove: change.add, kept, dismissed };
   keepPlace();
   save(uid, change);
   notify({ text, actions: [{ label: "Undo", run: () => save(uid, undo) }] });
@@ -182,6 +189,15 @@ export function keepCopies(
   apply(library, { files: {}, kept }, `All copies of ${name} stay`);
 }
 
+/**
+ * The page of a title no longer says that some of its videos are ignored. This needs no editing,
+ * because it changes nothing in the library.
+ */
+export function dismissIgnored(library: LibraryIndex, titleId: string, name: string): void {
+  const text = `The page of ${name} no longer mentions its ignored videos`;
+  apply(library, { files: {}, dismissed: { [titleId]: true } }, text);
+}
+
 export const filesInFolder = ({ files }: LibraryIndex, folder: IgnoredFolder): string[] =>
   [...files].filter(([, file]) => isFileIn(file, folder)).map(([id]) => id);
 
@@ -210,6 +226,16 @@ export const videosOf = ({ type, id }: ItemTarget, { files }: LibraryIndex): str
       ? [id]
       : []
     : [...files].filter(([, file]) => file.titleId === id).map(([fileId]) => fileId);
+
+/**
+ * What a person can choose from on the page of an item: its videos without the ignored ones, which
+ * the page does not show. When all are ignored, there is nothing else to mean.
+ */
+export function shownVideosOf(target: ItemTarget, library: LibraryIndex): string[] {
+  const all = videosOf(target, library);
+  const shown = all.filter((id) => !library.ignored.has(id));
+  return shown.length > 0 ? shown : all;
+}
 
 let choice: (() => void) | null = null;
 

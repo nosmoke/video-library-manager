@@ -149,6 +149,8 @@ export const ignoredMarksSchema = z.looseObject({
    * See duplicates.ts.
    */
   kept: z.record(z.string(), z.string()).default({}),
+  /** By title ID. Its page no longer mentions that some of its videos are ignored. */
+  dismissed: z.record(z.string(), z.boolean()).default({}),
 });
 export type IgnoredMarks = z.infer<typeof ignoredMarksSchema>;
 

@@ -71,7 +71,7 @@ export const EMPTY_INDEX: LibraryIndex = {
   albums: new Map(),
   trailers: new Map(),
   ignored: new Set(),
-  ignoredMarks: { files: {}, folders: [], kept: {} },
+  ignoredMarks: { files: {}, folders: [], kept: {}, dismissed: {} },
   languages: DEFAULT_LANGUAGES,
 };
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fileSchema, titleSchema, type VideoFile } from "@vlm/core";
-import { clearDatabase } from "./emulator.ts";
+import { episodeListSchema, fileSchema, titleSchema, type VideoFile } from "@vlm/core";
+import { clearDatabase, list } from "./emulator.ts";
 import { fill, openLibrary, write } from "./library.ts";
 
 /** Ignores videos from every place that offers it, and brings them back. */
@@ -38,9 +38,10 @@ const titles = new Map([
   ["harbor", title("series", "Harbor")],
 ]);
 
+let library: string;
 test.beforeEach(async ({ page }) => {
   await clearDatabase();
-  const library = await openLibrary(page);
+  library = await openLibrary(page);
   await write({ [`${library}/roots/root`]: { name: "Videos", createdAt: 1, updatedAt: 1 } });
   await fill(library, { titles, files, episodes: new Map() }, titles.keys());
 });
@@ -96,6 +97,50 @@ test("one episode of a series is ignored, and the others stay", async ({ page })
   await page.getByRole("button", { name: "Ignore", exact: true }).click();
   await expect(main(page).getByText("1 video of this title is ignored.")).toBeVisible();
   await expect(main(page).getByText("1 season, 1 episode", { exact: false })).toBeVisible();
+});
+
+test("the message about ignored videos is dismissed for good, with every trace of them", async ({
+  page,
+}) => {
+  const listed = episodeListSchema.parse({
+    episodes: [1, 2].map((number) => ({ season: 1, episode: number, name: `Part ${number}` })),
+    updatedAt: 1,
+  });
+  await fill(library, { titles, files, episodes: new Map([["harbor", listed]]) }, titles.keys());
+  await write({ [`${library}/settings/ignored`]: { files: { e2: true }, folders: [] } });
+  const message = main(page).getByText("1 video of this title is ignored.");
+  const dismiss = page.getByRole("button", { name: "Do not show this again for this title" });
+  await page.goto("/#/title/harbor");
+  await expect(message).toBeVisible();
+  await expect(main(page).getByText("Part 2")).toBeVisible();
+  await dismiss.click();
+  await expect(message).toHaveCount(0);
+  await expect(main(page).getByText("Part 1")).toBeVisible();
+  await expect(main(page).getByText("Part 2")).toHaveCount(0);
+  await undo(page).click();
+  await expect(message).toBeVisible();
+  await dismiss.click();
+  await expect(message).toHaveCount(0);
+  await expect
+    .poll(async () => JSON.stringify(await list(`${library}/settings`)))
+    .toContain('"harbor":{"booleanValue":true}');
+  await page.reload();
+  await expect(main(page).getByText("Part 1")).toBeVisible();
+  await expect(message).toHaveCount(0);
+  await expect(main(page).getByText(/ignored/i)).toHaveCount(0);
+
+  // It stays on the page of ignored videos.
+  await page.goto("/#/ignored");
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test("ignored videos are not among those to change", async ({ page }) => {
+  const more = new Map([...files, ["e3", episode(3)]]);
+  await fill(library, { titles, files: more, episodes: new Map() }, titles.keys());
+  await write({ [`${library}/settings/ignored`]: { files: { e3: true }, folders: [] } });
+  await page.goto("/#/title/harbor?edit=1");
+  await page.getByRole("button", { name: "Change what this is…" }).click();
+  await expect(page.getByText("2 of 2 videos chosen")).toBeVisible();
 });
 
 test("a guess is ignored from the review list", async ({ page }) => {

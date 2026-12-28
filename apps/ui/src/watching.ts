@@ -176,27 +176,35 @@ export function nextOf(
   const files = filesOf(library, target);
   const watched = watchedEpisodes(items, targetKey(target), files);
   const seasons = discs.byKey.get(targetKey(target))?.physical?.seasons;
-  if (!seasons)
-    return nextEpisode({ files, watched, today: localDay(), ...(episodes && { episodes }) });
-
   // Only a list tells which episodes a disc has. The outline also knows old ones without a date.
   const outline = library.titles.get(target.id)?.outline ?? [];
   const listed =
-    outline.length > 0
+    seasons && outline.length > 0
       ? readOutline(outline).map(({ date, ...number }) => ({ ...number, airDate: date }))
       : episodes;
+  const ignored = ignoredEpisodes(library).get(target.id);
+  // An ignored one is neither next nor missing. One that was watched still says how far a person is.
+  const isLeftOut = (episode: EpisodeNumber) =>
+    ignored?.has(episodeKey(episode)) === true &&
+    watched[watchKey({ type: "episode", ...episode })] === undefined &&
+    !files.some((file) => episodesOf(file).some((one) => episodeKey(one) === episodeKey(episode)));
   // A disc that names no season has all of a series without videos. Beside videos, nobody knows.
   const hasAll =
-    seasons.length === 0 && !files.some(({ role, missing }) => !isExtra(role) && !missing);
-  const ignored = ignoredEpisodes(library).get(target.id);
-  return nextEpisode({
+    seasons?.length === 0 && !files.some(({ role, missing }) => !isExtra(role) && !missing);
+  const next = nextEpisode({
     files,
     watched,
     today: localDay(),
-    ...(listed && { episodes: listed }),
+    ...(listed && { episodes: listed.filter((episode) => !isLeftOut(episode)) }),
     isOnDisc: (episode) =>
-      (hasAll || seasons.includes(episode.season)) && !ignored?.has(episodeKey(episode)),
+      (hasAll || seasons?.includes(episode.season) === true) && !ignored?.has(episodeKey(episode)),
   });
+  if (!("gaps" in next)) return next;
+  // Without a list, a jump in the numbers says that one is missing.
+  const gaps = next.gaps.filter(
+    ({ season, episode }) => episode === null || !isLeftOut({ season, episode }),
+  );
+  return { ...next, gaps };
 }
 
 /** The videos without episode numbers that are here, in the order of the page. */

@@ -226,6 +226,8 @@ allowed account can read these counts, so the rules refuse any field that is not
   copies, each with the ID of its title, so that they are not listed as duplicates; see `duplicates.ts`.
   It is here because this record is loaded anyway. A video is listed again when a copy without a mark
   comes, or when a file gets another title.
+- `dismissed` has the titles, by ID, whose page no longer mentions their ignored videos. It hides nothing
+  by itself. Apps before 0.9.71 keep the field but still show the message.
 - One mark takes about 22 bytes, so the 1 MiB limit is reached at about 45,000 ignored videos.
 
 ## Folders and paths

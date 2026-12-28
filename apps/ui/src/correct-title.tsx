@@ -12,7 +12,7 @@ import {
 } from "react";
 import { useEditing } from "./editing.ts";
 import { CorrectDialog } from "./identify/correct-dialog.tsx";
-import { setIgnored, toggleIgnored, useIgnoreChoice, videosOf } from "./ignored.ts";
+import { setIgnored, toggleIgnored, useIgnoreChoice, shownVideosOf } from "./ignored.ts";
 import { useLibrary, useWholeLibrary, type LibraryIndex } from "./library-index.ts";
 import { currentStep, go, goBack, href, replace, type Route } from "./route.ts";
 import { formatNumber, plural } from "./text.ts";
@@ -37,7 +37,7 @@ const subscribe = (listener: () => void) => {
 
 /** Opens the dialog for a single video. Of several, the title's page lets a person choose. */
 export function startCorrecting(target: ItemTarget, library: LibraryIndex): void {
-  const videos = videosOf(target, library);
+  const videos = shownVideosOf(target, library);
   if (videos.length === 1) ask({ fileIds: videos });
   else if (videos.length > 1)
     go(href("title", target.id, new URLSearchParams({ [CHOOSING]: "1" })));
@@ -59,7 +59,8 @@ export function Correction({ route }: { route: Route }) {
     }
     if (route.page !== "title" && route.page !== "file") return;
     const here: ItemTarget = { type: route.page, id: route.id ?? "" };
-    const stay = here.id === titleId || videosOf(here, library).some((id) => !fileIds.includes(id));
+    const stay =
+      here.id === titleId || shownVideosOf(here, library).some((id) => !fileIds.includes(id));
     if (!stay) replace(href("title", titleId));
     else if (route.query.has(CHOOSING)) stopChoosing(here.id);
   };
@@ -94,7 +95,7 @@ export function CorrectionArea({
   // What was taken out, so that all are chosen at first.
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const videos = useMemo(
-    () => (isChoosing ? videosOf(target, library) : []),
+    () => (isChoosing ? shownVideosOf(target, library) : []),
     [isChoosing, target, library],
   );
   const chosen = useMemo(() => new Set(videos.filter((id) => !left.has(id))), [videos, left]);
@@ -169,7 +170,7 @@ export function CorrectButtons({
   // Ignoring goes for every profile.
   const whole = useWholeLibrary();
   const isChoosing = use(ChoosingContext) !== null;
-  const count = useMemo(() => videosOf(target, library).length, [target, library]);
+  const count = useMemo(() => shownVideosOf(target, library).length, [target, library]);
   if (isChoosing) return null;
   const correct = () => startCorrecting(target, library);
   return (

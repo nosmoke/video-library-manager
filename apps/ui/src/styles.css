@@ -487,6 +487,20 @@ select {
   border-inline-start: 3px solid var(--accent);
   border-radius: 4px;
 }
+.remark.with-close {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.remark.with-close p {
+  margin: 0;
+}
+.remark.with-close button {
+  flex: none;
+  background: none;
+  border-color: transparent;
+}
 .empty > p:only-child {
   margin: 0 auto;
   text-align: center;
