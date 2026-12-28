@@ -14,7 +14,7 @@ import { GridOf } from "./grid.tsx";
 import { useWholeLibrary, type LibraryIndex } from "./library-index.ts";
 import { usePosterColors } from "./page-colors.ts";
 import { Card } from "./poster.tsx";
-import { firstViewing, readViewings, type ProfileRef } from "./profiles.ts";
+import { firstViewing, onHistoryRestored, readViewings, type ProfileRef } from "./profiles.ts";
 import { href } from "./route.ts";
 import { formatNumber, plural } from "./text.ts";
 import { useCommands } from "./watching-parts.tsx";
@@ -85,6 +85,19 @@ export function StatisticsView({ profile, year }: { profile: ProfileRef; year: s
       gone = true;
     };
   }, [db, uid, profileId, chosen, wanted]);
+
+  // Counted on the server, so it has to be saved first. A failure is reported where it was put back.
+  useEffect(
+    () =>
+      onHistoryRestored((owner, _entry, saved) => {
+        if (owner.uid !== uid || owner.profileId !== profileId) return;
+        saved.then(
+          () => setAttempt((before) => before + 1),
+          () => {},
+        );
+      }),
+    [uid, profileId],
+  );
 
   const years = Array.from(
     { length: Math.max(1, thisYear - firstYear + 1) },

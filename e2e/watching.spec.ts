@@ -91,6 +91,55 @@ test("each profile has its own favorites, wishlist and history", async ({ page }
   await expect(names(page)).toHaveText(["סרט לדוגמה"]);
 });
 
+test("removing a viewing from the history can be undone", async ({ page }) => {
+  const library = await open(page);
+  const at = (hour: number) => new Date(2020, 0, 5, hour).getTime();
+  const viewing = (fileId: string, titleId: string, hour: number) => ({
+    fileId, titleId, watchKey: "main", startedAt: at(hour), watchedSeconds: 600, completed: false,
+  }); // prettier-ignore
+  await write({
+    [`${library}/profiles/first/history/a`]: viewing("e1", "series", 20),
+    [`${library}/profiles/first/history/b`]: viewing("m", "movie", 19),
+    [`${library}/profiles/first/history/c`]: viewing("e2", "series", 18),
+  });
+  const saved = async () =>
+    (await list(`${library}/profiles/first/history`)).map(({ name }) => name.split("/").at(-1));
+  const rows = page.locator(".rows li");
+  const movie = rows.filter({ hasText: "סרט לדוגמה" });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await go(page, "history");
+  await expect(rows).toHaveCount(3);
+  const before = await rows.allTextContents();
+
+  const remove = async () => {
+    await movie.getByRole("button", { name: /^Remove/ }).click();
+    await expect(page.getByText(/^Removed .*סרט לדוגמה.* from the history$/)).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect.poll(saved).toEqual(["a", "c"]);
+  };
+  await remove();
+  await undo.click();
+  await expect(rows).toHaveText(before);
+  await expect.poll(saved).toEqual(["a", "b", "c"]);
+
+  // Also after opening the page again.
+  await remove();
+  await go(page, "favorites");
+  await expect(page.getByText("0 titles")).toBeVisible();
+  await go(page, "history");
+  await expect(rows).toHaveCount(2);
+  await undo.click();
+  await expect(rows).toHaveText(before);
+
+  // The statistics count it again.
+  await remove();
+  await go(page, "history/statistics?year=2020");
+  const total = page.locator(".statistics");
+  await expect(total).toContainText("20 min");
+  await undo.click();
+  await expect(total).toContainText("30 min");
+});
+
 test("two profiles watch together until it is turned off", async ({ page }) => {
   const library = await openLibrary(page);
   const person = (name: string, createdAt: number) => ({
