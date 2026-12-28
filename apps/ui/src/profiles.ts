@@ -114,26 +114,32 @@ export async function createFirstProfile(library: Library, name: string): Promis
   });
 }
 
-function newProfile(name: string, color: string): Profile {
+function newProfile(name: string, color: string, animal: string | null = null): Profile {
   const now = Date.now();
-  return profileSchema.parse({ name: name.trim(), color, createdAt: now, updatedAt: now });
+  return profileSchema.parse({ name: name.trim(), color, animal, createdAt: now, updatedAt: now });
 }
 
 /** Returns the ID at once. The promise is for the server, and waits while offline. */
 export function createProfile(
   library: Library,
-  profile: { name: string; color: string },
+  profile: { name: string; color: string; animal?: string | null },
 ): { id: string; saved: Promise<void> } {
   const ref = doc(profilesOf(library));
-  return { id: ref.id, saved: setDoc(ref, newProfile(profile.name, profile.color)) };
+  return {
+    id: ref.id,
+    saved: setDoc(ref, newProfile(profile.name, profile.color, profile.animal)),
+  };
 }
 
 export function changeProfile(
   library: Library,
   id: string,
-  change: { name?: string; color?: string },
+  change: { name?: string; color?: string; animal?: string | null },
 ): Promise<void> {
-  const checked = profileSchema.pick({ name: true, color: true }).partial().parse(change);
+  const checked = profileSchema
+    .pick({ name: true, color: true, animal: true })
+    .partial()
+    .parse(change);
   return setDoc(profileOf(library, id), { ...checked, updatedAt: Date.now() }, { merge: true });
 }
 

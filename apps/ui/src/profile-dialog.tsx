@@ -1,5 +1,6 @@
 /** Choosing, adding, changing and deleting profiles. */
 import { useState, type FormEvent } from "react";
+import { ANIMALS, animalOf } from "./animals.ts";
 import { Dialog } from "./dialog.tsx";
 import { useEditing } from "./editing.ts";
 import { EditLimits, describeLimits } from "./limits.tsx";
@@ -18,12 +19,22 @@ import { useWatching } from "./watching.ts";
 
 export const openProfiles = (): void => showOverlay("profiles");
 
-export const Avatar = ({ profile }: { profile: Pick<NamedProfile, "name" | "color"> }) => (
-  <span className="avatar" style={{ background: profile.color }} aria-hidden="true">
-    {/* Takes a whole character, also outside the basic ones. */}
-    {[...profile.name][0]?.toUpperCase()}
-  </span>
-);
+/** The icon of a profile: its animal, or the first letter of its name, on its color. */
+export function Avatar({ profile }: { profile: Pick<NamedProfile, "name" | "color" | "animal"> }) {
+  const animal = animalOf(profile.animal);
+  return (
+    <span className="avatar" style={{ background: profile.color }} aria-hidden="true">
+      {animal ? (
+        <svg viewBox="0 0 512 512">
+          <path d={animal.path} />
+        </svg>
+      ) : (
+        // Takes a whole character, also outside the basic ones.
+        [...profile.name.trim()][0]?.toUpperCase()
+      )}
+    </span>
+  );
+}
 
 /** Shows who is using the app, for the top bar. */
 export function ProfileButton() {
@@ -179,6 +190,7 @@ function EditProfile({
 }) {
   const [name, setName] = useState(profile?.name ?? "");
   const [color, setColor] = useState(profile?.color ?? unusedColor);
+  const [animal, setAnimal] = useState(profile?.animal ?? null);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -190,7 +202,7 @@ function EditProfile({
   /** Returns the ID of the profile, or null without a name. */
   function saveName(): string | null {
     if (!name.trim()) return null;
-    const change = { name: name.trim(), color };
+    const change = { name: name.trim(), color, animal };
     // Shown at once and sent when possible, so there is nothing to wait for.
     const { id, saved } = profile
       ? { id: profile.id, saved: changeProfile(library, profile.id, change) }
@@ -256,6 +268,21 @@ function EditProfile({
               onChange={() => setColor(option)}
             />
             <span style={{ background: option }} />
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="animals">
+        <legend>Icon</legend>
+        {[null, ...Object.keys(ANIMALS)].map((option) => (
+          <label key={option} className="color" title={option ? ANIMALS[option]!.name : "Letter"}>
+            <input
+              type="radio"
+              name="animal"
+              aria-label={option ? ANIMALS[option]!.name : "Letter"}
+              checked={option === (animalOf(animal) ? animal : null)}
+              onChange={() => setAnimal(option)}
+            />
+            <Avatar profile={{ name, color, animal: option }} />
           </label>
         ))}
       </fieldset>

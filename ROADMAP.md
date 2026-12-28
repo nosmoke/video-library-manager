@@ -211,6 +211,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   app opened or as a trailer. Moving the mouse alone is not. Logging out leads to the page that asks who is watching,
   and from there to Home. It also ends editing and watching together. The Google account stays signed in, and scans go on.
 - Since 1.0.2, the arrow keys no longer pass by the poster under the mouse, which is drawn larger.
+- Since 1.0.4, a profile has an animal silhouette as its icon, or the first letter of its name, which stays the
+  default. The 34 animals are from Game-icons.net and Noto Emoji, except the giducat, which is our own. They
+  are part of the app, so they need no connection. Two profiles may have the same one.
 - Profiles have no PIN, so anyone can switch. Adding and changing them, and their limits, is editing.
 - Editing is off when the app starts, and one PIN for the whole library turns it on. Until then, the pages
   that manage the library or the app are not in the menu: Files, Ignored, Review, Identification with
