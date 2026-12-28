@@ -4,6 +4,7 @@
  */
 import { editingPinSchema, sharedSettingsSchema, type EditingPin } from "@vlm/core";
 import { useEffect, useSyncExternalStore } from "react";
+import { onUse } from "./idle.ts";
 import { runTransaction } from "./metered.ts";
 import { settingsOf, type Store } from "./shared-settings.ts";
 
@@ -61,17 +62,14 @@ export function useEditingEnds(): void {
   useEffect(() => {
     if (!editing) return;
     let last = Date.now();
-    const used = () => (last = Date.now());
-    const events = ["keydown", "pointerdown", "wheel", "touchmove"] as const;
-    for (const event of events)
-      window.addEventListener(event, used, { capture: true, passive: true });
+    const stop = onUse(() => (last = Date.now()));
     const timer = setInterval(() => {
       // What is being typed in a dialog is not thrown away.
       if (Date.now() - last >= IDLE_MS && !document.querySelector("dialog:modal")) stopEditing();
     }, 60_000);
     return () => {
       clearInterval(timer);
-      for (const event of events) window.removeEventListener(event, used, { capture: true });
+      stop();
     };
   }, [editing]);
 }

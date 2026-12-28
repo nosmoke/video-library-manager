@@ -2343,6 +2343,11 @@ textarea {
   color: var(--on-accent);
   border-radius: 50%;
 }
+.avatar svg {
+  width: 72%;
+  fill: currentColor;
+  fill-rule: evenodd;
+}
 .profile-button {
   flex: none;
   margin-inline-start: auto;
@@ -2436,6 +2441,14 @@ textarea {
   width: 30px;
   height: 30px;
   border-radius: 50%;
+}
+.profiles .animals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 44px);
+}
+.animals .avatar {
+  width: 34px;
+  height: 34px;
 }
 .color input:checked + span {
   box-shadow:

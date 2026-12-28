@@ -91,6 +91,8 @@ export const DEFAULT_LANGUAGES: readonly string[] = ["en", "he"];
 export const sharedSettingsSchema = z.looseObject({
   /** Share of the running time after which a video counts as watched. */
   watchedThreshold: z.number().min(0.05).max(1).default(0.85),
+  /** Minutes without use after which the app leaves the profile and asks who is watching; 0 for never. */
+  idleMinutes: z.number().int().min(0).default(120),
   /** Country whose age ratings are shown, as ISO 3166-1 alpha-2. */
   ratingCountry: z
     .string()
@@ -578,6 +580,8 @@ export const profileSchema = z.looseObject({
     .string()
     .regex(/^#[0-9a-f]{6}$/)
     .default("#5b8def"),
+  /** Since 1.0.4: the animal shown instead of the first letter of the name. See animals.ts. */
+  animal: z.string().nullable().default(null),
   limits: profileLimitsSchema.nullable().default(null),
   /** Since 0.9.62: the categories that are not shown. See categories.ts. */
   hiddenCategories: z.array(z.string()).default([]),

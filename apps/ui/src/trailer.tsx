@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Facts } from "./facts.tsx";
 import { services } from "./firebase.ts";
 import { ICONS } from "./icons.ts";
+import { markUse } from "./idle.ts";
 import { saveBrokenTrailers } from "./identify/save.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { openLayer } from "./route.ts";
@@ -110,6 +111,8 @@ function TrailerPlayer({
         // After a click on the video, the keys would go to YouTube, and Esc would not close it.
         else if (document.activeElement === frame.current) dialog.current?.focus();
       }
+      // It reports the time while it plays, and nobody has to touch anything then.
+      if (now.current.isPlaying) markUse();
       if (heard.isUnavailable) {
         if (services && uid)
           saveBrokenTrailers({ db: services.db, uid }, titleId, [video]).catch((error: unknown) =>
