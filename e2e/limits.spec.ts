@@ -144,7 +144,8 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
   await page.getByLabel(/^Kid-friendly/).check();
   await expect(page.getByText("Shows 1 of 5")).toBeVisible();
   await page.locator("summary", { hasText: "Always show" }).click();
-  await page.getByLabel("Add a folder to “Always show”").selectOption({ label: "Media / Series" });
+  await page.getByRole("button", { name: "Add a folder to “Always show”" }).click();
+  await page.getByRole("option", { name: "Media / Series" }).click();
   await expect(page.getByText("Shows 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("button", { name: "Edit Kid" }).click();
@@ -171,6 +172,44 @@ test("limits are chosen in the profile, and a title is allowed from its page", a
   await expect(page.getByRole("heading", { name: "Not in your library" })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("heading", { name: "Unrated Meadow" })).toBeVisible();
+});
+
+test("folders are searched, and one that was selected is not offered again", async ({ page }) => {
+  await open(page, null);
+  await page.getByRole("button", { name: /^Switch profile/ }).click();
+  await page.getByRole("button", { name: "Edit Kid" }).click();
+  await page.getByRole("button", { name: "Change…" }).click();
+  const folders = page.getByRole("listbox", { name: "Folders" }).getByRole("option");
+  const box = page.getByRole("combobox", { name: "Search folders" });
+  const add = (list: string) => page.getByRole("button", { name: `Add a folder to “${list}”` });
+
+  await page.locator("summary", { hasText: "Only these folders" }).click();
+  await add("Only these folders").click();
+  await expect(box).toBeFocused();
+  await expect(folders).toHaveText(["Media", "Media / Kids", "Media / Movies", "Media / Series"]);
+  await box.fill("nowhere");
+  await expect(page.getByText("No other folder has this name.")).toBeVisible();
+  await box.fill("KID");
+  await expect(folders).toHaveText(["Media / Kids"]);
+  // Enter adds the folder and does not save the form.
+  await box.press("Enter");
+  await expect(page.getByRole("button", { name: /^Remove Media \/ Kids/ })).toBeVisible();
+  await expect(folders).toHaveCount(0);
+  await box.fill("");
+  await expect(folders).toHaveText(["Media", "Media / Movies", "Media / Series"]);
+  await box.press("ArrowDown");
+  await box.press("Enter");
+  await expect(folders).toHaveText(["Media", "Media / Series"]);
+  // Esc closes the list and not the dialog.
+  await box.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(add("Only these folders")).toBeFocused();
+
+  await page.locator("summary", { hasText: "Always hide" }).click();
+  await add("Always hide").click();
+  await expect(folders).toHaveText(["Media", "Media / Series"]);
+  await page.getByRole("button", { name: /^Remove Media \/ Kids/ }).click();
+  await expect(folders).toHaveText(["Media", "Media / Kids", "Media / Series"]);
 });
 
 test("many titles are rated at once, which can be undone", async ({ page }) => {
