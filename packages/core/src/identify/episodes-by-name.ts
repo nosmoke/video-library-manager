@@ -73,15 +73,17 @@ const COUNTED = (
   "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen " +
   "sixteen seventeen eighteen nineteen twenty"
 ).split(" ");
-const PARTS = new Set(["part", "pt", "chapter", "episode", "ep"]);
+const PARTS = new Set(["part", "pt", "chapter", "episode", "ep", "vol", "volume"]);
 const YEAR = /^(?:19|20)\d{2}$/;
 
 const BRACKETS = /\([^()]*\)|\[[^[\]]*\]/g;
 /** "(2)" and "(Part 2)" tell episodes apart. Everything else in brackets is a remark. */
 const PART_IN_BRACKETS =
   /^[([]\s*(?:(?:part|pt)\.?\s*)?(?:\d{1,2}(?:\s*of\s*\d{1,2})?|[ivx]+)\s*[)\]]$/i;
+/** "The Mill ft. Ann Miller", also without brackets. */
+const GUEST = /\s(?:ft\.?|feat\.)\s.*$/i;
 const withoutRemarks = (name: string) =>
-  name.replace(BRACKETS, (found) => (PART_IN_BRACKETS.test(found) ? ` ${found.slice(1, -1)} ` : " ")); // prettier-ignore
+  name.replace(BRACKETS, (found) => (PART_IN_BRACKETS.test(found) ? ` ${found.slice(1, -1)} ` : " ")).replace(GUEST, ""); // prettier-ignore
 /** "Place: The Name", "Place - The Name" and "The Name aka Another". */
 const SEPARATOR = /\s*[:;|–—]\s*|\s+-\s+|\baka\b/i;
 
@@ -303,6 +305,25 @@ function articleBefore(text: string, name: string): string | null {
 /** The years in brackets, which tell films of one name apart. */
 const yearsIn = (name: string): number[] =>
   (name.match(BRACKETS) ?? []).map((one) => one.slice(1, -1).trim()).filter((one) => YEAR.test(one)).map(Number); // prettier-ignore
+
+/** "Season 2", "(S2)" and "Seasons 1-3", for videos about other series. "S1 Ep1" is no season. */
+const SEASONS =
+  /(?<![\p{L}\d'’])(?:seasons?\s*|s)\d{1,2}(?!\d)(?:\s*(?:[-–&,+]|and)\s*(?:seasons?\s*|s)?\d{1,2}(?!\d))*(?![ ,]*e(?:p|pisode)?\.? *\d)/iu;
+
+/** The seasons that a name is about, and the name without them. */
+function seasonsIn(name: string): { seasons: string; rest: string } {
+  const found = SEASONS.exec(name)?.[0] ?? "";
+  const numbers = (found.match(/\d+/g) ?? []).map(Number);
+  const [first = 0, last = 0] = numbers;
+  const all = /\d\s*[-–]\s*\D*\d/.test(found) && last > first
+    ? Array.from({ length: last - first + 1 }, (_, i) => first + i)
+    : numbers; // prettier-ignore
+  return { seasons: all.join(), rest: found ? name.replace(found, " ") : name };
+}
+
+/** Whether two names have years, and all of them differ by more than `most`. */
+const isOtherYear = (a: number[], b: number[], most: number): boolean =>
+  a.length > 0 && b.length > 0 && !a.some((x) => b.some((y) => Math.abs(x - y) <= most));
 
 const digitsOf = (name: string) => (name.match(/\d+/g) ?? []).join();
 
@@ -1064,14 +1085,61 @@ export function placesByName(
   const teasers = new Set(
     shows.some(isTeaser) ? [] : episodes.filter(({ name }) => isTeaser(name)).map(episodeKey),
   );
-  const noTeasers = episodes.filter((one) => !teasers.has(episodeKey(one)));
   const mayBeTeaser = (path: string) => teasers.size === 0 || isTeaser(splitPath(path).stem);
-  /** Those that `path` can be. A teaser has the same name as the video that it is about. */
-  const fitting = (path: string, title: string) =>
-    matchesOf(title).filter(
-      ({ at, isLater }) =>
-        isLater === saysLater(path) && (mayBeTeaser(path) || !teasers.has(episodeKey(at))),
-    );
+  const titleOf = (path: string) =>
+    ` ${splitPath(path).stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
+  const years = new Map(episodes.map((one) => [episodeKey(one), yearsIn(one.name ?? "")]));
+  const about = new Map(
+    episodes.map((one) => {
+      const found = seasonsIn(one.name ?? "");
+      return [episodeKey(one), { ...found, whole: formsOf(found.rest, shows).whole }];
+    }),
+  );
+  // Otherwise a season in the name of a file is one of this series.
+  const hasSeasons = [...about.values()].some((one) => one.seasons !== "");
+  /**
+   * Whether `path` can be an episode, by what usually counts little in a name. A teaser has the same
+   * name as the video that it is about, and so do films and seasons of one name.
+   * Years may differ by `most`.
+   */
+  const mayBe = (path: string, most = 0): ((at: EpisodeNumber) => boolean) => {
+    const title = titleOf(path);
+    const own = yearsIn(title);
+    const wanted = seasonsIn(title).seasons;
+    return (at) => {
+      const key = episodeKey(at);
+      if (!mayBeTeaser(path) && teasers.has(key)) return false;
+      if (isOtherYear(own, years.get(key) ?? [], most)) return false;
+      if (!hasSeasons || wanted === "") return true;
+      const listedSeasons = about.get(key)?.seasons ?? "";
+      // The first season often has no number.
+      return listedSeasons === "" ? wanted === "1" : listedSeasons === wanted;
+    };
+  };
+  /** Those that `path` can be. */
+  const fitting = (path: string, title: string) => {
+    const fits = mayBe(path);
+    return matchesOf(title).filter(({ at, isLater }) => isLater === saysLater(path) && fits(at));
+  };
+  /** The one episode with the same name that also has the same year or the same seasons. */
+  const byDetail = (title: string): EpisodeNumber | undefined => {
+    const own = yearsIn(title);
+    const { seasons: wanted, rest } = seasonsIn(title);
+    const { whole } = formsOf(rest, shows);
+    const find = (fits: (key: string) => boolean) => {
+      const [one, ...more] = episodes.filter((each) => {
+        const key = episodeKey(each);
+        return fits(key) && isSameName(whole, about.get(key)!.whole);
+      });
+      return more.length === 0 ? one : undefined;
+    };
+    const ofSeasons = (some: string) => find((key) => about.get(key)!.seasons === some);
+    if (hasSeasons && wanted !== "")
+      return ofSeasons(wanted) ?? (wanted === "1" ? ofSeasons("") : undefined);
+    return own.length > 0
+      ? find((key) => (years.get(key) ?? []).some((year) => own.includes(year)))
+      : undefined;
+  };
   const titled = (path: string, title: string) =>
     closest(fitting(path, title).filter((one) => one.isTitle));
   const nameAt = (at: EpisodeNumber) => byNumber.get(episodeKey(at))!.name;
@@ -1112,14 +1180,14 @@ export function placesByName(
         continue;
       }
     }
-    const among = mayBeTeaser(video.path) ? episodes : noTeasers;
-    const exact = episodeByTitle(video.path, [...names], among, video, endings);
+    const title = titleOf(video.path);
+    const among = episodes.filter(mayBe(video.path));
+    const exact = byDetail(title) ?? episodeByTitle(video.path, [...names], among, video, endings);
     if (exact) {
-      places.set(video.id, { ...exact, episodeEnd: null, reason: null });
+      const { season, episode } = exact;
+      places.set(video.id, { season, episode, episodeEnd: null, reason: null });
       continue;
     }
-    const { stem } = splitPath(video.path);
-    const title = ` ${stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
     // Before what follows the name of the show, which can have the names of other episodes.
     const before = titleBeforeShow(title, shows);
     // Only the whole title: a part of one is not enough in a name that has more words.
@@ -1163,12 +1231,29 @@ export function placesByName(
    */
   const twinOf = (path: string, title: string): EpisodeNumber | null => {
     const same = fitting(path, title).filter((one) => one.isSame);
-    if (same.length !== 2 || same.some(({ at }) => yearsIn(nameAt(at)).length > 0)) return null;
     const [year = 0] = yearsIn(title);
+    const plain = same.filter(({ at }) => yearsIn(nameAt(at)).length === 0);
+    // "The Mill" is more likely "The Mill (with Ann Miller)" than "The Mill (2019)".
+    if (year === 0 && same.length > 1 && plain.length === 1)
+      return all.has(episodeKey(plain[0]!.at)) ? null : plain[0]!.at;
+    if (same.length !== 2 || plain.length < 2) return null;
     const [one] = same
       .filter((match) => Number(match.year) >= year && !all.has(episodeKey(match.at)))
       .toSorted((a, b) => Number(a.year) - Number(b.year));
     return one?.at ?? null;
+  };
+
+  const filmOf = (path: string, title: string, most: number): EpisodeNumber | null => {
+    const plain = ({ words, numbers }: Name) => ({
+      words: words.filter((word) => word !== "movie" && word !== "film"),
+      numbers,
+    });
+    const { whole } = formsOf(title, shows);
+    const fits = mayBe(path, most);
+    const [one, ...more] = listed.filter(
+      ({ at, forms }) => fits(at) && isSameName(plain(whole), plain(forms.whole)),
+    );
+    return one && more.length === 0 ? one.at : null;
   };
 
   // Guesses that a person should look at. "The Mill" can be "The Mill and the Hidden Wheel",
@@ -1177,6 +1262,9 @@ export function placesByName(
   const guessOf = (path: string, title: string, plain: string): EpisodeNumber | null => {
     const twin = twinOf(path, title);
     if (twin) return twin;
+    // "The Mill Movie" and "The Mill", or a year that sources disagree about.
+    const film = filmOf(path, title, 0) ?? filmOf(path, title, 1);
+    if (film) return film;
     const longer = listed.filter(
       ({ at, name }) =>
         withoutShow(name, shows).startsWith(`${plain} `) &&
