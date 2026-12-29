@@ -117,7 +117,10 @@ export function switchList({
     keys.set(key, watchKey({ type: "episode", ...move(number)! }));
   }
 
-  const endings = sharedEndings(files.map(({ path }) => path));
+  const endings = sharedEndings(
+    files.map(({ path }) => path),
+    names,
+  );
   const seasonOf = (season: number): number | null => {
     const seasons = new Set(
       old.flatMap((one) =>

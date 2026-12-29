@@ -195,7 +195,10 @@ export function hasTitleFrom(
   names: readonly (string | null)[],
   videos: readonly Omit<NamedVideo, "id">[],
 ): boolean {
-  const endings = sharedEndings(videos.map(({ path }) => path));
+  const endings = sharedEndings(
+    videos.map(({ path }) => path),
+    names,
+  );
   if (videos.some(({ path }) => episodeByTitle(path, [...names], episodes, {}, endings)))
     return true;
   // These are compared by their titles too, although they have numbers.

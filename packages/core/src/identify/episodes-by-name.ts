@@ -272,6 +272,13 @@ const isLatin = (text: string) => /\p{Script=Latin}/u.test(letters(text));
 
 /** "The Mill Show - The One with the Wheel" is "The Mill": all up to the name of the show. */
 function titleBeforeShow(title: string, shows: string[]): string | null {
+  const text = textUpToShow(title, shows);
+  const before = text === null ? "" : withoutShow(text, shows);
+  return isTellingName(before) ? before : null;
+}
+
+/** The same as it is written, with the name of the show. */
+function textUpToShow(title: string, shows: string[]): string | null {
   const parts = title.split(SEPARATOR).filter((part) => normalizeName(part));
   // In "Mills - The Red Mill - The Barn", the show has been named already.
   if (parts.some((part) => withoutShow(part, shows) === "")) return null;
@@ -281,8 +288,7 @@ function titleBeforeShow(title: string, shows: string[]): string | null {
   });
   const last = isEnd.indexOf(true);
   if (last < 0 || last === parts.length - 1 || last !== isEnd.lastIndexOf(true)) return null;
-  const before = withoutShow(parts.slice(0, last + 1).join(" - "), shows);
-  return isTellingName(before) ? before : null;
+  return parts.slice(0, last + 1).join(" - ");
 }
 
 /** "Harbor/Show - Harbor - The Mill" is "The Mill": the folder tells that "Harbor" is no part of it. */
@@ -294,12 +300,14 @@ function titleAfterFolder(path: string, title: string, shows: string[]): string 
   return rest.includes(" ") && isTellingName(rest) ? rest : null;
 }
 
-/** The article in front of `name` in a longer or equal text, which `normalizeName` leaves out. */
-function articleBefore(text: string, name: string): string | null {
-  const plain = normalizeName(`x ${text}`);
-  const rest = normalizeName(name);
-  if (!` ${plain}`.endsWith(` ${rest}`)) return null;
-  return /(?:^| )(the|an|a) $/.exec(plain.slice(0, plain.length - rest.length))?.[1] ?? "";
+/** The text in lower case and without punctuation, but with the article that it begins with. */
+const withArticle = (text: string) => normalizeName(`x ${text}`).slice(2);
+
+/** The article in front of the first `plain` name in a text, or null without that name. */
+function articleBefore(text: string, plain: string): string | null {
+  const [before, ...after] = ` ${withArticle(text)} `.split(` ${plain} `);
+  if (after.length === 0) return null;
+  return /(?:^| )(the|an|a)$/.exec(before!)?.[1] ?? "";
 }
 
 /** The years in brackets, which tell films of one name apart. */
@@ -1141,7 +1149,7 @@ export function placesByName(
   }
 
   const paths = unnumbered.map(({ path }) => path);
-  const endings = sharedEndings(paths);
+  const endings = sharedEndings(paths, names);
   const oddName = oddNames(episodes, paths, shows);
   const isTeaser = (name: string | null) => TEASER.test(name ?? "");
   const teasers = new Set(
@@ -1150,6 +1158,41 @@ export function placesByName(
   const mayBeTeaser = (path: string) => teasers.size === 0 || isTeaser(splitPath(path).stem);
   const titleOf = (path: string) =>
     ` ${splitPath(path).stem}`.replace(RELEASE, "").trim().replace(LEADING_NUMBER, "");
+  /** The title as it is written, without what many files have after it. */
+  const coreOf = (path: string): string => {
+    const title = titleOf(path);
+    const before = textUpToShow(title, shows);
+    if (before !== null) return before;
+    const short = withoutTail(title, endings);
+    const end = [...title.matchAll(/\s+/g)].find(
+      ({ index }) => normalizeName(title.slice(0, index)) === short,
+    );
+    return end ? title.slice(0, end.index) : title;
+  };
+  /**
+   * "The Harbor" and "Harbor" are two episodes when the list has both. Only the first of them is
+   * compared, and `settle` then finds the one with the right article.
+   */
+  const articles = new Map<string, EpisodeInfo[]>();
+  for (const one of episodes) {
+    const plain = normalizeName(one.name ?? "");
+    if (plain) articles.set(plain, [...(articles.get(plain) ?? []), one]);
+  }
+  for (const [plain, same] of articles) {
+    const all = new Set(same.map(({ name }) => articleBefore(name!, plain)));
+    if (same.length < 2 || all.size < same.length) articles.delete(plain);
+  }
+  const hidden = new Set([...articles.values()].flatMap((same) => same.slice(1).map(episodeKey)));
+  const settle = (path: string, at: EpisodeNumber | null | undefined): EpisodeNumber | null => {
+    if (!at) return null;
+    const key = episodeKey(at);
+    for (const [plain, same] of articles) {
+      if (!same.some((one) => episodeKey(one) === key)) continue;
+      const article = articleBefore(coreOf(path), plain);
+      return same.find(({ name }) => articleBefore(name!, plain) === article) ?? null;
+    }
+    return at;
+  };
   const years = new Map(episodes.map((one) => [episodeKey(one), yearsIn(one.name ?? "")]));
   const about = new Map(
     episodes.map((one) => {
@@ -1165,12 +1208,12 @@ export function placesByName(
    * Years may differ by `most`.
    */
   const mayBe = (path: string, most = 0): ((at: EpisodeNumber) => boolean) => {
-    const title = titleOf(path);
-    const own = yearsIn(title);
-    const wanted = seasonsIn(title).seasons;
+    const core = coreOf(path);
+    const own = yearsIn(core);
+    const wanted = seasonsIn(core).seasons;
     return (at) => {
       const key = episodeKey(at);
-      if (!mayBeTeaser(path) && teasers.has(key)) return false;
+      if (hidden.has(key) || (!mayBeTeaser(path) && teasers.has(key))) return false;
       if (isOtherYear(own, years.get(key) ?? [], most)) return false;
       if (!hasSeasons || wanted === "") return true;
       const listedSeasons = about.get(key)?.seasons ?? "";
@@ -1205,17 +1248,6 @@ export function placesByName(
   const titled = (path: string, title: string) =>
     closest(fitting(path, title).filter((one) => one.isTitle));
   const nameAt = (at: EpisodeNumber) => byNumber.get(episodeKey(at))!.name;
-  /** "The Harbor" and "Harbor" are two episodes when the list has both. */
-  const byArticle = (path: string, title: string): EpisodeNumber | undefined => {
-    const same = fitting(path, title).filter((one) => one.isSame);
-    if (same.length < 2) return undefined;
-    const [one, ...more] = same.filter(({ at }) => {
-      const name = nameAt(at);
-      const article = articleBefore(withoutRemarks(title), name);
-      return article !== null && article === articleBefore(name, name);
-    });
-    return more.length === 0 ? one?.at : undefined;
-  };
   const stories = storiesOf(episodes, shows);
   /** The story that has the name of the file, where a number in front can count the files. */
   const storyIn = (path: string): { name: string; story: Story } | null => {
@@ -1228,7 +1260,7 @@ export function placesByName(
     return null;
   };
   const told = new Map(unnumbered.map((video) => [video.id, storyIn(video.path)]));
-  const left: { id: string; path: string; title: string; plain: string }[] = [];
+  const left: { id: string; path: string; title: string; core: string; plain: string }[] = [];
   for (const video of unnumbered) {
     const story = told.get(video.id);
     if (story) {
@@ -1244,7 +1276,11 @@ export function placesByName(
     }
     const title = titleOf(video.path);
     const among = episodes.filter(mayBe(video.path));
-    const exact = byDetail(title) ?? episodeByTitle(video.path, [...names], among, video, endings);
+    const core = coreOf(video.path);
+    const exact = settle(
+      video.path,
+      byDetail(core) ?? episodeByTitle(video.path, [...names], among, video, endings),
+    );
     if (exact) {
       const { season, episode } = exact;
       places.set(video.id, { season, episode, episodeEnd: null, reason: null });
@@ -1260,17 +1296,19 @@ export function placesByName(
           closest(fitting(video.path, name).filter((one) => one.isSame))?.at);
     // With what is in brackets, because "(2014)" and "(1998)" are two different films.
     const short = withoutTail(title, endings);
-    const sure =
+    const sure = settle(
+      video.path,
       oddName(video.path) ??
-      known(before) ??
-      known(titleAfterFolder(video.path, title, shows)) ??
-      known(short) ??
-      // The list can have a remark without brackets: "The Mill with Ann Miller".
-      closest(fitting(video.path, title.replace(/[()[\]]/g, " ")).filter((one) => one.isSame))
-        ?.at ??
-      byArticle(video.path, title);
+        known(before) ??
+        known(titleAfterFolder(video.path, title, shows)) ??
+        known(short) ??
+        // The list can have a remark without brackets: "The Mill with Ann Miller".
+        closest(fitting(video.path, title.replace(/[()[\]]/g, " ")).filter((one) => one.isSame))
+          ?.at,
+    );
     if (sure) {
-      places.set(video.id, { ...sure, episodeEnd: null, reason: null });
+      const { season, episode } = sure;
+      places.set(video.id, { season, episode, episodeEnd: null, reason: null });
       continue;
     }
     const run = runIn(video.path, title, null);
@@ -1278,11 +1316,13 @@ export function placesByName(
       places.set(video.id, { ...run, reason: null });
       continue;
     }
-    const one = titled(video.path, title);
-    if (one) places.set(video.id, { ...one.at, episodeEnd: null, reason: null });
-    else {
+    const one = settle(video.path, titled(video.path, title)?.at);
+    if (one) {
+      const { season, episode } = one;
+      places.set(video.id, { season, episode, episodeEnd: null, reason: null });
+    } else {
       const plain = withoutShow(before ?? short ?? withoutRemarks(title), shows);
-      left.push({ id: video.id, path: video.path, title, plain });
+      left.push({ id: video.id, path: video.path, title, core, plain });
     }
   }
 
@@ -1321,11 +1361,11 @@ export function placesByName(
   // Guesses that a person should look at. "The Mill" can be "The Mill and the Hidden Wheel",
   // but also the one before it. "Harbor Special Part 2" can be "Harbor 2". There must be only one
   // such episode and one such video, and no other video can be that episode.
-  const guessOf = (path: string, title: string, plain: string): EpisodeNumber | null => {
-    const twin = twinOf(path, title);
+  const guessOf = ({ path, title, core, plain }: (typeof left)[number]): EpisodeNumber | null => {
+    const twin = twinOf(path, core);
     if (twin) return twin;
     // "The Mill Movie" and "The Mill", or a year that sources disagree about.
-    const film = filmOf(path, title, 0) ?? filmOf(path, title, 1);
+    const film = filmOf(path, core, 0) ?? filmOf(path, core, 1);
     if (film) return film;
     const longer = listed.filter(
       ({ at, plain: name }) =>
@@ -1336,9 +1376,9 @@ export function placesByName(
         ? longer[0]!.at
         : null;
     // "The Mill of Harbor - A New Wheel" where the list has only the first part, or only a teaser.
-    const [first = "", ...others] = title.split(SEPARATOR);
-    const start = withoutShow(first, shows) || withoutShow(others.shift() ?? "", shows);
-    if (others.length > 0 && start.split(" ").length > 2) {
+    const [first = "", ...rest] = title.split(SEPARATOR);
+    const start = withoutShow(first, shows) || withoutShow(rest.shift() ?? "", shows);
+    if (rest.length > 0 && start.split(" ").length > 2) {
       const [one, ...more] = fitting(path, start).filter((match) => match.isSame);
       if (one && more.length === 0) return one.at;
     }
@@ -1356,9 +1396,11 @@ export function placesByName(
     );
     return inside.length === 1 ? inside[0]!.at : null;
   };
-  const guesses = left.flatMap(({ id, path, title, plain }) => {
-    const at = plain.length >= 4 && isTellingName(plain) ? guessOf(path, title, plain) : null;
-    return at && !all.has(episodeKey(at)) ? [{ id, at }] : [];
+  const guesses = left.flatMap((one) => {
+    const isLong = one.plain.length >= 4 && isTellingName(one.plain);
+    const at = isLong ? settle(one.path, guessOf(one)) : null;
+    if (!at || all.has(episodeKey(at))) return [];
+    return [{ id: one.id, at: { season: at.season, episode: at.episode } }];
   });
   for (const { id, at } of guesses)
     if (guesses.every((other) => other.id === id || episodeKey(other.at) !== episodeKey(at)))
