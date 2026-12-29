@@ -181,7 +181,7 @@ describe("episodes by their title", () => {
         ["9 Minute Cats Theatre"],
         titles.map((name, i) => episodeInfoSchema.parse({ season: 1, episode: i + 1, name })),
         {},
-        sharedEndings(all),
+        sharedEndings(all, ["9 Minute Cats Theatre"]),
       )?.episode ?? null;
 
     test.each(tails)("are left out: %s", (tail) => {

@@ -10,7 +10,7 @@ export const nameWork = {
     lists: Parameters<typeof episodeByTitle>[2][],
     paths: string[],
   ): number[] {
-    const endings = sharedEndings(paths);
+    const endings = sharedEndings(paths, names);
     return lists.map(
       (list) => paths.filter((path) => episodeByTitle(path, names, list, {}, endings)).length,
     );

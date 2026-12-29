@@ -539,6 +539,43 @@ describe("names that are almost the same", () => {
   });
 });
 
+describe("the name of the show after the title", () => {
+  const among = list(
+    [2016, 1, "Marble Squad", "2016-09-01"], [2021, 2, "The Marble Squad", "2021-09-01"],
+    [2016, 3, "Kite Game"], [2025, 3, "Kite Game S2"],
+    ...["Harbor", "Lantern", "Orchard", "Snowfall", "Timber"].flatMap(
+      (name, i): [number, number, string][] => [[2010, i + 1, name], [2011, i + 1, `${name} 2`]],
+    ),
+  ); // prettier-ignore
+  const findIn = (names: string[], season: number | null = null, episode: number | null = null) => {
+    const videos = names.map((name) => ({ id: name, path: `Sharp Talks/${name} (1080p).mp4`, season, episode })); // prettier-ignore
+    const places = placesByName(["Sharp Talks"], among, videos);
+    return names.map((name) => {
+      const place = places.get(name);
+      return place ? [place.season, place.episode, place.reason] : null;
+    });
+  };
+
+  test("The article counts, wherever the video is now", () => {
+    const names = ["Marble Squad Sharp Talk", "The Marble Squad Sharp Talk"];
+    const right = [[2016, 1, null], [2021, 2, null]]; // prettier-ignore
+    expect(findIn(names)).toEqual(right);
+    // Each stays or moves to its own, also from the place of the other.
+    expect(findIn(names, 2016, 1)).toEqual(right);
+    expect(findIn(names, 2021, 2)).toEqual(right);
+    expect(findIn(["The Marble Squad Sharp Talk - Another Go"], 2016, 1)).toEqual([[2021, 2, null]]); // prettier-ignore
+  });
+
+  test("a season before it counts too", () => {
+    expect(findIn(["Kite Game (Season 2) Sharp Talk - Another Go"])).toEqual([[2025, 3, null]]);
+  });
+
+  test("a number before it is no part of an ending that files share", () => {
+    const files = ["Harbor", "Lantern", "Orchard", "Snowfall", "Timber"].map((name) => `${name} II Sharp Talk`); // prettier-ignore
+    expect(findIn(files)).toEqual([1, 2, 3, 4, 5].map((episode) => [2011, episode, null]));
+  });
+});
+
 describe("films and seasons of one name", () => {
   const among = list(
     [2018, 1, "Night Orchard (1978)"],

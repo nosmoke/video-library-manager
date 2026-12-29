@@ -108,9 +108,14 @@ export interface SharedEndings {
 
 /**
  * Finds words that end many file names of a show, such as "in 30 Seconds" in "The Big Day in 30
- * Seconds". Such an ending starts where the words before it differ from file to file.
+ * Seconds". Such an ending starts where the words before it differ from file to file. The name of the
+ * show is none, or "2 Show" would be one after "Kite 2 Show" and "Harbor 2 Show".
  */
-export function sharedEndings(paths: readonly string[]): SharedEndings {
+export function sharedEndings(
+  paths: readonly string[],
+  names: readonly (string | null | undefined)[],
+): SharedEndings {
+  const shows = showsFrom(names);
   const wholes = new Map<string, Set<string>>();
   for (const path of paths) {
     const { whole, bare } = plainNames(path);
@@ -118,7 +123,7 @@ export function sharedEndings(paths: readonly string[]): SharedEndings {
   }
   const before = new Map<string, { files: number; words: Set<string> }>();
   for (const name of wholes.keys()) {
-    const words = name.split(" ");
+    const words = withoutShow(name, shows).split(" ");
     for (let i = 1; i <= words.length - ENDING_WORDS; i++) {
       const ending = words.slice(i).join(" ");
       const known = before.get(ending) ?? { files: 0, words: new Set() };
