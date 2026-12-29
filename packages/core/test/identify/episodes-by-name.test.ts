@@ -463,6 +463,48 @@ describe("one file with all chapters of a story", () => {
   });
 });
 
+describe("names that are almost the same", () => {
+  const among = list(
+    [2015, 1, "Red Kite against Harbor: Dawn of the Mill (Teaser)", "2015-04-01"],
+    [2016, 2, "Red Kite against Harbor", "2016-07-01"],
+    [2016, 3, "Orchard Ep III: Return of the Timber", "2016-08-01"],
+    [2016, 4, "Lantern Island w/ Ann Miller", "2016-08-08"],
+    [2016, 5, "Marble Squad", "2016-09-01"],
+    [2021, 5, "The Marble Squad", "2021-09-01"],
+    [2019, 6, "Owners of the Valley", "2019-08-01"],
+    [2026, 6, "Owners of the Valley", "2026-08-01"],
+    [2017, 7, "The Prizes", "2017-08-01"],
+    [2016, 7, "The Prizes", "2016-08-15"],
+    [2018, 8, "Snowfall (Teaser)", "2018-08-01"],
+  ); // prettier-ignore
+  const findIn = (...names: string[]) =>
+    findAll(names.map((name) => `Sharp Trailers/${name} (1080p).mp4`), among, ["Sharp Trailers"]); // prettier-ignore
+
+  test("a teaser is not the video that it is about", () => {
+    const teaser = "Sharp Teaser - Red Kite against Harbor - Dawn of the Mill";
+    const trailer = "Sharp Trailers - Red Kite against Harbor - Dawn of the Mill";
+    expect(findIn(teaser, trailer)).toEqual([[2015, 1, null], [2016, 2, "unsure"]]); // prettier-ignore
+    // Where the list has only a teaser, it can be that after all.
+    expect(findIn("Sharp Trailers - Snowfall")).toEqual([[2018, 8, "unsure"]]);
+    expect(findIn("Sharp Trailers - Snowfall", "Sharp Teaser - Snowfall")).toEqual([null, [2018, 8, null]]); // prettier-ignore
+  });
+
+  test.each([
+    ["Orchard - Episode III - Return of the Timber", [2016, 3, null]],
+    ["Lantern - Island (with Ann Miller)", [2016, 4, null]],
+    ["Marble Squad", [2016, 5, null]],
+    ["The Marble Squad", [2021, 5, null]],
+  ])("%s", (name, expected) => expect(findIn(`Sharp Trailers - ${name}`)).toEqual([expected]));
+
+  test("one of two episodes with the same name is a guess", () => {
+    // It is about a film of that year, so it cannot be older.
+    expect(findIn("Sharp Trailers - Owners of the Valley (1987)")).toEqual([[2019, 6, "unsure"]]);
+    expect(findIn("Sharp Trailers - Owners of the Valley (2026)")).toEqual([[2026, 6, null]]);
+    expect(findIn("Sharp Trailers - The Prizes")).toEqual([[2016, 7, "unsure"]]);
+    expect(findIn("Sharp Trailers - The Prizes", "Sub/Sharp Trailers - The Prizes")).toEqual([null, null]); // prettier-ignore
+  });
+});
+
 describe("episodes that only have a number for a name", () => {
   const files = (tail: (n: number) => string) =>
     [1, 2, 3].map((n) => `Red Mill_ Digital Series - Episode ${tail(n)} (1080p).mp4`);
