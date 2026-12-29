@@ -310,6 +310,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   or one word more than a title with the same number, the video is placed and reviewed. A file with the name
   of a story whose chapters are listed one by one has all of them when it is nearer in length to the whole
   than to one chapter. When a length is not known or far too long, it is reviewed too.
+  Since 1.0.11, a file is only taken for a teaser in the list when its name says so, and "The" in front
+  tells two episodes apart when the list has both. Of two episodes with exactly one name, the video goes to
+  the first that is not older than the film whose year it names, and is reviewed. So is one whose title
+  begins with the whole name of an episode of three words or more.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
