@@ -539,6 +539,46 @@ describe("names that are almost the same", () => {
   });
 });
 
+describe("films and seasons of one name", () => {
+  const among = list(
+    [2018, 1, "Night Orchard (1978)"],
+    [2019, 1, "Night Orchard (2018)"],
+    [2018, 2, "Kite Game"],
+    [2025, 2, "Kite Game S2"],
+    [2025, 3, "Lantern Hill (Season 3)"],
+    [2024, 4, "Timber Wars Seasons 1-3"],
+    [2024, 5, "Harbor Tales Vol. 2"],
+    [2026, 6, "The Marble Galaxy Movie"],
+    [2020, 7, "Snowfall (ft Ann Miller)"],
+    [2023, 7, "Snowfall (2023)"],
+    [2023, 8, "Rain (2022)"],
+  ); // prettier-ignore
+  const findIn = (name: string) =>
+    findAll([`Sharp Trailers/Sharp Trailers - ${name} (1080p).mp4`], among, ["Sharp Trailers"])[0]; // prettier-ignore
+  test.each([
+    ["Night Orchard (2018)", [2019, 1, null]],
+    ["Night Orchard (1978)", [2018, 1, null]],
+    ["Night Orchard (2007)", null],
+    ["Kite Game", [2018, 2, null]],
+    ["Kite Game (Season 1)", [2018, 2, null]],
+    ["Kite Game (Season 2)", [2025, 2, null]],
+    ["Kite Game Season 2", [2025, 2, null]],
+    ["Kite Game (Season 3)", null],
+    ["Lantern Hill S3", [2025, 3, null]],
+    ["Timber Wars (Season 1-3)", [2024, 4, null]],
+    ["Harbor Tales Volume 2", [2024, 5, null]],
+    ["Marble Galaxy", [2026, 6, "unsure"]],
+    ["Snowfall", [2020, 7, "unsure"]],
+    // Sources can disagree by a year.
+    ["Rain (2021)", [2023, 8, "unsure"]],
+    ["Rain (1990)", null],
+  ])("%s", (name, expected) => expect(findIn(name)).toEqual(expected));
+
+  test("a season in the name of a file is usually one of the series itself", () => {
+    expect(find("Mills - Old Stone Bridge (Season 2).mkv")).toEqual([3, 3, null]);
+  });
+});
+
 describe("episodes that only have a number for a name", () => {
   const files = (tail: (n: number) => string) =>
     [1, 2, 3].map((n) => `Red Mill_ Digital Series - Episode ${tail(n)} (1080p).mp4`);

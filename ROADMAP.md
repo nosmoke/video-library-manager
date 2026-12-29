@@ -314,6 +314,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   tells two episodes apart when the list has both. Of two episodes with exactly one name, the video goes to
   the first that is not older than the film whose year it names, and is reviewed. So is one whose title
   begins with the whole name of an episode of three words or more.
+  Since 1.0.13, a year in brackets and a season such as "(Season 2)" or "S2" tell films and seasons of one
+  name apart. A name that differs only by the word "Movie", or by one year, is a guess and is reviewed.
   Since 1.0.12, a name that fits no episode follows the other videos of its folder: when the names of at
   least two of them lead to one other season of the list, in the order of their numbers and without counting
   the repeats, the video goes to its place in that season, and is reviewed.
