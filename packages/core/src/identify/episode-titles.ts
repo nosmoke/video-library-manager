@@ -39,6 +39,8 @@ export const showsFrom = (names: readonly (string | null | undefined)[]): string
 export function withoutShow(name: string, shows: string[]): string {
   const plain = normalizeName(name);
   for (const show of shows) {
+    // Most names do not have it, and this is asked very often.
+    if (!plain.includes(show)) continue;
     const pattern = `${escape(show)}s?`;
     const rest = plain
       .replace(new RegExp(`^${pattern}(?: |$)`, "u"), "")
@@ -53,6 +55,18 @@ export const titleKeys = (name: string, shows: string[]) => ({
   exact: keyOf(withoutShow(name, shows)),
   loose: keyOf(withoutShow(name.replace(BRACKETS, " "), shows)),
 });
+
+type TitleKeys = ReturnType<typeof titleKeys>;
+/** Those of the last series, because each of its videos is compared with the same episodes. */
+let lastKeys = { shows: "", byName: new Map<string, TitleKeys>() };
+
+function knownTitleKeys(name: string, shows: string[]): TitleKeys {
+  const of = shows.join("\n");
+  if (lastKeys.shows !== of) lastKeys = { shows: of, byName: new Map() };
+  const known = lastKeys.byName.get(name) ?? titleKeys(name, shows);
+  lastKeys.byName.set(name, known);
+  return known;
+}
 
 /** What a file name could have as its title, the most exact first. */
 export function fileKeys(path: string, shows: string[]): string[] {
@@ -178,7 +192,7 @@ export function episodeByTitle(
   const year = Number(last?.[1]);
   const ofYear = episodes.filter((one) => one.season === year);
   const named = (ofYear.length > 0 ? ofYear : episodes).flatMap(({ season, episode, name }) =>
-    name ? [{ season, episode, ...titleKeys(name, shows) }] : [],
+    name ? [{ season, episode, ...knownTitleKeys(name, shows) }] : [],
   );
   const inFolder = SEASON_FOLDER.exec(folders.at(-1)?.trim() ?? "")?.[1];
   const season = inFolder === undefined ? guess.season : Number(inFolder);
