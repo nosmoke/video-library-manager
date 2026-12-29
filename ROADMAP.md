@@ -314,6 +314,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   tells two episodes apart when the list has both. Of two episodes with exactly one name, the video goes to
   the first that is not older than the film whose year it names, and is reviewed. So is one whose title
   begins with the whole name of an episode of three words or more.
+  Since 1.0.12, a name that fits no episode follows the other videos of its folder: when the names of at
+  least two of them lead to one other season of the list, in the order of their numbers and without counting
+  the repeats, the video goes to its place in that season, and is reviewed.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
