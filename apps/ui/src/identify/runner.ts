@@ -22,9 +22,7 @@ import {
   changeByName,
   episodeByTitle,
   placeByNumber,
-  placesByName,
   reviewByName,
-  sharedEndings,
   episodesFor,
   fetchAgain,
   afterLast,
@@ -72,7 +70,6 @@ import {
   namedPath,
   notInList,
   readOutline,
-  hasTitleFrom,
   readEpisodeNames,
   tvdbChoices,
   type Resolution,
@@ -98,6 +95,7 @@ import {
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
+import { countTitles, hasTitleFrom, placesByName } from "./compare-names.ts";
 import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
@@ -535,7 +533,7 @@ export function wantTvdb(library: LibraryIndex): Map<string, VideosOfSeries> {
  * they have. Versions before 0.9.61 took such lists by the name alone. Only series that no other source knows: their
  * videos have kept the numbers that they had without the list.
  */
-export function unprovenTvdb(library: LibraryIndex): Map<string, number> {
+export async function unprovenTvdb(library: LibraryIndex): Promise<Map<string, number>> {
   const videos = new Map<string, FileEntry[]>();
   for (const file of library.files.values()) {
     const title = library.titles.get(file.titleId ?? "");
@@ -544,20 +542,20 @@ export function unprovenTvdb(library: LibraryIndex): Map<string, number> {
     if (title.tmdb || title.tvmaze || !title.episodeNames) continue;
     videos.set(file.titleId!, [...(videos.get(file.titleId!) ?? []), file]);
   }
-  return new Map(
-    [...videos].flatMap(([id, files]) => {
-      const title = library.titles.get(id)!;
-      const { name, originalName, englishName, listedName, episodeNames } = title;
-      const episodes = [...readEpisodeNames(episodeNames!).values()].map((one) => ({
-        ...one,
-        airDate: null,
-        overview: null,
-        runtimeMinutes: null,
-      }));
-      const names = [name, originalName, englishName, listedName];
-      return hasTitleFrom(episodes, names, files) ? [] : [[id, files.length] as const];
-    }),
-  );
+  const unproven = new Map<string, number>();
+  for (const [id, files] of videos) {
+    const title = library.titles.get(id)!;
+    const { name, originalName, englishName, listedName, episodeNames } = title;
+    const episodes = [...readEpisodeNames(episodeNames!).values()].map((one) => ({
+      ...one,
+      airDate: null,
+      overview: null,
+      runtimeMinutes: null,
+    }));
+    const names = [name, originalName, englishName, listedName];
+    if (!(await hasTitleFrom(episodes, names, files))) unproven.set(id, files.length);
+  }
+  return unproven;
 }
 
 /** Whether these episodes began in another year. False when their dates are not known. */
@@ -1335,7 +1333,7 @@ export class Runner {
         this.#needRoom(0, 1);
         const { name, originalName, englishName, listedName } = title;
         const episodes = await backend.episodes(titleId);
-        const places = placesByName(
+        const places = await placesByName(
           [name, originalName, englishName, listedName],
           episodes,
           [...files, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
@@ -1393,7 +1391,7 @@ export class Runner {
       this.#needRoom(0, 1);
       const { name, originalName, englishName, listedName } = library.titles.get(titleId)!;
       const own = byHand(library, titleId);
-      const places = placesByName(
+      const places = await placesByName(
         [name, originalName, englishName, listedName],
         await backend.episodes(titleId),
         [...own, ...(others.get(titleId) ?? [])].map(([id, file]) => ({ ...file, id })),
@@ -1438,7 +1436,7 @@ export class Runner {
       path: files.get(fileId)!.path,
       durationSeconds: files.get(fileId)!.durationSeconds,
     }));
-    const places = placesByName(names, episodes, [...videos, ...others]);
+    const places = await placesByName(names, episodes, [...videos, ...others]);
     for (const { fileId, link } of main) {
       const place = places.get(fileId);
       if (!place) continue;
@@ -2306,7 +2304,7 @@ export class Runner {
 
   /** Takes back the lists of TheTVDB that may be of another series with the same name. */
   async #dropUnproven(backend: Backend, active: () => boolean): Promise<void> {
-    for (const [id, videos] of unprovenTvdb(this.#library!)) {
+    for (const [id, videos] of await unprovenTvdb(this.#library!)) {
       if (this.#dropped.has(id)) continue;
       if (!active()) return;
       this.#needRoom(34, 2);
@@ -2355,7 +2353,7 @@ export class Runner {
           if (!episodes?.length) continue;
           // The name alone can be that of another series, such as one with a translated name.
           const isProven =
-            !isGuess || isSameYear || hasTitleFrom(episodes, names, [...counted.values()]);
+            !isGuess || isSameYear || (await hasTitleFrom(episodes, names, [...counted.values()]));
           if (isProven) lists.push({ id, isGuess, episodes });
         }
         return lists;
@@ -2363,11 +2361,14 @@ export class Runner {
       // The others would fail too.
       if (found === undefined || this.#backend !== backend || !active()) return;
       const paths = [...counted.values()].map(({ path }) => path);
-      const endings = sharedEndings(paths);
-      const matches = ({ episodes }: TvdbList) =>
-        paths.filter((path) => episodeByTitle(path, names, episodes, {}, endings)).length;
+      const counts = await countTitles(
+        names,
+        found.map(({ episodes }) => episodes),
+        paths,
+      );
+      if (this.#backend !== backend || !active()) return;
       const [best = null] = found
-        .map((list) => ({ list, count: matches(list) }))
+        .map((list, i) => ({ list, count: counts[i]! }))
         .toSorted((a, b) => b.count - a.count)
         .map(({ list }) => list);
       await backend.saveTvdb(titleId, best, { all, counted: new Set(counted.keys()) });

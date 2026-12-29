@@ -586,12 +586,21 @@ const SAME_LENGTH = 0.1;
 /** The share of the letters that can differ between two spellings of one name. */
 const TYPOS = 0.2;
 
+/** A name to compare letter by letter. */
+interface Spelled {
+  numbers: string;
+  letters: string;
+}
+const spelled = (plain: string): Spelled => ({
+  numbers: wordsOf(plain).numbers.join(),
+  letters: plain.replaceAll(" ", ""),
+});
+
 /** "Hike and Eek!" and "Hide and Eek!", but not "The Mill 1" and "The Mill 2". */
-function isAlike(a: string, b: string): boolean {
-  if (wordsOf(a).numbers.join() !== wordsOf(b).numbers.join()) return false;
-  const [x, y] = [a, b].map((name) => name.replaceAll(" ", "")) as [string, string];
-  const most = Math.floor(Math.max(x.length, y.length) * TYPOS);
-  return distance(x, y, most) <= most;
+function isAlike(a: Spelled, b: Spelled): boolean {
+  if (a.numbers !== b.numbers) return false;
+  const most = Math.floor(Math.max(a.letters.length, b.letters.length) * TYPOS);
+  return distance(a.letters, b.letters, most) <= most;
 }
 
 type Verdict =
@@ -610,19 +619,50 @@ export function placesByName(
   videos: readonly NamedVideo[],
 ): Map<string, NamedPlace> {
   const shows = showsFrom(names);
+  // All that is compared again and again is prepared once, because a series can have thousands of
+  // videos and episodes.
   const listed = episodes.flatMap((one) =>
     one.name && isTellingName(normalizeName(one.name))
-      ? [{ at: { season: one.season, episode: one.episode },
-          year: one.airDate?.slice(0, 4), name: one.name, forms: formsOf(one.name, shows) }] // prettier-ignore
+      ? [
+          {
+            at: { season: one.season, episode: one.episode },
+            year: one.airDate?.slice(0, 4),
+            name: one.name,
+            forms: formsOf(one.name, shows),
+            plain: withoutShow(one.name, shows),
+            spelled: spelled(withoutShow(withoutRemarks(one.name), shows)),
+          },
+        ]
       : [],
   );
   if (episodes.length === 0) return new Map();
   const byNumber = new Map(listed.map((one) => [episodeKey(one.at), one]));
   const counts = new Map<string, number>();
-  for (const { forms } of listed)
-    for (const word of forms.whole.words) counts.set(word, (counts.get(word) ?? 0) + 1);
-  const weigh = (word: string) =>
-    Math.log(1 + listed.length / (counts.get(word) ?? 1)) * (SMALL.has(word) ? 0.1 : 1);
+  /** Where in the list each word is, and each name written as one word. */
+  const withWord = new Map<string, number[]>();
+  const asOneWord = new Map<string, number[]>();
+  const addTo = (places: Map<string, number[]>, key: string, n: number) => {
+    const known = places.get(key);
+    if (known) known.push(n);
+    else places.set(key, [n]);
+  };
+  for (const [n, { forms }] of listed.entries()) {
+    const { words } = forms.whole;
+    for (const word of words) {
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+      addTo(withWord, word, n);
+    }
+    addTo(asOneWord, words.join(""), n);
+  }
+  const weights = new Map<string, number>();
+  const weigh = (word: string): number => {
+    const known = weights.get(word);
+    if (known !== undefined) return known;
+    const weight =
+      Math.log(1 + listed.length / (counts.get(word) ?? 1)) * (SMALL.has(word) ? 0.1 : 1);
+    weights.set(word, weight);
+    return weight;
+  };
 
   /** The words as the list has them, where there is only a small difference. */
   const spellings = new Map<string, string>();
@@ -639,6 +679,17 @@ export function placesByName(
   });
   /** `own` is the episode that has the number. There, more words count as misspelled. */
   const matchesOf = (title: string, own?: EpisodeNumber): Match[] => {
+    const key = `${own ? episodeKey(own) : ""}/${title}`;
+    const known = recent.get(key);
+    if (known) return known;
+    // One video asks for the same few names many times. More would only fill the memory.
+    if (recent.size >= 50) recent.clear();
+    const found = findMatches(title, own);
+    recent.set(key, found);
+    return found;
+  };
+  const recent = new Map<string, Match[]>();
+  const findMatches = (title: string, own?: EpisodeNumber): Match[] => {
     const { whole, parts } = formsOf(title, shows);
     const formsBy = (how: (word: string) => string): Forms => ({
       whole: respell(whole, how),
@@ -646,9 +697,17 @@ export function placesByName(
       isLater: false,
     });
     const usual = { whole: spellAll(whole), parts: parts.map(spellAll), isLater: false };
-    return listed.flatMap(({ at, year, forms }) => {
+    const ownKey = own && episodeKey(own);
+    // All others have nothing in common with it.
+    const near = new Set(usual.whole.words.flatMap((word) => withWord.get(word) ?? []));
+    for (const n of asOneWord.get(usual.whole.words.join("")) ?? []) near.add(n);
+    if (ownKey !== undefined)
+      for (const [n, { at }] of listed.entries()) if (episodeKey(at) === ownKey) near.add(n);
+    const inOrder = [...near].toSorted((a, b) => a - b);
+    return inOrder.flatMap((n) => {
+      const { at, year, forms } = listed[n]!;
       const { words } = forms.whole;
-      const isOwn = own && episodeKey(at) === episodeKey(own);
+      const isOwn = ownKey !== undefined && episodeKey(at) === ownKey;
       const mine = isOwn
         ? formsBy((word) => (words.includes(word) ? word : (closestWord(word, words, 4) ?? word)))
         : usual;
@@ -809,7 +868,7 @@ export function placesByName(
     for (const between of BETWEEN) {
       const parts = title.split(between).filter((part) => isTellingName(withoutShow(part, shows)));
       if (parts.length < 2) continue;
-      const plain = parts.map((part) => withoutShow(withoutRemarks(part), shows));
+      const plain = parts.map((part) => spelled(withoutShow(withoutRemarks(part), shows)));
       const titled = parts.map(
         (part) =>
           new Set(
@@ -818,6 +877,8 @@ export function placesByName(
               .map(({ at }) => episodeKey(at)),
           ),
       );
+      // One of them at least must have its very name.
+      if (titled.every((found) => found.size === 0)) continue;
       const runs = listed.flatMap(({ at }): Run[] => {
         const row = parts.map((_, i) =>
           byNumber.get(episodeKey({ season: at.season, episode: at.episode + i })),
@@ -826,11 +887,7 @@ export function placesByName(
         for (const [i, one] of row.entries()) {
           if (!one || one.forms.isLater !== later) return [];
           if (titled[i]!.has(episodeKey(one.at))) known++;
-          else if (
-            titled[i]!.size > 0 ||
-            !isAlike(plain[i]!, withoutShow(withoutRemarks(one.name), shows))
-          )
-            return [];
+          else if (titled[i]!.size > 0 || !isAlike(plain[i]!, one.spelled)) return [];
         }
         return known > 0 ? [{ ...at, episodeEnd: at.episode + parts.length - 1 }] : [];
       });
@@ -855,19 +912,24 @@ export function placesByName(
     return same.length === 1 && one!.forms.whole.numbers.join() === numbers.join() ? one!.at : null;
   };
 
+  /** The names of each two episodes in a row. */
+  const pairs = listed.flatMap(({ at, forms }) => {
+    const next = byNumber.get(episodeKey({ season: at.season, episode: at.episode + 1 }))?.forms;
+    if (!next || forms.isLater !== next.isLater) return [];
+    if (forms.whole.words.length === 0 || next.whole.words.length === 0) return [];
+    const both: Name = {
+      words: [...new Set([...forms.whole.words, ...next.whole.words])],
+      numbers: [...forms.whole.numbers, ...next.whole.numbers].toSorted(),
+    };
+    return [{ at, both, isLater: forms.isLater }];
+  });
+
   /** The same for two names without anything between them. */
   const runsTogether = (title: string, later: boolean): Run[] => {
     const whole = spellAll(formsOf(title, shows).whole);
-    return listed.flatMap(({ at, forms }) => {
-      const next = byNumber.get(episodeKey({ season: at.season, episode: at.episode + 1 }))?.forms;
-      if (!next || forms.isLater !== later || next.isLater !== later) return [];
-      if (forms.whole.words.length === 0 || next.whole.words.length === 0) return [];
-      const both: Name = {
-        words: [...new Set([...forms.whole.words, ...next.whole.words])],
-        numbers: [...forms.whole.numbers, ...next.whole.numbers].toSorted(),
-      };
-      return isSameName(whole, both) ? [{ ...at, episodeEnd: at.episode + 1 }] : [];
-    });
+    return pairs.flatMap(({ at, both, isLater }) =>
+      isLater === later && isSameName(whole, both) ? [{ ...at, episodeEnd: at.episode + 1 }] : [],
+    );
   };
 
   const judge = (video: NamedVideo): Verdict => {
@@ -1266,13 +1328,11 @@ export function placesByName(
     const film = filmOf(path, title, 0) ?? filmOf(path, title, 1);
     if (film) return film;
     const longer = listed.filter(
-      ({ at, name }) =>
-        withoutShow(name, shows).startsWith(`${plain} `) &&
-        (mayBeTeaser(path) || !teasers.has(episodeKey(at))),
+      ({ at, plain: name }) =>
+        name.startsWith(`${plain} `) && (mayBeTeaser(path) || !teasers.has(episodeKey(at))),
     );
     if (longer.length > 0)
-      return longer.length === 1 &&
-        withoutShow(longer[0]!.name, shows).startsWith(`${plain} and the `)
+      return longer.length === 1 && longer[0]!.plain.startsWith(`${plain} and the `)
         ? longer[0]!.at
         : null;
     // "The Mill of Harbor - A New Wheel" where the list has only the first part, or only a teaser.

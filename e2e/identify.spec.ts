@@ -444,6 +444,60 @@ test("shorts that were identified before are grouped into their web series", asy
     .toContain("webSeriesCheckedAt");
 });
 
+test("the window responds while the names of a long series are compared", async ({ page }) => {
+  const library = await openLibrary(page);
+  const words =
+    "mill barn wheel harbor river stone lantern garden winter silver forest bridge castle engine " +
+    "market orchard shadow thunder valley window copper meadow candle island tunnel feather";
+  const all = words.split(" ");
+  const nameOf = (n: number, step: number) =>
+    [1, 3, 5, 7].map((by, i) => all[(n * by + step * (i + 1)) % all.length]).join(" ");
+  const COUNT = 600;
+  const stamps = { createdAt: 1, updatedAt: 1 };
+  const series = titleSchema.parse({ kind: "series", name: "Kite Club", source: "claude", ...stamps }); // prettier-ignore
+  const files = new Map(
+    Array.from({ length: COUNT }, (_, n) => [
+      `f${n}`,
+      fileSchema.parse({
+        rootId: "r", path: `Clips/Kite Club - ${nameOf(n, 1)} - ${n} ${nameOf(n, 2)}.mp4`, titleId: "w",
+        type: "episode", size: 1, modifiedAt: 1, fingerprint: String(n), addedAt: 1,
+        identifiedBy: "claude", hasThumbnail: true, ...stamps,
+      }),
+    ]),
+  ); // prettier-ignore
+  const episodes = Array.from({ length: COUNT }, (_, n) => ({
+    season: 1 + Math.floor(n / 100), episode: 1 + (n % 100), name: nameOf(n, 5), airDate: null,
+    overview: null, runtimeMinutes: null,
+  })); // prettier-ignore
+  await fill(library, { titles: new Map([["w", series]]), files, episodes: new Map() }, ["w"]);
+  await write({
+    [`${library}/episodes/w`]: { episodes, updatedAt: 1 },
+    [`${library}/settings/shared`]: sharedSettingsSchema.parse({
+      tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(),
+      namesCheckedAt: 1, allPairsCheckedAt: 1,
+    }),
+  }); // prettier-ignore
+
+  await page.goto("/#/identification");
+  await expect(page.getByText("Every video in your library has been identified.")).toBeVisible();
+  await page.evaluate(() => {
+    const state = window as unknown as { longest: number };
+    let last = performance.now();
+    state.longest = 0;
+    setInterval(() => {
+      const now = performance.now();
+      state.longest = Math.max(state.longest, now - last);
+      last = now;
+    }, 20);
+  });
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("vlm.comparedNames")), { timeout: 60_000 })
+    .toContain('"w"');
+  const longest = await page.evaluate(() => (window as unknown as { longest: number }).longest);
+  expect(longest).toBeLessThan(1000);
+});
+
 test("with a key for TheTVDB, videos in the library get a place in the list from there", async ({
   page,
 }) => {
