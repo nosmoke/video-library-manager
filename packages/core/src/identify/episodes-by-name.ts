@@ -983,6 +983,60 @@ export function placesByName(
     places.set(video.id, { ...run, reason: isOwn ? "other-name" : "other-number" });
   }
 
+  // The list can count the seasons in another way. Then the names of the other videos in the folder
+  // tell which season it is, also for a video that has a name of its own.
+  const position = new Map<string, number>();
+  for (const season of new Set(episodes.map((one) => one.season)))
+    episodes
+      .filter((one) => one.season === season && !LATER.test(one.name ?? ""))
+      .toSorted((a, b) => a.episode - b.episode)
+      .forEach((one, i) => position.set(episodeKey(one), i + 1));
+  interface Beside {
+    video: NamedVideo;
+    numbers: EpisodeNumber & { episodeEnd: number | null };
+    at: NamedPlace | undefined;
+  }
+  const folders = new Map<string, Beside[]>();
+  for (const video of videos) {
+    const numbers = parseEpisode(video.path);
+    if (!numbers || numbers.season < 1 || saysLater(video.path)) continue;
+    const { season, episode, episodeEnd = null } = video;
+    const byHand = season === null || episode === null ? undefined : { season, episode, episodeEnd, reason: null }; // prettier-ignore
+    const key = `${numbers.season}/${splitPath(video.path).folders.join("/")}`;
+    const one = { video, numbers, at: video.isByHand ? byHand : places.get(video.id) };
+    folders.set(key, [...(folders.get(key) ?? []), one]);
+  }
+  const shifted = [...folders.values()].flatMap((all) => {
+    if (all.some(({ numbers, at }) => numbers.episodeEnd !== null || (at?.episodeEnd ?? null) !== null)) return []; // prettier-ignore
+    const isKnown = ({ at }: Beside) => at !== undefined && at.reason !== "other-name";
+    const known = all.filter(isKnown);
+    const season = known[0]?.at?.season;
+    if (season === undefined || season === known[0]!.numbers.season) return [];
+    // One video alone, or copies of it, could be there by chance.
+    if (new Set(known.map(({ numbers }) => numbers.episode)).size < 2) return [];
+    /** The list can have repeats among the others, which the files do not count. */
+    const isNth = (at: EpisodeNumber, nth: number) => at.season === season && position.get(episodeKey(at)) === nth; // prettier-ignore
+    if (!known.every(({ at, numbers }) => isNth(at!, numbers.episode))) return [];
+    return all.flatMap((one) => {
+      if (isKnown(one) || one.video.isByHand) return [];
+      const { after, before } = titlesOf(one.video.path, shows);
+      const to = episodes.find((other) => isNth(other, one.numbers.episode));
+      return to && (after ?? before) !== null ? [{ ...one, to }] : [];
+    });
+  });
+  const occupied = new Set(
+    videos.flatMap((video) => {
+      const at = video.isByHand ? video : places.get(video.id);
+      if (!at || at.season === null || at.episode === null) return [];
+      if ("reason" in at && at.reason === "other-name") return [];
+      const { season, episode, episodeEnd = null } = at;
+      return keysOf({ season, episode, episodeEnd, reason: null });
+    }),
+  );
+  for (const { video, to } of shifted)
+    if (!occupied.has(episodeKey(to)))
+      places.set(video.id, { season: to.season, episode: to.episode, episodeEnd: null, reason: "other-number" }); // prettier-ignore
+
   // Two translations of the same names: enough of them agree with their numbers, and none is that
   // of another episode. The numbers are then right for the rest too.
   const seasons = new Map<number, { agree: number; differ: NamedPlace[]; moved: number }>();

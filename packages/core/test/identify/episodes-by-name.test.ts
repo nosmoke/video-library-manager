@@ -76,6 +76,40 @@ describe("the name of an episode decides", () => {
     expect(find(`Season 1 (2003)/${name}`)).toEqual([2, 5, "other-number"]);
   });
 
+  describe("the other videos of a folder tell its season in the list", () => {
+    // The files count the seasons without the first two, and leave out the repeat.
+    const among = list(
+      [1, 1, "The Old Quarry"], [1, 2, "The Tin Roof"], [1, 3, "The Long Pier"], [1, 4, "The Salt Shed"],
+      [3, 1, "Harbor", "2021-09-01"], [3, 2, "Valley Revisit", "2021-09-08"], [3, 3, "Dunmoor, Westland: Black House", "2021-09-15"],
+      [3, 4, "Northshire 2021", "2021-09-22"], [3, 5, "Hillford", "2021-09-29"],
+    ); // prettier-ignore
+    const at = (...names: string[]) =>
+      findAll(names.map((name) => `Mills/Series 1 (2021)/Mills - 1x0${name}.mkv`), among); // prettier-ignore
+
+    test("also for a place that the list writes in another way or does not have", () => {
+      expect(at("1 - Harbor", "2 - Dunmoor, Dun and Moor", "3 - Kelby", "4 - Hillford")).toEqual([
+        [3, 1, "other-number"],
+        [3, 3, "other-number"],
+        [3, 4, "other-number"],
+        [3, 5, "other-number"],
+      ]);
+    });
+
+    test("but not when there is only one, or when they do not fit the order", () => {
+      expect(at("1 - Harbor", "3 - Kelby")[1]).toEqual([1, 3, "other-name"]);
+      expect(at("1 - Hillford", "3 - Kelby", "4 - Harbor")[1]).toEqual([1, 3, "other-name"]);
+      expect(at("1 - Harbor", "3 - Kelby", "4 - The Salt Shed")[1]).toEqual([1, 3, "other-name"]);
+    });
+
+    test("and not to an episode that another video has by its name", () => {
+      const own = ["1 - Harbor", "3 - Kelby", "4 - Hillford"].map(
+        (name) => `Mills/Series 1 (2021)/Mills - 1x0${name}.mkv`,
+      );
+      const other = "Mills/More/Mills - 3x04 - Northshire.mkv";
+      expect(findAll([...own, other], among)[1]).toEqual([1, 3, "other-name"]);
+    });
+  });
+
   describe("an episode that has the name of the show", () => {
     const among = list([1, 1, "Into the Ring"], [1, 2, "Kestrel"], [2, 1, "Bang"], [2, 2, ".380"], [2, 3, "The Tunnel"]); // prettier-ignore
     const names = ["Captain's Kestrel"];
