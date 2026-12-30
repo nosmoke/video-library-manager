@@ -1,8 +1,15 @@
 /** What takes long in a large library: comparing the names of videos with those of episodes. */
-import { episodeByTitle, hasTitleFrom, placesByName, sharedEndings } from "@vlm/core";
+import {
+  episodeByTitle,
+  hasTitleFrom,
+  placesByName,
+  placesOfExtras,
+  sharedEndings,
+} from "@vlm/core";
 
 export const nameWork = {
   placesByName,
+  placesOfExtras,
   hasTitleFrom,
   /** How many of these videos have the title of an episode in each of the lists. */
   countTitles(

@@ -20,6 +20,9 @@ const SEASON_NUMBER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ .
 const EXTRA =
   /(?<![\p{L}\d])(trailers?|teasers?|promos?|featurettes?|extras?|bonus|behind[ ._-]the[ ._-]scenes|making[ ._-]of|deleted[ ._-]scenes?|interviews?|bloopers?|gag[ ._-]reel|recap|sample)(?![\p{L}\d])/iu;
 
+/** Whether the name of a file or folder says that it is an extra. */
+export const saysExtra = (name: string): boolean => EXTRA.test(name);
+
 /** Lower case, without accents, punctuation or a leading article. For comparing only. */
 export function normalizeName(name: string): string {
   const plain = name

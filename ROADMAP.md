@@ -326,6 +326,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   the repeats, the video goes to its place in that season, and is reviewed.
   Since 1.0.14, all of this runs in a worker, because a series with hundreds of videos blocked the window for
   minutes, and names are prepared once per series instead of once per pair.
+  Since 1.0.16, an extra whose whole name is that of one episode becomes that episode, when no other video has
+  it. Trailers, specials, what a person decided, and names or folders that say "Featurettes" or the like stay.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
