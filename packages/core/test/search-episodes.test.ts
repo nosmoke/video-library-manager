@@ -59,6 +59,9 @@ test("an episode without a name in its list gets the one in its file", () => {
     episodeName(null, 13, `Harbor/${folder}/Harbor - 8.13 - The Mill (1080p).mp4`, ["Harbor"]);
   expect(dotted("Season 8")).toBe("The Mill");
   expect(dotted("Season 9")).toBe("8.13 - The Mill");
+  expect(name(null, "Harbor/Harbor - 1x01 - The Mill - 1x02 - The Barn.avi")).toBe(
+    "The Mill - The Barn",
+  );
 });
 
 const series = (name: string, episodes: ReturnType<typeof named>[] | null, more = {}) =>

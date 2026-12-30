@@ -1085,6 +1085,30 @@ test("a video that a person confirmed with one of its episodes gets the other to
   expect(pairsChecked).toHaveBeenCalledTimes(1);
 });
 
+test("a confirmed video with a number for each episode gets the others in one more look", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const episodes = ["The Mill (1)", "The Barn (2)"].map((name, i) => ({
+    season: 1, episode: i + 1, name, airDate: `2001-01-0${i + 1}`,
+  })) as Awaited<ReturnType<Backend["episodes"]>>; // prettier-ignore
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(episodes), saveNumbers });
+  const settings = await backend.settings();
+  backend.settings = () => Promise.resolve({ ...settings, findPairs: "numbered" });
+  const byHand = (path: string) =>
+    file(path, { titleId: "show", type: "episode", season: 1, episode: 1, identifiedBy: "user" });
+  const runner = new Runner();
+  runner.connect(backend);
+  const files = {
+    each: byHand("Mills - 1x01 - The Mill - 1x02 - The Barn.avi"),
+    // Looked at before, so a person may have decided this since.
+    range: byHand("Mills - 1x01-02 - The Mill (1) + The Barn (2).avi"),
+  };
+  runner.update(library(files, { show: title("Mills", { kind: "series" }) }), false);
+  await runner.start();
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "each", titleId: "show", season: 1, episode: 1, episodeEnd: 2, isAddition: true }],
+  ]);
+});
+
 test("new videos follow the name of the episode, also in a folder that is known", async () => {
   const links: unknown[] = [];
   const { backend, asked } = fakeBackend({

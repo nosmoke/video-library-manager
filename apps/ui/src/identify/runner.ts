@@ -33,6 +33,7 @@ import {
   LookupError,
   findTitle,
   lookAgain,
+  numbersEach,
   parseEpisode,
   placeItem,
   withEpisodeTitle,
@@ -138,8 +139,9 @@ export interface Backend {
     findConcerts: boolean;
     /** Whether series that were identified before may have a better English name. */
     findNames: boolean;
-    /** Whether videos that a person confirmed with one episode may have several. */
-    findPairs: boolean;
+    /** Whether videos that a person confirmed with one episode may have several. "numbered" when only
+     * names with a number for each episode are left to look at. */
+    findPairs: boolean | "numbered";
     /** Null without a key. */
     youtube: Pick<Youtube, "search" | "load" | "searchVideos" | "playable"> | null;
     /** Null without a key. */
@@ -450,7 +452,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 11;
+const NAME_RULES = 12;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -1047,7 +1049,8 @@ export class Runner {
     // Then what new features need from the videos that are identified already.
     await update(() => this.#dropUnproven(backend, active));
     await update(() => this.#numberByTitle(backend, active));
-    if (settings.findPairs) await update(() => this.#findPairs(backend, active));
+    if (settings.findPairs)
+      await update(() => this.#findPairs(backend, active, settings.findPairs === "numbered"));
     await update(() => this.#findRevivals(backend, settings, active));
     await update(() => this.#completeLists(backend, settings, active));
     if (settings.groupWebSeries)
@@ -1397,9 +1400,10 @@ export class Runner {
 
   /**
    * Videos that a person confirmed before 0.9.55 could only have one episode, also when they name
-   * several. Those get the others too, once. What a person decides after that stays.
+   * several. Those get the others too, once. What a person decides after that stays. Before 1.0.18,
+   * those with a number for each episode were missed, so they are looked at once more.
    */
-  async #findPairs(backend: Backend, active: () => boolean): Promise<void> {
+  async #findPairs(backend: Backend, active: () => boolean, onlyNumbered: boolean): Promise<void> {
     const library = this.#library!;
     const series = new Set(
       [...library.files.values()].flatMap((file) =>
@@ -1410,7 +1414,7 @@ export class Runner {
         file.episodeEnd === null &&
         !file.missing &&
         library.titles.has(file.titleId) &&
-        parseEpisode(file.path)
+        (onlyNumbered ? numbersEach(file.path) : parseEpisode(file.path))
           ? [file.titleId]
           : [],
       ),
@@ -1429,6 +1433,7 @@ export class Runner {
       const found = own.flatMap(([fileId, file]): Numbered[] => {
         const place = places.get(fileId);
         if (!place || place.episodeEnd === null || !isWider(file, place)) return [];
+        if (onlyNumbered && !numbersEach(file.path)) return [];
         const { season, episode, episodeEnd } = place;
         return [{ fileId, titleId, season, episode, episodeEnd, isAddition: true }];
       });

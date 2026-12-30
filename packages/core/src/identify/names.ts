@@ -69,6 +69,41 @@ export function episodeNumbersIn(
 }
 
 /**
+ * The last episode in a name with a number for each of its episodes: "1x02 - The Mill - 1x03 - The
+ * Barn". `match` is the first number. Null unless all others count on from it. What is in brackets
+ * can be the number of the same episode in another list.
+ */
+function lastNumberIn(name: string, match: RegExpExecArray): number | null {
+  const rest = name.slice(match.index + match[0].length).replace(/\([^()]*\)|\[[^[\]]*\]/g, " ");
+  for (const pattern of EPISODE_NUMBERS) {
+    const first = Number(match[3] ?? match[2]);
+    let last = first;
+    for (const more of rest.matchAll(new RegExp(pattern, "gi"))) {
+      if (Number(more[1]) !== Number(match[1]) || Number(more[2]) !== last + 1) return null;
+      last = Number(more[3] ?? more[2]);
+    }
+    if (last > first) return last;
+  }
+  return null;
+}
+
+/** Whether each episode in a file has a number of its own in its name, unlike "1x02-03". */
+export function numbersEach(path: string): boolean {
+  const match = episodeNumbersIn(path);
+  return match !== null && lastNumberIn(splitPath(path).stem, match) !== null;
+}
+
+/** What follows the numbers in a name. The numbers of further episodes become " - ". */
+export function textAfterNumbers(name: string, match: RegExpExecArray): string {
+  const rest = name.slice(match.index + match[0].length);
+  if (lastNumberIn(name, match) === null) return rest;
+  return EPISODE_NUMBERS.reduce(
+    (text, { source }) => text.replace(new RegExp(`[\\s._–—-]*${source}[\\s._–—-]*`, "gi"), " - "),
+    rest,
+  );
+}
+
+/**
  * Reads names such as "Show.S01E02-E03.mkv", "Show 1x02.avi" and, in the folder of season 1,
  * "Show - 1.02 - Title.mkv". Returns null
  * for anything less clear, for extras, which need a closer look, and for music.
@@ -86,7 +121,7 @@ export function parseEpisode(path: string): EpisodeName | null {
   const isExtra = EXTRA.test(folder) && normalizeName(folder) !== show;
   if (isExtra || EXTRA.test(stem.slice(match.index))) return null;
   const [season, episode] = [Number(match[1]), Number(match[2])];
-  const end = match[3] === undefined ? null : Number(match[3]);
+  const end = lastNumberIn(stem, match) ?? (match[3] === undefined ? null : Number(match[3]));
   return {
     season,
     episode,

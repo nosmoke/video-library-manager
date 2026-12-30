@@ -3,7 +3,12 @@ import { alphabetical, type Catalog, type Item } from "./catalog.ts";
 import { readEpisodeNames } from "./episode-names.ts";
 import { isExtra } from "./format.ts";
 import { RELEASE, isTelling } from "./identify/episode-titles.ts";
-import { episodeNumbersIn, nameFromPath, normalizeName } from "./identify/names.ts";
+import {
+  episodeNumbersIn,
+  nameFromPath,
+  normalizeName,
+  textAfterNumbers,
+} from "./identify/names.ts";
 import { episodeKey } from "./releases.ts";
 import { searchable } from "./search.ts";
 import { videoName } from "./video-names.ts";
@@ -42,7 +47,7 @@ function nameInFile(path: string, seriesNames: readonly string[]): string {
   const whole = nameFromPath(path).replace(RELEASE, "");
   const match = episodeNumbersIn(path, whole);
   if (!match) return videoName(path, seriesNames).replace(RELEASE, "");
-  const rest = whole.slice(match.index + match[0].length);
+  const rest = textAfterNumbers(whole, match);
   return rest.replace(/^[\s\-–—:._]+/u, "").trim();
 }
 

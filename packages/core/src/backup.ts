@@ -50,6 +50,7 @@ export const BACKUP_SETTINGS = [
   "concertsCheckedAt",
   "namesCheckedAt",
   "allPairsCheckedAt",
+  "numberedPairsCheckedAt",
 ] as const satisfies (keyof SharedSettings)[];
 type BackupSettings = Pick<SharedSettings, (typeof BACKUP_SETTINGS)[number]>;
 
@@ -452,6 +453,7 @@ function planSettings(
     "concertsCheckedAt",
     "namesCheckedAt",
     "allPairsCheckedAt",
+    "numberedPairsCheckedAt",
   ] as const) {
     if (titles.size === 0) continue;
     const isNew = present.size === 0 && now[key] === null && saved[key] !== null;
