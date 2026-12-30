@@ -318,6 +318,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   name apart. A name that differs only by the word "Movie", or by one year, is a guess and is reviewed.
   Since 1.0.15, "The", years and seasons also count in "The Title Show" and "Title (Season 2) Show - A Remark",
   and a video that was at the episode without "The" moves.
+  Since 1.0.17, "Show - 8.13 - Title" is season 8, episode 13 in the folder of season 8. When Claude says that
+  a series is in another language than the show that was found and that none of the choices is right, it gets a
+  page of its own with the name from the files, and is reviewed.
   Since 1.0.12, a name that fits no episode follows the other videos of its folder: when the names of at
   least two of them lead to one other season of the list, in the order of their numbers and without counting
   the repeats, the video goes to its place in that season, and is reviewed.

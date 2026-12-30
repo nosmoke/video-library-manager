@@ -9,11 +9,14 @@ const EPISODE =
 const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(?![a-z0-9])/i;
 /** The episode numbers in a name, the clearest form first. */
 export const EPISODE_NUMBERS: readonly RegExp[] = [EPISODE, EPISODE_X];
+/** "Show - 8.13 - Title". It could be a date or a version, so the folder has to name the same season. */
+const EPISODE_DOTTED = /(?<=\s[-–—]\s+)(\d{1,2})\.(\d{1,3})(?=\s+[-–—]\s)/;
 /** The parts of one episode can be numbered as if they were several: "4x23 Part 1", "4x24 Part 2". */
 export const withoutEpisodeNumbers = (name: string): string =>
   EPISODE_NUMBERS.reduce((rest, pattern) => rest.replace(pattern, "#"), name);
 const SEASON_FOLDER =
   /^(season|series|staffel|saison|temporada|עונה)[ ._-]*\d+$|^s\d{1,2}$|^specials$/i;
+const SEASON_NUMBER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
 const EXTRA =
   /(?<![\p{L}\d])(trailers?|teasers?|promos?|featurettes?|extras?|bonus|behind[ ._-]the[ ._-]scenes|making[ ._-]of|deleted[ ._-]scenes?|interviews?|bloopers?|gag[ ._-]reel|recap|sample)(?![\p{L}\d])/iu;
 
@@ -47,14 +50,30 @@ export interface EpisodeName {
   group: string;
 }
 
+/** Where the numbers of an episode are in its file name, or in `name`, which is that name made readable. */
+export function episodeNumbersIn(
+  path: string,
+  name: string = splitPath(path).stem,
+): RegExpExecArray | null {
+  for (const pattern of EPISODE_NUMBERS) {
+    const match = pattern.exec(name);
+    if (match) return match;
+  }
+  const dotted = EPISODE_DOTTED.exec(name);
+  if (!dotted) return null;
+  const season = SEASON_NUMBER.exec(splitPath(path).folders.at(-1)?.trim() ?? "")?.[1];
+  return season !== undefined && Number(season) === Number(dotted[1]) ? dotted : null;
+}
+
 /**
- * Reads names such as "Show.S01E02-E03.mkv" and "Show 1x02.avi". Returns null
+ * Reads names such as "Show.S01E02-E03.mkv", "Show 1x02.avi" and, in the folder of season 1,
+ * "Show - 1.02 - Title.mkv". Returns null
  * for anything less clear, for extras, which need a closer look, and for music.
  */
 export function parseEpisode(path: string): EpisodeName | null {
   if (isAudioFile(path)) return null;
   const { folders, stem } = splitPath(path);
-  const match = EPISODE.exec(stem) ?? EPISODE_X.exec(stem);
+  const match = episodeNumbersIn(path);
   if (!match) return null;
   const parents = folders.filter((folder) => !SEASON_FOLDER.test(folder.trim()));
   const show = normalizeName(stem.slice(0, match.index));

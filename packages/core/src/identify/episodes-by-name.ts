@@ -17,7 +17,7 @@ import {
   withoutShow,
   withoutTail,
 } from "./episode-titles.ts";
-import { EPISODE_NUMBERS, normalizeName, parseEpisode, splitPath } from "./names.ts";
+import { episodeNumbersIn, normalizeName, parseEpisode, splitPath } from "./names.ts";
 
 /** Reasons that say how a name and a number differ, and nothing about the series itself. */
 export const NAME_REASONS: ReadonlySet<ReviewReason | null> = new Set<ReviewReason>([
@@ -431,7 +431,7 @@ const isPartOfShow = (title: string, shows: string[]): boolean => {
 /** All that follows the numbers in the name of a file, without what describes the copy. */
 function restAfterNumbers(path: string): string {
   const { stem } = splitPath(path);
-  const found = EPISODE_NUMBERS.map((pattern) => pattern.exec(stem)).find(Boolean);
+  const found = episodeNumbersIn(path);
   if (!found) return "";
   return normalizeName(` ${stem.slice(found.index + found[0].length)}`.replace(RELEASE, ""));
 }
@@ -439,7 +439,7 @@ function restAfterNumbers(path: string): string {
 /** What the name of a file says beside the numbers, the most certain first. */
 function titlesOf(path: string, shows: string[]): { after: string | null; before: string | null } {
   const { stem } = splitPath(path);
-  const found = EPISODE_NUMBERS.map((pattern) => pattern.exec(stem)).find(Boolean);
+  const found = episodeNumbersIn(path);
   if (!found) return { after: null, before: null };
   const clean = (text: string) => {
     const words = ` ${text}`.replace(RELEASE, "").trim().split(/[\s_]+|\.(?=\S)/); // prettier-ignore

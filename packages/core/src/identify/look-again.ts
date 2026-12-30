@@ -6,7 +6,9 @@ import {
   deservesCheck,
   deservesRetry,
   findTitle,
+  isForeignVersion,
   isSameTitle,
+  NOTHING,
   type Found,
   type Sources,
 } from "./check.ts";
@@ -55,6 +57,15 @@ export async function lookAgain(
       const isSame = found.details !== null && choiceKeysOf(found.details).includes(chosen.key);
       const other = isSame ? null : await chosenTitle(sources, item, answer, chosen.key, country);
       Object.assign(first, afterCheck(first, { answer, found: other }, isSame));
+      continue;
+    }
+    if (answer.choice === "none" && isForeignVersion(answer, found)) {
+      // A page of its own is better than the episodes and the poster of the other show.
+      const other = isSameTitle(answer, first.answer)
+        ? NOTHING
+        : await findTitle(sources, item, answer, country);
+      const isFound = other.doubt === null && !isForeignVersion(answer, other);
+      Object.assign(first, { answer, found: isFound ? other : NOTHING });
       continue;
     }
     let better: Pick<Looked, "answer" | "found"> = first;

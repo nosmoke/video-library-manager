@@ -3,7 +3,7 @@ import { alphabetical, type Catalog, type Item } from "./catalog.ts";
 import { readEpisodeNames } from "./episode-names.ts";
 import { isExtra } from "./format.ts";
 import { RELEASE, isTelling } from "./identify/episode-titles.ts";
-import { EPISODE_NUMBERS, nameFromPath, normalizeName } from "./identify/names.ts";
+import { episodeNumbersIn, nameFromPath, normalizeName } from "./identify/names.ts";
 import { episodeKey } from "./releases.ts";
 import { searchable } from "./search.ts";
 import { videoName } from "./video-names.ts";
@@ -40,13 +40,10 @@ const texts = new WeakMap<Item, SeriesText>();
 /** "Show.S01E02.The.Mill.1080p.mkv" is "The Mill". "" when there is only a number. */
 function nameInFile(path: string, seriesNames: readonly string[]): string {
   const whole = nameFromPath(path).replace(RELEASE, "");
-  for (const pattern of EPISODE_NUMBERS) {
-    const match = pattern.exec(whole);
-    if (!match) continue;
-    const rest = whole.slice(match.index + match[0].length);
-    return rest.replace(/^[\s\-–—:._]+/u, "").trim();
-  }
-  return videoName(path, seriesNames).replace(RELEASE, "");
+  const match = episodeNumbersIn(path, whole);
+  if (!match) return videoName(path, seriesNames).replace(RELEASE, "");
+  const rest = whole.slice(match.index + match[0].length);
+  return rest.replace(/^[\s\-–—:._]+/u, "").trim();
 }
 
 /** The name to show for an episode: from its list, or else from its file, or else its number. */
