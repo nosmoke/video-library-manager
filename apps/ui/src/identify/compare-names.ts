@@ -63,6 +63,18 @@ const only = <T extends Omit<Video, "id">>(video: T) => {
 export const placesByName = (...[names, episodes, videos]: Parameters<NameWork["placesByName"]>) =>
   ask("placesByName", names, episodes, videos.map((one) => ({ ...only(one), id: one.id }))); // prettier-ignore
 
+/** See extras-by-name.ts in the core. */
+export const placesOfExtras = (
+  ...[names, episodes, extras, videos]: Parameters<NameWork["placesOfExtras"]>
+) =>
+  ask(
+    "placesOfExtras",
+    names,
+    episodes,
+    extras.map(({ id, path }) => ({ id, path })),
+    videos.map(({ role, season, episode, episodeEnd }) => ({ role, season, episode, episodeEnd })),
+  );
+
 /** See tvdb.ts in the core. */
 export const hasTitleFrom = (...[episodes, names, videos]: Parameters<NameWork["hasTitleFrom"]>) =>
   ask("hasTitleFrom", episodes, names, videos.map(only));

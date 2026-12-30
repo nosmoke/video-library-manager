@@ -498,6 +498,45 @@ test("the window responds while the names of a long series are compared", async 
   expect(longest).toBeLessThan(1000);
 });
 
+test("an episode that was taken for a featurette gets its place in the list", async ({ page }) => {
+  const library = await openLibrary(page);
+  const stamps = { createdAt: 1, updatedAt: 1 };
+  const series = titleSchema.parse({ kind: "series", name: "Animal Rescue", source: "claude", ...stamps }); // prettier-ignore
+  const file = fileSchema.parse({
+    rootId: "r", path: "Animal Rescue/Season 1/Meet the Owls (1080p).mp4", titleId: "w", type: "other",
+    role: "featurette", label: "Meet the Owls", season: 1, size: 1, modifiedAt: 1, fingerprint: "a",
+    addedAt: 1, identifiedBy: "claude", hasThumbnail: true, ...stamps,
+  }); // prettier-ignore
+  const files = new Map([["a", file]]);
+  const episodes = ["The Lost Otter", "Meet the Owls"].map((name, i) => ({
+    season: 1, episode: i + 1, name, airDate: null, overview: null, runtimeMinutes: null,
+  })); // prettier-ignore
+  await write({ [`${library}/files/a`]: file });
+  await fill(library, { titles: new Map([["w", series]]), files, episodes: new Map() }, ["w"]);
+  await write({
+    [`${library}/episodes/w`]: { episodes, updatedAt: 1 },
+    [`${library}/settings/shared`]: sharedSettingsSchema.parse({
+      tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(),
+      namesCheckedAt: 1, allPairsCheckedAt: 1,
+    }),
+  }); // prettier-ignore
+
+  await page.goto("/#/title/w");
+  await expect(page.getByRole("heading", { name: "Season 1: featurettes" })).toBeVisible();
+  await page.goto("/#/identification");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect
+    .poll(async () => JSON.stringify(await list(`${library}/files`)))
+    .toContain('"role":{"stringValue":"main"}');
+  const saved = JSON.stringify(await list(`${library}/files`));
+  for (const part of ['"type":{"stringValue":"episode"}', '"episode":{"integerValue":"2"}'])
+    expect(saved).toContain(part);
+  expect(questions).toEqual([]);
+  await page.goto("/#/title/w");
+  await expect(page.locator(".episodes").getByText("Meet the Owls (1080p).mp4")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Season 1: featurettes" })).toHaveCount(0);
+});
+
 test("with a key for TheTVDB, videos in the library get a place in the list from there", async ({
   page,
 }) => {
