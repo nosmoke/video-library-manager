@@ -946,6 +946,42 @@ test("names win over numbers once, and what a person decided stays", async () =>
   expect(episodes).toHaveBeenCalledTimes(3);
 });
 
+test("an extra with the name of an episode that has no video becomes that episode", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const episodes = vi.fn(() => Promise.resolve(MILLS));
+  const { backend } = fakeBackend({ episodes, saveNumbers });
+  const own = (path: string, more: object = {}) =>
+    file(path, { titleId: "show", type: "other", role: "featurette", season: 1, ...more });
+  const main = { type: "episode", role: "main" };
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(
+    library(
+      {
+        episode: own("Mills/Season 1/Valley - The Glass Barn (1080p).mp4"),
+        // Its place is only found in this run.
+        moved: own("Mills 7x01 Harbor - The Red Mill.mkv", { ...main, season: 7, episode: 1 }),
+        taken: own("Mills/Harbor - The Red Mill.mkv"),
+        inFolder: own("Mills/Featurettes/Island - The Round Tower.mkv"),
+        byHand: own("Mills/Island - The Round Tower.mkv", { identifiedBy: "user" }),
+        ofMovie: own("Valley - The Glass Barn.mkv", { titleId: "movie" }),
+      },
+      { show: title("Mills", { kind: "series" }), movie: title("Mills") },
+    ),
+    false,
+  );
+  await runner.start();
+  await runner.start();
+  expect(runner.getState().problem).toBeNull();
+  expect(episodes.mock.calls).toEqual([["show"]]);
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [
+      { fileId: "moved", titleId: "show", season: 1, episode: 1, reason: "other-number" },
+      { fileId: "episode", titleId: "show", season: 1, episode: 2, wasExtra: true },
+    ],
+  ]);
+});
+
 test("a renamed video leaves the review while the app runs, once its name fits", async () => {
   const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
   const { backend } = fakeBackend({ episodes: () => Promise.resolve(MILLS), saveNumbers });

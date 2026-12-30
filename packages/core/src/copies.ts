@@ -195,7 +195,11 @@ export function marksAfterMove(
   item: ProfileItem,
   /** All files of the title, as they were before. */
   files: readonly CopyFile[],
-  places: ReadonlyMap<string, Pick<ViewableFile, "season" | "episode" | "episodeEnd">>,
+  places: ReadonlyMap<
+    string,
+    Pick<ViewableFile, "season" | "episode" | "episodeEnd"> &
+      Partial<Pick<ViewableFile, "role" | "type">>
+  >,
 ): MarksChange {
   const change: MarksChange = { watched: {}, stopped: {} };
   const [titleId] = files.map((file) => file.titleId).filter((id) => id !== null);

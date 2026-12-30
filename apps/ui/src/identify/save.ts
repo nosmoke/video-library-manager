@@ -9,6 +9,7 @@ import {
   isRatedByHand,
   libraryPath,
   fileEntry,
+  isExtra,
   marksAfterMove,
   marksOf,
   notInList,
@@ -434,6 +435,8 @@ export type Numbered = EpisodeNumber & {
   reason?: NonNullable<NamedPlace["reason"]>;
   /** Only adds episodes to the one that a person confirmed. Without it, their videos stay. */
   isAddition?: boolean;
+  /** It was taken for an extra, and becomes the episode itself. */
+  wasExtra?: boolean;
 };
 
 /** Writes needed for one call of saveNumbers, at most, with the marks of a few profiles. */
@@ -471,7 +474,11 @@ export async function saveNumbers(
         ),
       ]);
       const index = new IndexChanges();
-      const places = new Map<string, Pick<VideoFile, "season" | "episode" | "episodeEnd">>();
+      const places = new Map<
+        string,
+        Pick<VideoFile, "season" | "episode" | "episodeEnd"> &
+          Partial<Pick<VideoFile, "role" | "type" | "label">>
+      >();
       const next = new Map<string, VideoFile>();
       for (const {
         fileId,
@@ -481,12 +488,18 @@ export async function saveNumbers(
         episodeEnd = null,
         reason = null,
         isAddition = false,
+        wasExtra = false,
       } of part) {
         const file = files.get(fileId);
         if (!file) continue;
-        const place = { season, episode, episodeEnd };
+        const place = {
+          season,
+          episode,
+          episodeEnd,
+          ...(wasExtra ? ({ type: "episode", role: "main", label: null } as const) : {}),
+        };
         const isOpen = isAddition ? isWider(file, place) : file.identifiedBy !== "user";
-        if (file.titleId !== titleId || !isOpen) {
+        if (file.titleId !== titleId || !isOpen || isExtra(file.role) !== wasExtra) {
           // The index did not know. Bring that up to date, or this is tried at every start.
           index.file(fileId, file);
           continue;

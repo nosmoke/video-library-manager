@@ -8,6 +8,7 @@ import {
   alphabetical,
   bestPicture,
   isExtra,
+  mayBeEpisode,
   isInsideDvd,
   maySearch,
   withoutRepeated,
@@ -95,7 +96,7 @@ import {
   withSong,
 } from "@vlm/core";
 import type { LibraryIndex } from "../library-index.ts";
-import { countTitles, hasTitleFrom, placesByName } from "./compare-names.ts";
+import { countTitles, hasTitleFrom, placesByName, placesOfExtras } from "./compare-names.ts";
 import { IdentifyError, asIdentifyError } from "./problem.ts";
 import {
   writesFor,
@@ -422,6 +423,17 @@ export function namedEpisodes(library: LibraryIndex): Map<string, [string, FileE
     const known = found.get(file.titleId);
     if (known) known.push([id, file]);
     else found.set(file.titleId, [[id, file]]);
+  }
+  return found;
+}
+
+/** The extras of each series that could be episodes. What a person decided is left out. */
+function possibleEpisodes(library: LibraryIndex): Map<string, [string, FileEntry][]> {
+  const found = new Map<string, [string, FileEntry][]>();
+  for (const [id, file] of library.files) {
+    if (!file.titleId || file.missing || file.isByHand || !mayBeEpisode(file)) continue;
+    if (library.ignored.has(id) || library.titles.get(file.titleId)?.kind !== "series") continue;
+    found.set(file.titleId, [...(found.get(file.titleId) ?? []), [id, file]]);
   }
   return found;
 }
@@ -1316,8 +1328,12 @@ export class Runner {
     if (active()) await backend.namesChecked();
   }
 
+  /** The episodes of each series, and then the extras that could be some. */
   #toCompare(library: LibraryIndex): [string, [string, FileEntry][]][] {
-    return [...namedEpisodes(library)].filter(([, files]) =>
+    const all = namedEpisodes(library);
+    for (const [titleId, extras] of possibleEpisodes(library))
+      all.set(titleId, [...(all.get(titleId) ?? []), ...extras]);
+    return [...all].filter(([, files]) =>
       files.some(([id, { path }]) => this.#compared.get(id) !== path),
     );
   }
@@ -1332,13 +1348,16 @@ export class Runner {
       if (!backend.comparedNames.has(titleId, stamp)) {
         this.#needRoom(0, 1);
         const { name, originalName, englishName, listedName } = title;
+        const names = [name, originalName, englishName, listedName];
         const episodes = await backend.episodes(titleId);
+        const main = files.filter(([, { role }]) => !isExtra(role));
+        const extras = files.filter(([, { role }]) => isExtra(role));
         const places = await placesByName(
-          [name, originalName, englishName, listedName],
+          names,
           episodes,
-          [...files, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
+          [...main, ...byHand(library, titleId)].map(([id, file]) => ({ ...file, id })),
         );
-        const found = files.flatMap(([fileId, file]): Numbered[] => {
+        const found = main.flatMap(([fileId, file]): Numbered[] => {
           // Without a list, nothing was compared.
           const place = places.get(fileId) ?? (episodes.length > 0 ? placeByNumber(file) : null);
           const change = place && changeByName(file, place);
@@ -1355,6 +1374,17 @@ export class Runner {
             },
           ];
         });
+        if (extras.length > 0) {
+          // Also those that are missing or ignored now: they still are that episode.
+          const others = [...library.files].flatMap(([id, file]) =>
+            file.titleId === titleId ? [{ ...file, ...places.get(id) }] : [],
+          );
+          const asExtras = extras.map(([id, { path }]) => ({ id, path }));
+          for (const [fileId, place] of await placesOfExtras(names, episodes, asExtras, others)) {
+            const { season, episode } = place;
+            found.push({ fileId, titleId, season, episode, wasExtra: true });
+          }
+        }
         if (found.length > 0) {
           this.#needRoom(writesForNumbers(found.length), 2 * found.length);
           if (!active()) return;
@@ -1677,9 +1707,10 @@ export class Runner {
         })),
       );
       for (const { links, films } of found) {
-        for (const { fileId } of links) {
+        for (const { fileId, link } of links) {
           this.#handled.add(fileId);
-          this.#compared.set(fileId, library.files.get(fileId)!.path);
+          // An extra is compared with the list once all videos have their places.
+          if (!isExtra(link.role)) this.#compared.set(fileId, library.files.get(fileId)!.path);
         }
         if (films) this.#listed.set(films.id, Date.now());
       }
