@@ -1,5 +1,5 @@
 /** What the lists of the review page have in common. */
-import type { FileEntry } from "@vlm/core";
+import { seasonNumber, type FileEntry } from "@vlm/core";
 import { ICONS } from "../icons.ts";
 import { getLocalSettings } from "../local-settings.ts";
 import { notify } from "../notices.tsx";
@@ -46,7 +46,8 @@ export const lengthText = ({ durationSeconds }: FileEntry) =>
 
 export function episodeText(file: FileEntry): string | null {
   if (file.season === null) return null;
-  if (file.episode === null) return `Season ${file.season}`;
+  const season = seasonNumber(file.season);
+  if (file.episode === null) return `Season ${season}`;
   const last = file.episodeEnd === null ? "" : `–${file.episodeEnd}`;
-  return `Season ${file.season}, episode ${file.episode}${last}`;
+  return `Season ${season}, episode ${file.episode}${last}`;
 }

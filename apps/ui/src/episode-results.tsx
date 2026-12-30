@@ -1,5 +1,12 @@
 /** The episodes that a search finds. Each leads to its place on the page of its series. */
-import { searchEpisodes, searchable, isNamed, type FoundEpisode, type Item } from "@vlm/core";
+import {
+  searchEpisodes,
+  searchable,
+  seasonNumber,
+  isNamed,
+  type FoundEpisode,
+  type Item,
+} from "@vlm/core";
 import { useMemo } from "react";
 import { useCatalog } from "./catalog.ts";
 import { useLibrary } from "./library-index.ts";
@@ -32,7 +39,7 @@ export function episodePlace({ item, season, episode }: FoundEpisode): string {
       ? null
       : season === 0
         ? `Special ${episode}`
-        : `S${season} E${episode}`;
+        : `S${seasonNumber(season)} E${episode}`;
   return [item.name, number].filter(Boolean).join(" · ");
 }
 

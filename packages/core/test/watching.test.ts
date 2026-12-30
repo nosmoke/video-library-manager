@@ -74,6 +74,18 @@ describe("next episode", () => {
     expect(next({ s1e5: 1 })).toEqual({ state: "finished" });
   });
 
+  test("shorts of season 1.5 come between seasons 1 and 2, and leave no gap", () => {
+    const files = [file(1, 1), file(10015, 1), file(2, 1), file(3, 1)];
+    const next = (watched: Record<string, number>, episodes?: ReturnType<typeof listed>) =>
+      nextEpisode({ files, watched, today, ...(episodes && { episodes }) });
+    const list = [...listed(1, 1), ...listed(2, 1), ...listed(3, 1)];
+    for (const episodes of [undefined, list]) {
+      expect(next({ s1e1: 1 }, episodes)).toMatchObject({ fileId: "f10015-1", gaps: [] });
+      expect(next({ s10015e1: 1 }, episodes)).toMatchObject({ fileId: "f2-1", gaps: [] });
+      expect(next({ s3e1: 1 }, episodes)).toEqual({ state: "finished" });
+    }
+  });
+
   test("gaps are named, with and without a list of episodes", () => {
     const files = [file(1, 1), file(1, 4), file(3, 2)];
     expect(nextEpisode({ files, watched: { s1e1: 1 }, today })).toMatchObject({

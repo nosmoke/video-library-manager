@@ -40,6 +40,7 @@ import {
   type Stop,
   type WatchedChange,
   shownName,
+  seasonNumber,
 } from "@vlm/core";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
@@ -127,7 +128,7 @@ export function itemName(library: LibraryIndex, target: ItemTarget): string {
 }
 
 export const episodeLabel = (episode: { season: number; episode: number }): string =>
-  `S${episode.season} E${episode.episode}`;
+  `S${seasonNumber(episode.season)} E${episode.episode}`;
 
 const isSeries = (library: LibraryIndex, target: ItemTarget): boolean =>
   target.type === "title" && library.titles.get(target.id)?.kind === "series";
@@ -267,8 +268,8 @@ function hasGoneOn(items: ProfileItems, files: readonly LibraryFile[], { file, s
   return files.some((other) => {
     const [number] = episodesOf(other);
     if (!number) return false;
-    const isLater =
-      number.season > own.season || (number.season === own.season && number.episode > own.episode);
+    const seasons = seasonNumber(number.season) - seasonNumber(own.season);
+    const isLater = seasons > 0 || (seasons === 0 && number.episode > own.episode);
     return isLater && (videoWatchedAt(items, other) ?? 0) > stop.at;
   });
 }

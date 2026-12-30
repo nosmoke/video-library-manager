@@ -51,3 +51,25 @@ test("a wrong episode range cannot fill the page", () => {
   const { seasons } = seriesView([file("odd", { season: 1, episode: 1, episodeEnd: 99_999 })]);
   expect(seasons[0]!.episodes).toHaveLength(100);
 });
+
+test("sets with a name of their own are in viewing order, and other specials are last", () => {
+  const seasons = (...paths: [string, number][]) =>
+    seriesView(paths.map(([path, season]) => file(path, { path, season, episode: 1 }))).seasons.map(
+      ({ season, label }) => [season, label],
+    );
+  const regular: [string, number][] = [
+    ["Harbor/Season 2/Harbor - 2x01.mkv", 2],
+    ["Harbor/Season 1.5 - Shorts/Harbor - 1.5x01.mkv", 10015],
+    ["Harbor/Season 1/Harbor - 1x01.mkv", 1],
+  ];
+  const middle = [[1, null], [10015, "Shorts"], [2, null]]; // prettier-ignore
+  const shorts: [string, number] = ["Harbor/Season 0 - Shorts/Harbor - 0x1.mkv", 0];
+  expect(seasons(...regular, shorts)).toEqual([[0, "Shorts"], ...middle]);
+  for (const folder of ["Season 0", "Specials", "Season 0 - Specials"])
+    expect(seasons(...regular, [`Harbor/${folder}/Harbor - 0x1.mkv`, 0])).toEqual([
+      ...middle,
+      [0, null],
+    ]);
+  // Shorts among other specials.
+  expect(seasons(shorts, ["Harbor/Specials/Harbor - 0x02.mkv", 0])).toEqual([[0, null]]);
+});

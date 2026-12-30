@@ -2,6 +2,7 @@ import type { FileEntry } from "./compact-index.ts";
 import type { EpisodeInfo } from "./format.ts";
 import { watchKey } from "./ids.ts";
 import { isOut, type ReleaseDate } from "./releases.ts";
+import { seasonNumber } from "./split-seasons.ts";
 import { episodesOf, preferredCopy, type EpisodeNumber } from "./viewing.ts";
 
 export type EpisodeFile = Pick<
@@ -28,7 +29,7 @@ export type NextEpisode =
   | { state: "none" };
 
 const compare = (a: EpisodeNumber, b: EpisodeNumber) =>
-  a.season - b.season || a.episode - b.episode;
+  seasonNumber(a.season) - seasonNumber(b.season) || a.episode - b.episode;
 const keyOf = ({ season, episode }: EpisodeNumber) =>
   watchKey({ type: "episode", season, episode });
 
@@ -132,12 +133,20 @@ function gapsBetween(
 
   const sameSeason = previous?.season === next.season;
   if (!sameSeason) {
-    for (let season = (previous?.season ?? 0) + 1; season < next.season; season++)
+    // Between seasons 1 and 1.5, or 1.5 and 2, there is none.
+    for (
+      let season = Math.floor(seasonNumber(previous?.season ?? 0)) + 1;
+      season < seasonNumber(next.season);
+      season++
+    )
       if (!gaps.some((gap) => gap.season === season)) gaps.push({ season, episode: null });
   }
   for (let episode = sameSeason ? previous.episode + 1 : 1; episode < next.episode; episode++) {
     const isWatched = watched[keyOf({ season: next.season, episode })] !== undefined;
     if (!isWatched && !has(next.season, episode)) gaps.push({ season: next.season, episode });
   }
-  return gaps.toSorted((a, b) => a.season - b.season || (a.episode ?? 0) - (b.episode ?? 0));
+  return gaps.toSorted(
+    (a, b) =>
+      seasonNumber(a.season) - seasonNumber(b.season) || (a.episode ?? 0) - (b.episode ?? 0),
+  );
 }

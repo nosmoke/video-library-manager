@@ -32,6 +32,7 @@ export * from "./omdb-facts.ts";
 export * from "./search.ts";
 export * from "./search-episodes.ts";
 export * from "./series.ts";
+export * from "./split-seasons.ts";
 export * from "./usage.ts";
 export * from "./scan.ts";
 export * from "./statistics.ts";

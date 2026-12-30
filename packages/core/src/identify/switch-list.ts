@@ -7,6 +7,7 @@ import { isExtra, type EpisodeInfo, type VideoFile } from "../format.ts";
 import { episodeKey } from "../releases.ts";
 import { episodesOf, type EpisodeNumber } from "../viewing.ts";
 import { watchKey } from "../ids.ts";
+import { isSplitSeason } from "../split-seasons.ts";
 import {
   episodeByTitle,
   isTelling,
@@ -192,7 +193,8 @@ export function notInList<T extends Pick<VideoFile, "role" | "season" | "episode
   return files.filter((file) => {
     if (isExtra(file.role)) return false;
     // The list in short has no specials, and every source numbers them differently.
-    if (file.season === 0 && file.episode !== null) return false;
+    if (file.season !== null && file.episode !== null)
+      if (file.season === 0 || isSplitSeason(file.season)) return false;
     const numbers = episodesOf(file);
     return numbers.length === 0 || !numbers.every((number) => known.has(episodeKey(number)));
   });

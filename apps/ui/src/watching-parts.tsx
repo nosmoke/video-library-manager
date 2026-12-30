@@ -14,6 +14,7 @@ import {
   type Item,
   type ItemTarget,
   type Stop,
+  seasonNumber,
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
 import { useKeyHint } from "./actions.ts";
@@ -264,7 +265,7 @@ function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
 export function describeGaps(gaps: readonly Gap[]): string {
   const names = gaps.map((gap) =>
     gap.episode === null
-      ? `season ${gap.season}`
+      ? `season ${seasonNumber(gap.season)}`
       : episodeLabel({ season: gap.season, episode: gap.episode }),
   );
   const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;

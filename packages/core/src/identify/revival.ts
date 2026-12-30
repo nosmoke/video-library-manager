@@ -4,6 +4,7 @@
  */
 import type { EpisodeInfo } from "../format.ts";
 import { episodesFit, type FileNumbers, type Sources } from "./check.ts";
+import { isSplitSeason } from "../split-seasons.ts";
 import { normalizeName } from "./names.ts";
 import type { TitleDetails } from "./tmdb.ts";
 
@@ -16,7 +17,11 @@ export const afterLast = <T extends FileNumbers>(
   episodes: readonly { season: number }[],
 ): T[] => {
   const last = lastSeason(episodes);
-  return last === 0 ? [] : files.filter(({ season, episode }) => episode && (season ?? 0) > last);
+  return last === 0
+    ? []
+    : files.filter(
+        ({ season, episode }) => episode && season && !isSplitSeason(season) && season > last,
+      );
 };
 
 /**

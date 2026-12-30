@@ -452,7 +452,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 12;
+const NAME_RULES = 13;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {

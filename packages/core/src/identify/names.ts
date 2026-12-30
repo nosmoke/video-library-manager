@@ -2,6 +2,7 @@
 
 import { isDiscFolder, namedPath } from "../discs.ts";
 import { isAudioFile } from "../paths.ts";
+import { isSplitSeason, savedSeason, seasonOfFolder } from "../split-seasons.ts";
 
 /** Shows that never had seasons often use the year. */
 const EPISODE =
@@ -11,6 +12,9 @@ const EPISODE_X = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?(
 export const EPISODE_NUMBERS: readonly RegExp[] = [EPISODE, EPISODE_X];
 /** "Show - 8.13 - Title". It could be a date or a version, so the folder has to name the same season. */
 const EPISODE_DOTTED = /(?<=\s[-–—]\s+)(\d{1,2})\.(\d{1,3})(?=\s+[-–—]\s)/;
+/** "Show - 1.5x01 - Title". The folder has to name the same season, because "5.1x264" is no episode. */
+const EPISODE_SPLIT =
+  /(?<![a-z0-9])s?(\d{1,2}\.[1-9])[ ._-]*[xe](\d{1,3})(?:-(?:\d{1,2}\.\dx)?(\d{2,3}))?(?![a-z0-9])/i;
 /** The parts of one episode can be numbered as if they were several: "4x23 Part 1", "4x24 Part 2". */
 export const withoutEpisodeNumbers = (name: string): string =>
   EPISODE_NUMBERS.reduce((rest, pattern) => rest.replace(pattern, "#"), name);
@@ -19,6 +23,10 @@ const SEASON_FOLDER =
 const SEASON_NUMBER = /^(?:season|series|staffel|saison|temporada|עונה|s)[ ._-]*(\d+)$/i;
 const EXTRA =
   /(?<![\p{L}\d])(trailers?|teasers?|promos?|featurettes?|extras?|bonus|behind[ ._-]the[ ._-]scenes|making[ ._-]of|deleted[ ._-]scenes?|interviews?|bloopers?|gag[ ._-]reel|recap|sample)(?![\p{L}\d])/iu;
+
+/** Whether a folder is only a season, so that the series is named by the folder it is in. */
+const isSeasonFolder = (name: string): boolean =>
+  SEASON_FOLDER.test(name.trim()) || isSplitSeason(seasonOfFolder(name)?.season ?? 0);
 
 /** Whether the name of a file or folder says that it is an extra. */
 export const saysExtra = (name: string): boolean => EXTRA.test(name);
@@ -58,6 +66,11 @@ export function episodeNumbersIn(
   path: string,
   name: string = splitPath(path).stem,
 ): RegExpExecArray | null {
+  const split = EPISODE_SPLIT.exec(name);
+  if (split) {
+    const folder = seasonOfFolder(splitPath(path).folders.at(-1) ?? "");
+    if (folder?.season === savedSeason(split[1]!)) return split;
+  }
   for (const pattern of EPISODE_NUMBERS) {
     const match = pattern.exec(name);
     if (match) return match;
@@ -105,22 +118,22 @@ export function textAfterNumbers(name: string, match: RegExpExecArray): string {
 
 /**
  * Reads names such as "Show.S01E02-E03.mkv", "Show 1x02.avi" and, in the folder of season 1,
- * "Show - 1.02 - Title.mkv". Returns null
- * for anything less clear, for extras, which need a closer look, and for music.
+ * "Show - 1.02 - Title.mkv". "Show 1.5x01.mkv" needs the folder of season 1.5; see split-seasons.ts.
+ * Returns null for anything less clear, for extras, which need a closer look, and for music.
  */
 export function parseEpisode(path: string): EpisodeName | null {
   if (isAudioFile(path)) return null;
   const { folders, stem } = splitPath(path);
   const match = episodeNumbersIn(path);
   if (!match) return null;
-  const parents = folders.filter((folder) => !SEASON_FOLDER.test(folder.trim()));
+  const parents = folders.filter((folder) => !isSeasonFolder(folder));
   const show = normalizeName(stem.slice(0, match.index));
   // Only the nearest folder: a whole library may be inside one called "Extras".
   const folder = folders.at(-1) ?? "";
   // The word can also be part of the show's own name.
   const isExtra = EXTRA.test(folder) && normalizeName(folder) !== show;
   if (isExtra || EXTRA.test(stem.slice(match.index))) return null;
-  const [season, episode] = [Number(match[1]), Number(match[2])];
+  const [season, episode] = [savedSeason(match[1]!)!, Number(match[2])];
   const end = lastNumberIn(stem, match) ?? (match[3] === undefined ? null : Number(match[3]));
   return {
     season,

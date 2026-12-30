@@ -17,6 +17,7 @@ import { normalizeName } from "./identify/names.ts";
 import { targetKey, type ItemTarget } from "./ids.ts";
 import type { FilmList } from "./releases.ts";
 import { factsFor, type OmdbFacts } from "./omdb-facts.ts";
+import { setLabel } from "./split-seasons.ts";
 import { otherNamesOf, shownName } from "./title-names.ts";
 import { trailersFor, type TrailerFacts } from "./trailers.ts";
 import { isAudioFile } from "./paths.ts";
@@ -304,7 +305,9 @@ function titleItem(
           : range(episode, episodeEnd ?? episode).map((number) => `${season}/${number}`),
       ),
     ).size,
-    seasons: new Set(placed.map((file) => file.season)).size,
+    seasons: new Set(
+      placed.flatMap(({ path, season }) => (setLabel(path, season!) === null ? season : [])),
+    ).size,
     episodeNames: (isSeries && title.episodeNames) || [],
     unnumbered:
       isSeries || isGrouped ? main.filter((file) => episodesOf(file).length === 0).length : 0,

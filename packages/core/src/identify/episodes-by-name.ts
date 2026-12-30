@@ -5,6 +5,7 @@
  */
 import type { EpisodeInfo, ReviewReason, VideoFile } from "../format.ts";
 import { episodeKey } from "../releases.ts";
+import { isSplitSeason } from "../split-seasons.ts";
 import type { EpisodeNumber } from "../viewing.ts";
 import {
   LEADING_NUMBER,
@@ -650,7 +651,9 @@ export function placesByName(
         ]
       : [],
   );
-  if (episodes.length === 0) return new Map();
+  // Without a list, only the videos of a set such as season 1.5 have a place.
+  const isInSet = ({ path }: NamedVideo) => isSplitSeason(parseEpisode(path)?.season ?? 0);
+  if (episodes.length === 0 && !videos.some(isInSet)) return new Map();
   const byNumber = new Map(listed.map((one) => [episodeKey(one.at), one]));
   const counts = new Map<string, number>();
   /** Where in the list each word is, and each name written as one word. */
@@ -957,8 +960,11 @@ export function placesByName(
 
   const judgeName = (video: NamedVideo): Verdict => {
     const numbers = parseEpisode(video.path);
-    if (!numbers || listed.length === 0) return { is: "nothing" };
+    if (!numbers) return { is: "nothing" };
     const own = { season: numbers.season, episode: numbers.episode };
+    // No list has such a season, so a name that it has elsewhere is that of another episode.
+    if (isSplitSeason(own.season)) return place(own, null, numbers.episodeEnd);
+    if (listed.length === 0) return { is: "nothing" };
     const { after, before } = titlesOf(video.path, shows);
     // A name such as ".380" says nothing by itself, but it does beside the number of its episode.
     const rest = restAfterNumbers(video.path);

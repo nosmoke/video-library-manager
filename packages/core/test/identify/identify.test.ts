@@ -72,6 +72,9 @@ describe("file names", () => {
     ["Movie Trailers/Movie Trailers - S01E02.mkv", 1, 2, null],
     ["הנמל/עונה 8/הנמל - 8.13 - הגשר הישן (1080p).mp4", 8, 13, null],
     ["Harbor/Season 02/Harbor - 2.5 - The Old Bridge.mkv", 2, 5, null],
+    ["Harbor/Season 1.5 - Shorts/Harbor - 1.5x01 - The Kite (2160p).mp4", 10015, 1, null],
+    ["Harbor/Season 1.5/Harbor.S01.5E02.mkv", 10015, 2, null],
+    ["Harbor/Season 1/Harbor.S01E02.DD 5.1x264.mkv", 1, 2, null],
   ])("%s", (path, season, episode, episodeEnd) => {
     expect(parseEpisode(path)).toMatchObject({ season, episode, episodeEnd });
   });

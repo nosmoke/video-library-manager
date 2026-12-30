@@ -1,6 +1,7 @@
 /** Puts the files of one series in order, and shows what is missing. */
 import { range, type CatalogFile } from "./catalog.ts";
 import { isExtra, type EpisodeInfo, type YoutubeVideo } from "./format.ts";
+import { seasonNumber, setLabel } from "./split-seasons.ts";
 
 export interface SeriesEpisode {
   season: number;
@@ -16,13 +17,15 @@ export interface SeriesEpisode {
 
 export interface SeriesSeason {
   season: number;
+  /** What the folder calls it, such as "Shorts", when it is no regular season. */
+  label: string | null;
   episodes: SeriesEpisode[];
   /** Extras about the season as a whole. */
   extras: CatalogFile[];
 }
 
 export interface SeriesView {
-  /** In order, with the specials (season 0) last. */
+  /** In viewing order. Specials (season 0) are last, but a set with a name of its own is first. */
   seasons: SeriesSeason[];
   /** Extras about the whole series. */
   extras: CatalogFile[];
@@ -63,14 +66,24 @@ export function seriesView(files: CatalogFile[], known: EpisodeInfo[] = []): Ser
         episodeAt(season, number).files.push(file);
   }
 
-  const place = (season: number) => (season === 0 ? Infinity : season);
+  const labelOf = (season: number, episodes: Iterable<SeriesEpisode>): string | null => {
+    const labels = new Set(
+      [...episodes].flatMap((one) => one.files.map(({ path }) => setLabel(path, season))),
+    );
+    const [label = null] = labels;
+    // Among other specials, it is only a part of them.
+    return labels.size === 1 ? label : null;
+  };
+  const place = ({ season, label }: SeriesSeason) =>
+    season === 0 && label === null ? Infinity : seasonNumber(season);
   view.seasons = [...seasons]
-    .toSorted(([a], [b]) => place(a) - place(b))
     .map(([season, { episodes, extras }]) => ({
       season,
+      label: labelOf(season, episodes.values()),
       extras,
       episodes: [...episodes.values()].toSorted((a, b) => a.episode - b.episode),
-    }));
+    }))
+    .toSorted((a, b) => place(a) - place(b));
   return view;
 }
 
@@ -88,7 +101,8 @@ export function videosByYear(
   for (const video of videos.toSorted((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
     const season = Number(video.date.slice(0, 4));
     let year = view.seasons.at(-1);
-    if (year?.season !== season) view.seasons.push((year = { season, episodes: [], extras: [] }));
+    if (year?.season !== season)
+      view.seasons.push((year = { season, label: null, episodes: [], extras: [] }));
     const episode = year.episodes.length + 1;
     const place: SeriesEpisode = {
       season,

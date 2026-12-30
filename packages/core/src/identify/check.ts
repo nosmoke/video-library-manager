@@ -6,6 +6,7 @@ import { isInLatinLetters } from "../tracks.ts";
 import type { EpisodeInfo, People, ReviewReason, TitleKind } from "../format.ts";
 import { choiceFromShow, choiceFromTmdb, choiceKeysOf, type Choice } from "./choices.ts";
 import type { Answer, QuestionItem } from "./claude.ts";
+import { isSplitSeason } from "../split-seasons.ts";
 import { normalizeName, parseEpisode } from "./names.ts";
 import {
   chooseMatch,
@@ -95,8 +96,10 @@ export function episodesFit(
   numbers: readonly FileNumbers[],
   { episodeCounts }: Pick<TitleDetails, "episodeCounts">,
 ): Fit {
-  // Specials are numbered differently everywhere.
-  const numbered = numbers.filter(({ season, episode }) => season && episode);
+  // Specials are numbered differently everywhere, and no list has seasons such as 1.5.
+  const numbered = numbers.filter(
+    ({ season, episode }) => season && !isSplitSeason(season) && episode,
+  );
   if (numbered.length === 0 || episodeCounts.size === 0) return "unknown";
   const existing = numbered.filter(
     ({ season, episode }) => episode! <= (episodeCounts.get(season!) ?? 0),
