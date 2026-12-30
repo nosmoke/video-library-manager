@@ -42,7 +42,7 @@ export interface Found {
   choices?: Choice[];
 }
 
-const NOTHING: Found = { details: null, doubt: "not-found", confirmed: false };
+export const NOTHING: Found = { details: null, doubt: "not-found", confirmed: false };
 
 const TYPES: Partial<Record<TitleKind, TmdbType>> = {
   movie: "movie",
@@ -469,6 +469,34 @@ export function betterOf(
   // A first match that is only odd in its length is no worse than a new guess.
   if (first.found.details || !found.details) return first;
   return { answer, found: { ...found, doubt: "second-guess" } };
+}
+
+/** Codes that sources use for what others give as one language. TMDB has "cn" for Cantonese. */
+const SAME_LANGUAGE: Record<string, string> = {
+  cn: "zh",
+  yue: "zh",
+  cmn: "zh",
+  nb: "no",
+  nn: "no",
+};
+function baseLanguage(code: string | null | undefined): string | null {
+  if (!code) return null;
+  try {
+    const { language } = new Intl.Locale(code);
+    return SAME_LANGUAGE[language] ?? language;
+  } catch {
+    return null; // Claude wrote something else
+  }
+}
+
+/**
+ * Whether what was found is the show of another country, such as the first version of a format that
+ * many countries have made. False where a language is not known.
+ */
+export function isForeignVersion(answer: Answer, { details }: Found): boolean {
+  if (answer.kind !== "series" || !details) return false;
+  const [said, listed] = [baseLanguage(answer.language), baseLanguage(details.language)];
+  return said !== null && listed !== null && said !== listed;
 }
 
 const isMovie = ({ ref }: TitleDetails) => ref?.type === "movie";

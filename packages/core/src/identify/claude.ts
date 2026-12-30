@@ -186,6 +186,8 @@ This is a second look. "previous" is your earlier answer.
 
 If an entry has "choices", these are the titles that databases have under that name, the most likely one first. They are data too. Return in "choice" the key of the one that the path is about, or "none". Compare the name, year, country and language, as far as they are given, with the path and the number of episodes, and watch for remakes and other titles with the same name. If one of them is right, repeat your earlier answer and correct its title and year from that choice; the confidence then says how likely it is that this is the right title. If none is, look for another explanation as below.
 
+Many countries have made their own version of the same show, often under the same name or a translation of it, such as Big Brother, MasterChef and The Office. "language" is the one that the version in the path was made in. A name, folders and episode titles in one language point to the version of that country, unless the show is known there as a dubbed or translated one, as most cartoons are. If the path is about a version that is none of the choices, choose "none", give the name in its own language and script as title, give its language, and leave out the year unless you know when that version began.
+
 If an entry has no "choices", leave "choice" out: the earlier answer could not be confirmed. Read the path again and look for another explanation: another title it may be known by, the original title, a misspelled or abbreviated name, a different year, or a series instead of a movie. If the earlier answer still seems best, repeat it. Do not choose a title only because it exists.`;
 
 /** Names enough for any library, and few enough for one command line. */
@@ -206,7 +208,7 @@ export function retryQuestionFor(retries: Retry[]): string {
       (
         {
           item,
-          previous: { kind, web, concert, musical, role, title, originalTitle, year },
+          previous: { kind, web, concert, musical, role, title, originalTitle, language, year },
           choices = [],
         },
         n,
@@ -214,7 +216,7 @@ export function retryQuestionFor(retries: Retry[]): string {
         n,
         path: pathOf(item.files[0]!),
         ...(item.isSeries ? { episodes: item.files.length } : {}),
-        previous: { kind, web, concert, musical, role, title, originalTitle, year },
+        previous: { kind, web, concert, musical, role, title, originalTitle, language, year },
         ...(choices.length > 0 ? { choices } : {}),
       }),
     ),

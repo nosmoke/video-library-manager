@@ -63,6 +63,8 @@ describe("file names", () => {
     ["Show.S01E02.1080p.mkv", 1, 2, null],
     ["Show S2013E22 Name.mkv", 2013, 22, null],
     ["Movie Trailers/Movie Trailers - S01E02.mkv", 1, 2, null],
+    ["הנמל/עונה 8/הנמל - 8.13 - הגשר הישן (1080p).mp4", 8, 13, null],
+    ["Harbor/Season 02/Harbor - 2.5 - The Old Bridge.mkv", 2, 5, null],
   ])("%s", (path, season, episode, episodeEnd) => {
     expect(parseEpisode(path)).toMatchObject({ season, episode, episodeEnd });
   });
@@ -72,6 +74,10 @@ describe("file names", () => {
     "clip 1920x1080.mp4",
     "Show/Extras/Show.S01E02.mkv",
     "Show.S01E02.Trailer.mkv",
+    // A date, a version, or a part of the title.
+    "Harbor/Harbor - 8.13 - The Old Bridge.mkv",
+    "Harbor/Season 3/Harbor - 8.13 - The Old Bridge.mkv",
+    "Harbor/Season 8/Harbor 8.13.mkv",
   ])("%s is not a plain episode", (path) => expect(parseEpisode(path)).toBeNull());
 
   test("the numbers read without Claude agree with the difficult names", () => {
@@ -1036,6 +1042,38 @@ describe("series", () => {
       await same([[3, 1]], { ...back, name: "Harbor Lights" });
       await same([[9, 1], [9, 2]], back); // prettier-ignore
     });
+  });
+
+  test("the version of another country is not taken when Claude says that none is right", async () => {
+    const german = { ...show(1, "Harbor", null), language: "de" };
+    const sources = { tmdb: tmdbWith(), tvmaze: tvmazeWith(german), tmdbForClaude: true };
+    const first = answer({ kind: "series", title: "Harbor", year: 1998, language: "de" });
+    const look = async (second: Partial<Answer>) => {
+      const one = groupItems([file("הנמל/עונה 1/הנמל - 1.01 - הגשר הישן.mp4")])[0]!;
+      const found = await findTitle(sources, one, first, "US");
+      expect(found.details?.tvmaze?.id).toBe(1);
+      const looked = [{ item: one, answer: first, found }];
+      const again = answer({ kind: "series", title: "Harbor", ...second });
+      await lookAgain(() => Promise.resolve([again]), sources, "US", looked);
+      const { newTitle, links } = await placeItem(
+        one,
+        looked[0]!.answer,
+        looked[0]!.found,
+        new TitleFinder(),
+        now,
+      );
+      return { newTitle, link: links[0]!.link };
+    };
+    const { year: _, ...own } = answer({ title: "הנמל", language: "he", choice: "none" });
+    const { newTitle, link } = await look({ ...own, kind: "series", year: undefined });
+    expect(newTitle).toMatchObject({ name: "הנמל", language: "he", year: null, tvmaze: null });
+    expect(link).toMatchObject({ season: 1, episode: 1, needsReview: true });
+    // Under the same name, looking for it again would only find the same show.
+    const same = await look({ language: "he", choice: "none", year: 2010 });
+    expect(same.newTitle).toMatchObject({ name: "Harbor", tvmaze: null });
+    // Without another language, the show stays and a person looks at it.
+    expect((await look({ language: "de", choice: "none" })).newTitle?.tvmaze?.id).toBe(1);
+    expect((await look({ language: "he", choice: "v1" })).newTitle?.tvmaze?.id).toBe(1);
   });
 
   test("Claude's choice settles a doubt about the name, but not about the episodes", async () => {
