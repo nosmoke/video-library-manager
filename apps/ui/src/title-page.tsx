@@ -15,6 +15,7 @@ import {
   preferredCopy,
   readOutline,
   describeQuality,
+  seasonNumber,
   seriesView,
   episodeName,
   targetKey,
@@ -636,8 +637,16 @@ function FileRow({
 /** Extras count too, because they would otherwise be hidden with their episode. */
 const isHere = ({ files, extras }: SeriesEpisode) => files.length > 0 || extras.length > 0;
 
-const seasonName = (season: number, isYear = false) =>
-  isYear ? String(season) : season === 0 ? "Specials" : `Season ${season}`;
+/** "Season 2", "Season 1.5: Shorts", or only "Shorts" for those before the first season. */
+function seasonName({ season, label }: SeriesSeason, isYear = false): string {
+  if (isYear) return String(season);
+  if (season === 0) return label ?? "Specials";
+  return [`Season ${seasonNumber(season)}`, label].filter(Boolean).join(": ");
+}
+
+/** The same on a button, beside the word "Season". */
+const shortSeasonName = ({ season, label }: SeriesSeason): string =>
+  season === 0 ? (label ?? "Specials") : [seasonNumber(season), label].filter(Boolean).join(" ");
 
 function Series({
   files,
@@ -732,7 +741,7 @@ function Series({
           {seasons.map((each) => (
             <button
               key={each.season}
-              aria-label={seasonName(each.season, byYear !== null)}
+              aria-label={seasonName(each, byYear !== null)}
               aria-pressed={each === season}
               onClick={() => {
                 const query = withoutEpisode(route.query);
@@ -740,7 +749,7 @@ function Series({
                 replace(href("title", route.id, query));
               }}
             >
-              {each.season === 0 ? "Specials" : each.season}
+              {shortSeasonName(each)}
             </button>
           ))}
         </div>
@@ -850,7 +859,7 @@ function Season({
   wanted: Wanted;
 }) {
   const what = isYear ? "video" : "episode";
-  const name = seasonName(season.season, isYear);
+  const name = seasonName(season, isYear);
   const today = localDay();
   /** Null for one that is here. */
   const absence = (episode: SeriesEpisode) => {

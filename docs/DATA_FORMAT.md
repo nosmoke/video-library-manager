@@ -98,6 +98,10 @@ allowed account can read these counts, so the rules refuse any field that is not
   found fewer of them, and wrote `pairsCheckedAt`, which nothing reads now.
   `numberedPairsCheckedAt` is the same for names with a number for each episode, such as
   "1x02 - The Mill - 1x03 - The Barn", which versions before 1.0.18 did not know.
+- `season` is a whole number. Season 1.5, which holds what came out between seasons 1 and 2, is saved as 10015,
+  also in the keys of marks; see `split-seasons.ts`. Show and sort seasons by `seasonNumber`. Only the folder
+  can say so, as in "Season 1.5 - Shorts", and no list of episodes has such a season. The text in the name of
+  the folder is not saved: pages read it from the path, also for "Season 0 - Shorts".
 - Several videos that a person puts on one page of Other are different videos and not copies of one. Their
   `type` is `episode`, without numbers, although the `kind` of their title is `other`; see `isGroup`. They are
   watched under `f:{fileId}`, as those of a web series are. The ID of such a title follows from its name, and

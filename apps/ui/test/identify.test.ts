@@ -946,6 +946,20 @@ test("names win over numbers once, and what a person decided stays", async () =>
   expect(episodes).toHaveBeenCalledTimes(3);
 });
 
+test("shorts of season 1.5 that were taken for season 5 move there", async () => {
+  const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({ episodes: () => Promise.resolve(MILLS), saveNumbers });
+  const path = "Mills/Season 1.5 - Shorts/Mills - 1.5x01 - The Kite (2160p).mp4";
+  const short = file(path, { titleId: "show", type: "episode", season: 5, episode: 1 });
+  const runner = new Runner();
+  runner.connect(backend);
+  runner.update(library({ short }, { show: title("Mills", { kind: "series" }) }), false);
+  await runner.start();
+  expect(saveNumbers.mock.calls.map(([found]) => found)).toEqual([
+    [{ fileId: "short", titleId: "show", season: 10015, episode: 1 }],
+  ]);
+});
+
 test("an extra with the name of an episode that has no video becomes that episode", async () => {
   const saveNumbers = vi.fn<Backend["saveNumbers"]>(() => Promise.resolve());
   const episodes = vi.fn(() => Promise.resolve(MILLS));

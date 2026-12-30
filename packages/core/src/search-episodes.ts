@@ -7,10 +7,12 @@ import {
   episodeNumbersIn,
   nameFromPath,
   normalizeName,
+  splitPath,
   textAfterNumbers,
 } from "./identify/names.ts";
 import { episodeKey } from "./releases.ts";
 import { searchable } from "./search.ts";
+import { seasonNumber, seasonOfFolder } from "./split-seasons.ts";
 import { videoName } from "./video-names.ts";
 import { episodesOf } from "./viewing.ts";
 
@@ -42,10 +44,19 @@ interface SeriesText {
 
 const texts = new WeakMap<Item, SeriesText>();
 
+/** "0x1", which is too short to be read as an episode without the folder. */
+const SHORT_NUMBER = /(?<![a-z0-9.])(\d{1,2})x(\d)(?![a-z0-9])/i;
+
 /** "Show.S01E02.The.Mill.1080p.mkv" is "The Mill". "" when there is only a number. */
-function nameInFile(path: string, seriesNames: readonly string[]): string {
+function nameInFile(path: string, episode: number, seriesNames: readonly string[]): string {
   const whole = nameFromPath(path).replace(RELEASE, "");
-  const match = episodeNumbersIn(path, whole);
+  const short = SHORT_NUMBER.exec(whole);
+  // The folder and the episode agree, so it is no name such as "2x4".
+  const isNumber =
+    short !== null &&
+    Number(short[2]) === episode &&
+    seasonOfFolder(splitPath(path).folders.at(-1) ?? "")?.season === Number(short[1]);
+  const match = episodeNumbersIn(path, whole) ?? (isNumber ? short : null);
   if (!match) return videoName(path, seriesNames).replace(RELEASE, "");
   const rest = textAfterNumbers(whole, match);
   return rest.replace(/^[\s\-–—:._]+/u, "").trim();
@@ -64,7 +75,7 @@ export function episodeName(
     return isTelling(key) && !/^(?:e|ep)\d+$/.test(key);
   };
   if (listed && says(listed)) return listed;
-  const inFile = path === undefined ? "" : nameInFile(path, seriesNames);
+  const inFile = path === undefined ? "" : nameInFile(path, episode, seriesNames);
   return says(inFile) ? inFile : (listed ?? `Episode ${episode}`);
 }
 
@@ -109,7 +120,8 @@ function textOf(item: Item, catalog: Catalog): SeriesText {
     if (item.physical?.seasons.includes(season) && !episodes.has(key))
       add(key, { season, episode, fileId: null }, name);
   // Specials come last, as on the page of the series.
-  const place = ({ season }: EpisodeText) => season || (season === 0 ? 1e6 : 1e7);
+  const place = ({ season }: EpisodeText) =>
+    season ? seasonNumber(season) : season === 0 ? 1e6 : 1e7;
   const text = {
     about: ` ${seriesNames.map(searchable).join(" ")}`,
     episodes: [...episodes.values()].toSorted(

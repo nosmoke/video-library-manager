@@ -385,6 +385,12 @@ describe("the name of an episode decides", () => {
   });
 });
 
+test("a video of season 1.5 stays there, also when an episode has a similar name", () => {
+  const path = "Mills/Season 1.5 - Shorts/Mills - 1.5x01 - The Red Mill.mkv";
+  expect(find(path)).toEqual([10015, 1, null]);
+  expect(findAll([path], [])).toEqual([[10015, 1, null]]);
+});
+
 describe("names without numbers that need another look", () => {
   const named = (...names: string[]) =>
     list(...names.map((name, i): [number, number, string] => [1, i + 1, name]));

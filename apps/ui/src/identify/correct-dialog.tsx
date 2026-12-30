@@ -31,6 +31,8 @@ import {
   type TitleKind,
   type TmdbType,
   shownName,
+  savedSeason,
+  seasonNumber,
   otherNamesOf,
 } from "@vlm/core";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
@@ -266,7 +268,9 @@ export function CorrectDialog({
   );
   const [year, setYear] = useState(asSeries ? "" : (current?.year?.toString() ?? ""));
   const [performer, setPerformer] = useState(current?.performer ?? "");
-  const [season, setSeason] = useState(first?.season?.toString() ?? "");
+  const [season, setSeason] = useState(
+    first?.season == null ? "" : String(seasonNumber(first.season)),
+  );
   const [episode, setEpisode] = useState(first?.episode?.toString() ?? "");
   const [label, setLabel] = useState(first?.label ?? "");
   const [edition, setEdition] = useState(first?.edition ?? "");
@@ -352,7 +356,7 @@ export function CorrectDialog({
         ...(kind === "series"
           ? single
             ? {
-                season: numberOrNull(season),
+                season: savedSeason(season),
                 episode: numberOrNull(episode),
                 episodeEnd: numberOrNull(episode) === file.episode ? file.episodeEnd : null,
               }
@@ -458,7 +462,7 @@ export function CorrectDialog({
                   <label>
                     Season
                     <input
-                      inputMode="numeric"
+                      inputMode="decimal"
                       value={season}
                       onChange={(e) => setSeason(e.target.value)}
                     />

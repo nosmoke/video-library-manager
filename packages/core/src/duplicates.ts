@@ -7,6 +7,7 @@ import type { FileEntry, TitleEntry } from "./compact-index.ts";
 import { namedPath } from "./discs.ts";
 import { normalizeName, withoutEpisodeNumbers } from "./identify/names.ts";
 import { isAudioFile } from "./paths.ts";
+import { seasonNumber } from "./split-seasons.ts";
 import { hasOwnVideo, marksOf } from "./viewing.ts";
 
 export interface DuplicateFile extends FileEntry {
@@ -158,7 +159,9 @@ export function findDuplicates(
         videos: videos.toSorted((a, b) => {
           const [x, y] = [first(a), first(b)];
           return (
-            (x.season ?? 0) - (y.season ?? 0) || (x.episode ?? 0) - (y.episode ?? 0) || byPath(x, y)
+            seasonNumber(x.season ?? 0) - seasonNumber(y.season ?? 0) ||
+            (x.episode ?? 0) - (y.episode ?? 0) ||
+            byPath(x, y)
           );
         }),
         spareCopies: spare.length,
