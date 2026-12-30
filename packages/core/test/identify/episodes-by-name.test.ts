@@ -175,6 +175,27 @@ describe("the name of an episode decides", () => {
     expect(run("Mills S05E03-E04 Something + The Glass Barn.mkv")).toBeUndefined();
   });
 
+  test("a file with a number and a name for each of its episodes has all of them", () => {
+    const among = list(
+      [1, 1, "The Red Mill (1)"],
+      [1, 2, "The Glass Barn (2)"],
+      [1, 3, "Old Stone Bridge"],
+      [1, 4, "Timber Workshop"],
+    );
+    const change = (path: string, reviewReason: "other-name" | null = null) => {
+      const file = { path, season: 1, episode: 1, episodeEnd: null };
+      const place = placesByName(["Mills"], among, [{ id: "a", ...file }]).get("a");
+      return place && changeByName({ ...file, needsReview: reviewReason !== null, reviewReason }, place); // prettier-ignore
+    };
+    const both = { season: 1, episode: 1, episodeEnd: 2, reason: null };
+    expect(change("Mills - 1x01 - The Red Mill - 1x02 - The Glass Barn.avi")).toEqual(both);
+    expect(change("Mills - 1x01 - The Red Mill - 1x02 - The Glass Barn.avi", "other-name")).toEqual(both); // prettier-ignore
+    expect(change("Mills.S01E01.The.Red.Mill.S01E02.The.Glass.Barn.720p.mkv")).toEqual(both);
+    expect(change("Mills - 1x01 - 1x02.avi")).toEqual(both);
+    // The names still decide when they are those of other episodes.
+    expect(change("Mills - 1x01 - Old Stone Bridge - 1x02 - Timber Workshop.avi")).toEqual({ season: 1, episode: 3, episodeEnd: 4, reason: "other-number" }); // prettier-ignore
+  });
+
   test("a file with one number that names several episodes has all of them", () => {
     const at = (path: string, season: number | null = 1, episode: number | null = 1) => {
       const place = placesByName(["Mills"], episodes, [{ id: "a", path, season, episode }]).get(

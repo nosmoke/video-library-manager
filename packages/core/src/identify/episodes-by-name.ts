@@ -17,7 +17,14 @@ import {
   withoutShow,
   withoutTail,
 } from "./episode-titles.ts";
-import { episodeNumbersIn, normalizeName, parseEpisode, splitPath } from "./names.ts";
+import {
+  episodeNumbersIn,
+  normalizeName,
+  numbersEach,
+  parseEpisode,
+  splitPath,
+  textAfterNumbers,
+} from "./names.ts";
 
 /** Reasons that say how a name and a number differ, and nothing about the series itself. */
 export const NAME_REASONS: ReadonlySet<ReviewReason | null> = new Set<ReviewReason>([
@@ -449,7 +456,7 @@ function titlesOf(path: string, shows: string[]): { after: string | null; before
     const isNoise = key.split(" ").every((word) => NOISE.has(word));
     return isTellingName(key) && !isNoise && !shows.includes(key.replace(/s$/, "")) ? title : null;
   };
-  const rest = stem.slice(found.index + found[0].length);
+  const rest = textAfterNumbers(stem, found);
   // "S01E02-GRP" has the group that made the copy, and not a title.
   const isGroup = /^-[A-Za-z0-9]+$/.test(rest);
   return { after: isGroup ? null : clean(rest), before: clean(stem.slice(0, found.index)) };
@@ -940,7 +947,15 @@ export function placesByName(
     );
   };
 
+  /** Numbers that a file has for each of its episodes are clear, also when its names fit none. */
   const judge = (video: NamedVideo): Verdict => {
+    const verdict = judgeName(video);
+    const numbers = verdict.is === "nothing" && numbersEach(video.path) ? parseEpisode(video.path) : null; // prettier-ignore
+    if (!numbers) return verdict;
+    return place({ season: numbers.season, episode: numbers.episode }, null, numbers.episodeEnd);
+  };
+
+  const judgeName = (video: NamedVideo): Verdict => {
     const numbers = parseEpisode(video.path);
     if (!numbers || listed.length === 0) return { is: "nothing" };
     const own = { season: numbers.season, episode: numbers.episode };

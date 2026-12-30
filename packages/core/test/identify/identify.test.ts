@@ -58,6 +58,13 @@ describe("file names", () => {
     ["TV/Lost/Lost.S04E13-E14.mkv", 4, 13, 14],
     ["TV/Lost/Lost.S04E13E14.mkv", 4, 13, 14],
     ["TV/Friends/2x12-13 Name.avi", 2, 12, 13],
+    ["Harbor/Season 1/Harbor - 1x11 - Red Mill - 1x12 - Glass Barn.avi", 1, 11, 12],
+    ["Harbor.S01E11.Red.Mill.S01E12.Glass.Barn.720p.mkv", 1, 11, 12],
+    ["Harbor - S01E11-S01E12-S01E13.mkv", 1, 11, 13],
+    // The number of another list, and a season and an episode that do not follow.
+    ["Harbor - 1x11 - Red Mill (1x12).avi", 1, 11, null],
+    ["Harbor - 1x11 - Red Mill - 2x12.avi", 1, 11, null],
+    ["Harbor - 1x11 - Red Mill - 1x15.avi", 1, 11, null],
     ["Show s1 e2.mkv", 1, 2, null],
     ["Show.S01E02-1080p.mkv", 1, 2, null],
     ["Show.S01E02.1080p.mkv", 1, 2, null],

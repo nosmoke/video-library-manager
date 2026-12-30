@@ -163,6 +163,7 @@ function backendFor(store: Store): Backend {
         concertsCheckedAt,
         namesCheckedAt,
         allPairsCheckedAt,
+        numberedPairsCheckedAt,
         youtubeKey,
         tvdbKey,
         omdbKey,
@@ -175,7 +176,7 @@ function backendFor(store: Store): Backend {
         findCovers: coversCheckedAt === null,
         findConcerts: mustFindConcerts(concertsCheckedAt),
         findNames: namesCheckedAt === null,
-        findPairs: allPairsCheckedAt === null,
+        findPairs: allPairsCheckedAt === null || (numberedPairsCheckedAt === null && "numbered"),
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
         tvdb: tvdbKey === null ? null : createTvdb(tvdbKey),
         omdb: omdbKey === null ? null : createOmdb(omdbKey),
@@ -204,7 +205,10 @@ function backendFor(store: Store): Backend {
     saveNewTitles: (found) => saveNewTitles(store, found),
     saveNames: (names) => saveNames(store, names),
     namesChecked: () => changeSharedSettings(store, { namesCheckedAt: Date.now() }),
-    pairsChecked: () => changeSharedSettings(store, { allPairsCheckedAt: Date.now() }),
+    pairsChecked: () => {
+      const now = Date.now();
+      return changeSharedSettings(store, { allPairsCheckedAt: now, numberedPairsCheckedAt: now });
+    },
     tracks: (files) => readTracks(files),
     save: (found) => saveIdentified(store, found),
     episodes: (titleId) => readEpisodes(store, titleId),

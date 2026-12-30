@@ -474,7 +474,7 @@ test("the window responds while the names of a long series are compared", async 
     [`${library}/episodes/w`]: { episodes, updatedAt: 1 },
     [`${library}/settings/shared`]: sharedSettingsSchema.parse({
       tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(),
-      namesCheckedAt: 1, allPairsCheckedAt: 1,
+      namesCheckedAt: 1, allPairsCheckedAt: 1, numberedPairsCheckedAt: 1,
     }),
   }); // prettier-ignore
 
@@ -517,7 +517,7 @@ test("an episode that was taken for a featurette gets its place in the list", as
     [`${library}/episodes/w`]: { episodes, updatedAt: 1 },
     [`${library}/settings/shared`]: sharedSettingsSchema.parse({
       tmdbKey: "0".repeat(32), webSeriesCheckedAt: 1, coversCheckedAt: 1, concertsCheckedAt: Date.now(),
-      namesCheckedAt: 1, allPairsCheckedAt: 1,
+      namesCheckedAt: 1, allPairsCheckedAt: 1, numberedPairsCheckedAt: 1,
     }),
   }); // prettier-ignore
 

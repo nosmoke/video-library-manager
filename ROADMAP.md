@@ -265,6 +265,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   one that fits may also be misspelled by up to a fifth of its letters, on any day, and a length that other
   such files of the series have is right whatever the list says. The parts of an episode that the list has
   as one belong to it, and are marked as watched together.
+  Since 1.0.18, a number for each episode, as in "1x02 - The Mill - 1x03 - The Barn", counts too, when the
+  numbers follow each other, whatever the names say. Confirmed videos with such names are widened once.
 - Since 0.9.56, a part of the show's own name before the numbers, such as "Mills" for "The Old Mills", is never
   taken for the name of an episode, and a name that is only a number, such as ".380", counts when the list has
   it at the number in the file name. Files that earlier versions had moved for this go back by themselves.

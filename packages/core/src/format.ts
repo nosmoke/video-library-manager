@@ -128,6 +128,8 @@ export const sharedSettingsSchema = z.looseObject({
   namesCheckedAt: timestamp.nullable().default(null),
   /** When videos that a person confirmed before 0.9.55 got all of their episodes. Null when never. */
   allPairsCheckedAt: timestamp.nullable().default(null),
+  /** The same before 1.0.18, for names with a number for each episode. Null when never. */
+  numberedPairsCheckedAt: timestamp.nullable().default(null),
   /** Null until a person has chosen one, which is the first thing that editing asks for. */
   editingPin: editingPinSchema.nullable().default(null),
 });
