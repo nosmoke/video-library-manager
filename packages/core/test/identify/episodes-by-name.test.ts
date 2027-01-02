@@ -57,8 +57,75 @@ describe("the name of an episode decides", () => {
   test("a repeat is only meant when the name or the folder says so", () => {
     expect(find("Mills - 4x01 - The Red Mill.mkv")).toEqual([1, 1, "other-number"]);
     expect(find("Mills - 4x01 - The Red Mill Revisited.mkv")).toEqual([2, 1, "other-number"]);
-    expect(find("Mills Revisited/Mills - 4x01 - The Red Mill.mkv")).toEqual([2, 1, "other-number"]);
+    // There, only the repeats are counted, so another number is no surprise.
+    expect(find("Mills Revisited/Mills - 4x01 - The Red Mill.mkv")).toEqual([2, 1, null]);
     expect(find("Mills - 2x01 - The Red Mill.mkv")).toEqual([2, 1, null]);
+  });
+
+  describe("repeats in folders of their own, with their own numbers", () => {
+    const among = list(
+      [1, 1, "Harbor: The Red Mill", "2001-01-01"], [1, 2, "Valley: The Glass Barn", "2001-01-08"],
+      [1, 3, "Coast: The Periscope House", "2001-01-15"], [1, 4, "Dunmoor: The Tin Roof", "2001-01-22"],
+      [2, 1, "Kelby: The Salt Shed", "2002-01-01"],
+      [2, 2, "Revisited - Harbor: The Red Mill (Revisited from S1 Ep1)", "2002-01-08"],
+      [2, 3, "Revisited - Valley: The Glass Barn (Revisited from S1 Ep2)", "2002-01-15"],
+      [3, 1, "Living by the Sea", "2003-01-01"],
+      [4, 1, "2nd Revisit - Harbor: The Red Mill (Revisited from S1 Ep1 & S2 Ep2)", "2004-01-01"],
+      [4, 2, "Coast Revisit", "2004-01-08"], [4, 3, "Hillford: The Long Pier", "2004-01-15"],
+      [5, 1, "Northshire: Airfield Revisited", "2005-01-01"],
+    ); // prettier-ignore
+    const at = (...names: string[]) =>
+      findAll(
+        names.map((name) => {
+          const [season, number, title] = name.split("|");
+          return `Mills/Mills Revisited/Series ${season}/Mills Revisited - ${Number.parseInt(season!)}x0${number} - ${title}.mkv`;
+        }),
+        among,
+      );
+
+    test("go to the repeats in the list, and not to the episodes with their numbers", () => {
+      expect(
+        at(
+          "1 (2002)|1|The Red Mill (Harbor)",
+          "1 (2002)|2|Valley, Westshire",
+          "2 (2003)|1|Living by the Sea",
+          "3 (2004-05)|1|Harbor",
+          "3 (2004-05)|2|The Periscope House, Coast",
+          "3 (2004-05)|3|The Metal House",
+        ),
+      ).toEqual([
+        [2, 2, null],
+        [2, 3, null],
+        [3, 1, null],
+        [4, 1, null],
+        [4, 2, null],
+        // Only its place among the others tells this one, so a person should look.
+        [5, 1, "other-number"],
+      ]);
+    });
+
+    test("are told apart by their order when the folders have no years", () => {
+      expect(at("1|1|The Red Mill", "1|2|The Glass Barn", "2|1|The Red Mill", "2|2|Coast")).toEqual([
+        [2, 2, null],
+        [2, 3, null],
+        [4, 1, null],
+        [4, 2, null],
+      ]); // prettier-ignore
+    });
+
+    test("are pointed out when nothing in the list fits", () => {
+      expect(at("1 (2002)|3|The Old Quarry")).toEqual([[1, 3, "other-name"]]);
+      expect(at("9 (2009)|9|The Old Quarry")).toEqual([null]);
+    });
+
+    test("do not change where the other videos of the show go", () => {
+      const own = "Mills/Mills/Series 1 (2001)/Mills - 1x01 - Harbor.mkv";
+      const repeat = "Mills/Mills Revisited/Series 1 (2002)/Mills Revisited - 1x01 - Harbor.mkv";
+      expect(findAll([own, repeat], among)).toEqual([
+        [1, 1, null],
+        [2, 2, null],
+      ]);
+    });
   });
 
   test("two episodes of one name are told apart by the place, the year or the other video", () => {

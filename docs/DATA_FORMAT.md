@@ -380,7 +380,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - `notFollowingAt` in the item of a series only keeps it out of "Just out and coming up" on Home. The series
   is looked up as before. It says something about that very series, so correcting a title does not take it
   along, and it does not keep a title that lost its last file.
-- `watched` has the last time of an episode. Since 1.0.21, `firstWatched` keeps the first one once it is watched
+- `watched` has the last time of an episode. Since 1.0.23, `firstWatched` keeps the first one once it is watched
   again, because the place of a person in a series goes by first times; see `placeTimes`. Old repeats are not in it.
 - `favoriteEpisodes` has the episodes that were starred, and `passedEpisodes` those that came late and that Home no
   longer offers. All three have the keys of `watched`, without those of copies, and move along when a video becomes
