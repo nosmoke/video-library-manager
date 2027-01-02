@@ -33,7 +33,7 @@ async function look(address: string): Promise<number[] | null> {
 const small = (path: string | null) => artAddress(path, "small");
 
 /** A picture that is narrower than the window is wide would be blurred, but few need the largest. */
-const sizesOf = (path: string) =>
+export const artSizes = (path: string) =>
   path.startsWith("/")
     ? {
         src: artAddress(path, "large")!,
@@ -59,7 +59,7 @@ export function prepareArt(items: readonly (WithArt | undefined)[], isPhone: boo
       continue;
     }
     if (!item.artPath) continue;
-    const { src, srcSet, sizes } = { srcSet: "", sizes: "", ...sizesOf(item.artPath) };
+    const { src, srcSet, sizes } = { srcSet: "", sizes: "", ...artSizes(item.artPath) };
     Object.assign(new Image(), { sizes, srcset: srcSet, src });
     void look(small(item.artPath)!);
   }
@@ -110,7 +110,7 @@ function WideArt({
     >
       {/* A small one at once, and the real one over it when it is there. */}
       {path.startsWith("/") && <img src={first} crossOrigin="anonymous" alt="" />}
-      <img {...sizesOf(path)} alt="" decoding="async" onError={onError} />
+      <img {...artSizes(path)} alt="" decoding="async" onError={onError} />
     </span>
   );
 }

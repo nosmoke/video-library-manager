@@ -9,6 +9,7 @@ import { showOverlay } from "./overlay.ts";
 import { isPlaying } from "./playback.ts";
 import { leaveProfile } from "./profile-choice.ts";
 import { href, replace } from "./route.ts";
+import { endScreenSaver } from "./screen-saver.ts";
 
 /** Whoever comes next starts at Home, and not where this profile was. */
 export function leaveToChoice(): void {
@@ -32,7 +33,10 @@ export function useIdleLogOut(minutes: number | null, logOut: () => void): void 
   });
   const used = useEffectEvent((event: Event) => {
     // After sleep, the first key can come before the timer. It must not do anything in the old profile.
-    if (check()) {
+    const isOver = check();
+    // Logging out changes the page, and the screen saver stays over it. What ends it does nothing else.
+    const wasCovered = event.type !== "hashchange" && endScreenSaver();
+    if (isOver || wasCovered) {
       event.stopImmediatePropagation();
       if (event.type === "keydown") event.preventDefault();
     }

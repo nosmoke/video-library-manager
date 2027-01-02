@@ -5,10 +5,10 @@ import { native } from "./platform.ts";
 import { clockTime } from "./text.ts";
 
 export function Clock() {
-  return useFullScreen() ? <Time /> : null;
+  return useFullScreen() ? <Time className="clock" /> : null;
 }
 
-function Time() {
+export function Time({ className }: { className: string }) {
   const [now, setNow] = useState(() => new Date());
   const [has24Hours, setHas24Hours] = useState(true);
   useEffect(() => {
@@ -23,7 +23,7 @@ function Time() {
       .catch((error: unknown) => console.warn("Windows did not say how it shows the time", error));
     return () => clearInterval(timer);
   }, []);
-  return <time className="clock">{clockTime(now, has24Hours)}</time>;
+  return <time className={className}>{clockTime(now, has24Hours)}</time>;
 }
 
 const sameMinute = (one: Date, other: Date): boolean =>

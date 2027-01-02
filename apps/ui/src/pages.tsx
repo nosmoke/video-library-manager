@@ -7,6 +7,7 @@ import { CategorySettings } from "./categories.tsx";
 import type { Account } from "./navigation.tsx";
 import { can, native } from "./platform.ts";
 import { RatingCountry } from "./rating.tsx";
+import { ScreenSaverSetting } from "./screen-saver-view.tsx";
 import { ShortcutSettings } from "./shortcut-list.tsx";
 import { StartSettings } from "./start-settings.tsx";
 import { IdleSetting, PlayerSettings, WatchedSetting } from "./watching-settings.tsx";
@@ -24,6 +25,7 @@ export function SettingsPage({ account }: { account: Account }) {
       <CategorySettings />
       <PinSetting />
       {can("window") && <StartSettings />}
+      {can("screen-saver") && <ScreenSaverSetting />}
       {can("play") && <PlayerSettings />}
       <WatchedSetting />
       <KnownLanguages />

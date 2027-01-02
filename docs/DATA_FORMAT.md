@@ -251,8 +251,8 @@ allowed account can read these counts, so the rules refuse any field that is not
 - Since 0.9.68, an image of a DVD is one video too. Its `path` ends in `.iso`, and is also its name. The rest is
   the same as for the folder inside it, so an image that is unpacked counts as moved. An image of anything else
   is never listed. Older versions of the Windows app take a known image for missing.
-- Where a folder is on each PC, the player, and whether the app starts in full screen stay on that PC
-  (`localSettingsSchema`).
+- Where a folder is on each PC, the player, whether the app starts in full screen, and when its screen saver
+  starts stay on that PC (`localSettingsSchema`).
 - The marker file `.video-library-manager.json` in a library folder holds its `rootId`. A PC that
   cannot write there reads it, and works without it if it does not exist.
 - A PC without a place for a library folder searches its drives, and the shares of servers it already

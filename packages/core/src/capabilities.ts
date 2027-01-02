@@ -16,6 +16,8 @@ export const CAPABILITIES = [
   "keep-covers",
   /** It has a window of its own, with a title bar. */
   "window",
+  /** Covers its window when nobody uses the PC. */
+  "screen-saver",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type Platform = "windows" | "web";
