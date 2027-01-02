@@ -123,6 +123,21 @@ difference from "More accounts" in 1.1, where each account gets a separate libra
 - To decide: how a person is invited, whether hidden titles must be impossible to read or only not shown, and
   whether they may rate titles.
 
+## Lowest priority: a gamepad
+
+Asked for in January 2027, to come after everything else here. It has no version yet, and is not started.
+A gamepad would control the app from the sofa, as the arrow keys do now.
+
+- The arrow keys already reach everything on every page, so the stick and the directional buttons can do what
+  they do. Other buttons would choose, go back, open the menu and play.
+- Browsers can [read a gamepad](https://www.w3.org/TR/gamepad/), so one solution may serve both the Windows app
+  and the website.
+- Its buttons are not keys, so they must also count as use, or the profile logs out while someone browses with one.
+- To find out: whether it works in the window of the Windows app, and how to keep the app from reacting while a
+  player is in front.
+- To decide: which button does what, whether that can be changed as the shortcuts can, how to type in the search
+  and the PIN, and whether it should also pause and skip in the player, which is a larger step.
+
 ## Open question: more sources for series
 
 TVmaze lacks many web series, and TMDB often has only their older seasons. Since 0.8.11, YouTube
