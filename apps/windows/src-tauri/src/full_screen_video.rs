@@ -39,11 +39,11 @@ fn words(name: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_lowercase)
 }
 
-/// One word is enough to tell the page from others, and the list of purchases writes some names
+/// The first of the longest. One word is enough to tell the page from others, and the list of purchases writes some names
 /// with a part that the page lacks. Empty when the name has no words.
 fn longest_word(name: &str) -> String {
     words(name)
-        .max_by_key(|word| word.chars().count())
+        .min_by_key(|word| std::cmp::Reverse(word.chars().count()))
         .unwrap_or_default()
 }
 
