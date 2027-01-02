@@ -430,6 +430,29 @@ const resolve = (
     now,
   );
 
+describe("a folder with only the repeats of a show", () => {
+  const episode = (number: number, name: string) => ({
+    season: 1, episode: number, name, airDate: null, overview: null, runtimeMinutes: null,
+  }); // prettier-ignore
+  const findIn = (...names: string[]) => {
+    const mills = { ...show(7, "Mills", null), episodes: names.map((name, i) => episode(i + 1, name)) }; // prettier-ignore
+    const sources = { tmdb: tmdbWith(), tvmaze: tvmazeWith(mills), tmdbForClaude: true };
+    const item = groupItems([file("Mills Revisited/Mills Revisited - 8x40 - Harbor.mkv")])[0]!;
+    return findTitle(sources, item, answer({ kind: "series", title: "Mills Revisited", year: 2009 }), "US"); // prettier-ignore
+  };
+
+  test("is that show when its list has the repeats", async () => {
+    const found = await findIn("Harbor", "Revisited - Harbor");
+    expect(found).toMatchObject({ details: { name: "Mills" }, doubt: null });
+    // Claude need not choose, because the list proves it.
+    expect(found.choices).toBeUndefined();
+  });
+
+  test("is not that show without them", async () => {
+    expect(await findIn("Harbor", "Valley")).toMatchObject({ details: null, doubt: "not-found" });
+  });
+});
+
 describe("checking a match", () => {
   const minutes = (path: string, length: number) =>
     groupItems([{ ...file(path), durationSeconds: length * 60 }])[0]!;

@@ -5,16 +5,23 @@ import type { Cover } from "./format.ts";
  * `colors` is only for reading the colors. TMDB allows that when asked, and a browser would reuse a
  * picture that it got without asking, so nothing else may show this size.
  */
-const TMDB_SIZES = { small: "w92", medium: "w342", large: "w500", colors: "w154" };
+const TMDB_SIZES = {
+  small: "w92",
+  medium: "w342",
+  large: "w500",
+  full: "original",
+  colors: "w154",
+};
 const TVMAZE_SIZES = {
   small: "medium_portrait",
   medium: "medium_portrait",
   large: "original_untouched",
+  full: "original_untouched",
   colors: "medium_portrait",
 };
 
 /** The Cover Art Archive leads to a server that may not allow reading the colors. */
-const COVER_SIZES = { small: 500, medium: 500, large: 500, colors: 250 };
+const COVER_SIZES = { small: 500, medium: 500, large: 500, full: 1200, colors: 250 };
 
 /** The short path of an album cover. Versions before 0.8.13 ignore it. */
 export const coverPath = ({ of, releaseGroup }: Cover): string => `${of}:${releaseGroup}`;

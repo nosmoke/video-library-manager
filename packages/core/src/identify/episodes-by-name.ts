@@ -26,6 +26,7 @@ import {
   splitPath,
   textAfterNumbers,
 } from "./names.ts";
+import { LATER, isAmongRepeats, placeRepeats } from "./repeats.ts";
 
 /** Reasons that say how a name and a number differ, and nothing about the series itself. */
 export const NAME_REASONS: ReadonlySet<ReviewReason | null> = new Set<ReviewReason>([
@@ -102,9 +103,6 @@ const BETWEEN = [
   /\s+[-–—]\s+|\s*[+/;|]\s*|\s+&\s+/,
   /\s+[-–—]\s+|\s*[+/;|,]\s*|\s+&\s+|\s+and\s+/i,
 ];
-
-/** A later look at an earlier episode, which has the same name with one of these words. */
-const LATER = /(?<!\p{L})(?:revisit(?:ed|ing|s)?|updated?)(?!\p{L})/iu;
 
 /** A short look ahead, often with the name of the video that it is about. */
 const TEASER = /(?<!\p{L})teasers?(?!\p{L})/iu;
@@ -1049,7 +1047,37 @@ export function placesByName(
   const places = new Map<string, NamedPlace>();
   const open = new Map<string, Extract<Verdict, { is: "open" }>>();
   const unnumbered: NamedVideo[] = [];
+  // Their numbers are not those of the list, so all that follows would be misled by them.
+  const repeats = hasLater
+    ? videos.flatMap((video) => {
+        const numbers = parseEpisode(video.path);
+        if (!numbers || numbers.episodeEnd !== null || isSplitSeason(numbers.season)) return [];
+        if (!isAmongRepeats(video.path, shows)) return [];
+        const { id, path, season, episode, isByHand } = video;
+        const known = isByHand && season !== null && episode !== null ? { season, episode } : null;
+        return [{ id, path, season: numbers.season, episode: numbers.episode, known }];
+      })
+    : [];
+  const isRepeat = new Set(repeats.map(({ id }) => id));
+  const likenessesOf = (path: string) => {
+    const { after, before } = titlesOf(path, shows);
+    const title = after ?? before;
+    return title === null
+      ? []
+      : matchesOf(title).map((one) => ({
+          ...one,
+          isStrong: isStrong(one),
+          // "Harbor Revisited" has nothing but the place.
+          isTouching: one.isTouching || one.less.length === 0,
+        }));
+  };
+  for (const [id, { at, isSure }] of placeRepeats(repeats, episodes, likenessesOf))
+    places.set(id, { ...at, episodeEnd: null, reason: isSure ? null : "other-number" });
+  for (const { id, season, episode } of repeats)
+    if (!places.has(id) && byNumber.has(episodeKey({ season, episode })))
+      places.set(id, { season, episode, episodeEnd: null, reason: "other-name" });
   for (const video of videos) {
+    if (isRepeat.has(video.id)) continue;
     if (!parseEpisode(video.path)) unnumbered.push(video);
     const verdict = judge(video);
     if (verdict.is === "place") places.set(video.id, verdict.place);
@@ -1079,7 +1107,7 @@ export function placesByName(
     return { video, keys };
   });
   const days = placed.flatMap(({ video }) => {
-    const numbers = parseEpisode(video.path);
+    const numbers = isRepeat.has(video.id) ? null : parseEpisode(video.path);
     if (!numbers || numbers.episodeEnd !== null || places.get(video.id)?.episodeEnd) return [];
     const run = dayIn(video);
     return run ? [{ video, numbers, run, keys: keysOf({ ...run, reason: null }) }] : [];
@@ -1154,7 +1182,7 @@ export function placesByName(
   const seasons = new Map<number, { agree: number; differ: NamedPlace[]; moved: number }>();
   for (const video of videos) {
     const [one, numbers] = [places.get(video.id), parseEpisode(video.path)];
-    if (!one || !numbers) continue;
+    if (!one || !numbers || isRepeat.has(video.id)) continue;
     const season = seasons.get(numbers.season) ?? { agree: 0, differ: [], moved: 0 };
     seasons.set(numbers.season, season);
     if (one.reason === null) season.agree++;

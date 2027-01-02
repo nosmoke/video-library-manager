@@ -898,6 +898,7 @@ main.named h1 {
 }
 .with-art > .backdrop::after {
   position: absolute;
+  pointer-events: none;
   inset: 0;
   content: "";
   background:
