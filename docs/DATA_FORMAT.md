@@ -18,7 +18,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, and purchases on YouTube, in a few records                 |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
-| `profiles/{id}`                | A person's name, color, animal, limits and hidden categories                                        |
+| `profiles/{id}`                | A person's name, color, animal, limits, hidden categories and first page                            |
 | `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, favorite episodes, watched marks and stops for one title |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
@@ -361,6 +361,14 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   titles, the history, Trailers and Discs use the whole catalog that the limits allow.
 - Changing it needs no editing, because it is a matter of taste. The limits still decide what a profile may see.
 - Each change is an `arrayUnion` or `arrayRemove`, as with the lists of the limits.
+
+## First page of a profile
+
+- `firstPage` in a profile is the ID of the page in the menu that opens once the profile is chosen, or `last`
+  for the one it opened last. Without the field it is `home`. An ID that is unknown, or of a hidden category,
+  opens Home. Apps before 1.0.26 keep the field but open Home.
+- Which page was opened last is not in the database. Each device remembers it for each profile, in
+  `vlm.lastPage.{uid}.{profileId}`. Only the pages that can be chosen count.
 
 ## Marks and history
 

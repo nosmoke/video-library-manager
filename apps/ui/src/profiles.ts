@@ -189,6 +189,11 @@ export function showCategory(
   });
 }
 
+/** Chooses the page that a profile starts with. See first-page.tsx. */
+export function setFirstPage(library: Library, id: string, firstPage: string): Promise<void> {
+  return updateDoc(profileOf(library, id), { firstPage, updatedAt: Date.now() });
+}
+
 /** Firestore accepts at most 500 changes in one batch. */
 const BATCH = 400;
 

@@ -456,3 +456,86 @@ test("a profile that nobody uses is logged out after the time in the settings", 
   await expect(time).toHaveValue("0");
   await expect(question(page)).toHaveCount(0);
 });
+
+test("each profile starts with the page it chose, or the one it opened last on this device", async ({
+  page,
+}) => {
+  const library = await start(page);
+  const open = (name: string) => page.getByRole("button", { name: `Menu, now ${name}` });
+  const go = (to: string) => page.evaluate((hash) => (window.location.hash = hash), `#/${to}`);
+  const setting = page.getByLabel(/^Open this page for/);
+  /** Opens the app again as someone, at the address that it has without a link. */
+  const startAs = async (name: string) => {
+    await visit(page);
+    await choice(page, name).click();
+    await expect(now(page, name)).toBeVisible();
+  };
+
+  // Home, until something else is chosen.
+  await choice(page, "Ann").click();
+  await expect(open("Home")).toBeVisible();
+  await go("settings");
+  await expect(setting).toHaveValue("home");
+  await setting.selectOption("TV series");
+  await expect
+    .poll(async () => (await list(`${library}/profiles`)).map(({ fields }) => fields.firstPage))
+    .toContainEqual({ stringValue: "series" });
+  await startAs("Ann");
+  await expect(open("TV series")).toBeVisible();
+  // A refresh stays where it is, and a link leads to its page.
+  await go("favorites");
+  await expect(open("Favorites")).toBeVisible();
+  await page.reload();
+  await expect(open("Favorites")).toBeVisible();
+  await visit(page, "/#/movies?show=wall");
+  await choice(page, "Ann").click();
+  await expect(open("Movies")).toBeVisible();
+
+  // Ben goes on with the last one. The Settings are not one of them, nor is a page that Ann opened.
+  await startAs("Ben");
+  await expect(open("Home")).toBeVisible();
+  await go("wishlist");
+  await expect(open("Wishlist")).toBeVisible();
+  await go("settings");
+  await setting.selectOption("Last opened");
+  await expect(setting).toHaveValue("last");
+  await page.getByRole("button", { name: /^Switch profile/ }).click();
+  await page.locator(".profile-choice", { hasText: "Ann" }).click();
+  await go("history");
+  await expect(open("History")).toBeVisible();
+  await page.getByRole("button", { name: /^Switch profile/ }).click();
+  await page.locator(".profile-choice", { hasText: "Ben" }).click();
+  await expect(now(page, "Ben")).toBeVisible();
+  await expect(open("History")).toBeVisible();
+  await startAs("Ben");
+  await expect(open("Wishlist")).toBeVisible();
+
+  // Also after logging out, which shows Home in the address.
+  await go("movies");
+  await expect(open("Movies")).toBeVisible();
+  await page.getByRole("button", { name: /^Switch profile/ }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(question(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/home$/);
+  await choice(page, "Ben").click();
+  await expect(open("Movies")).toBeVisible();
+
+  // Once it is hidden, Home opens in its place.
+  await go("settings");
+  await page.getByRole("checkbox", { name: "Movies", exact: true }).click();
+  await expect(setting.getByRole("option", { name: "Movies" })).toHaveCount(0);
+  await startAs("Ben");
+  await expect(open("Home")).toBeVisible();
+
+  // Another device has the choice, but not the page.
+  await go("favorites");
+  await expect(open("Favorites")).toBeVisible();
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("vlm.lastPage.")) localStorage.removeItem(key);
+  });
+  await startAs("Ben");
+  await expect(open("Home")).toBeVisible();
+  await go("settings");
+  await expect(setting).toHaveValue("last");
+});

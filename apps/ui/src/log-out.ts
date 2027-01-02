@@ -11,7 +11,7 @@ import { leaveProfile } from "./profile-choice.ts";
 import { href, replace } from "./route.ts";
 import { endScreenSaver } from "./screen-saver.ts";
 
-/** Whoever comes next starts at Home, and not where this profile was. */
+/** Whoever comes next starts at their own first page, and not where this profile was. */
 export function leaveToChoice(): void {
   stopEditing();
   showOverlay(null);
