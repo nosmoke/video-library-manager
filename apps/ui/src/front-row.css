@@ -152,6 +152,9 @@ main.named h1 {
 
 /* The menu, over the whole window. */
 .menu {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
   width: 100vw;
   max-width: none;
   height: 100dvh;
@@ -161,20 +164,69 @@ main.named h1 {
   color: var(--white);
   background: var(--glow, none) 0 0 / cover oklch(0.2 0.05 var(--hue));
   border: 0;
+  opacity: 0;
+  /* It is closed at once, and stays on screen until it has faded. Only opacity and movement change,
+     which stay smooth while the next page is being drawn. */
+  transition:
+    opacity 0.24s ease-out,
+    display 0.24s allow-discrete,
+    overlay 0.24s allow-discrete;
 }
 .menu::backdrop {
   background: none;
 }
 .menu[open] {
-  animation: menu-in 0.45s cubic-bezier(0.2, 0.9, 0.2, 1);
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
 }
-@keyframes menu-in {
+.menu nav,
+.menu footer {
+  transition:
+    translate 0.24s ease-out,
+    opacity 0.14s ease-out;
+}
+.menu:not([open]) nav {
+  translate: 0 -0.75rem;
+}
+/* The names come in one after the other. */
+.menu .large a,
+.menu .small,
+.menu footer {
+  animation: menu-rise 0.42s calc(40ms + var(--i, 18) * 14ms) cubic-bezier(0.2, 0.8, 0.2, 1)
+    backwards;
+}
+@keyframes menu-rise {
   from {
-    clip-path: inset(0 0 100% 0);
+    opacity: 0;
+    translate: 0 1.5rem;
   }
-  to {
-    clip-path: inset(0);
+}
+/* The name of a chosen page moves to the top bar (see shell.tsx), and turns into the one there. */
+.menu:not([open]):has(.chosen) {
+  transition:
+    opacity 0.42s cubic-bezier(0.6, 0, 0.8, 1),
+    display 0.42s allow-discrete,
+    overlay 0.42s allow-discrete;
+}
+.menu:not([open]):has(.chosen) nav {
+  translate: none;
+}
+.menu:not([open]):has(.chosen)
+  :is(nav a:not(.chosen), .chosen > :is(.icon, small), .square, .editing-switch, footer) {
+  opacity: 0;
+}
+.menu:not([open]) .small .chosen {
+  text-decoration: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell:has(> .menu:not([open]) .chosen) .menu-button span {
+    animation: words-in 0.16s 0.26s ease-out backwards;
   }
+}
+.menu :is(.icon, small, .square, .editing-switch, .small a) {
+  transition: opacity 0.14s ease-out;
 }
 .menu .dialog-content {
   display: flex;
@@ -223,7 +275,9 @@ main.named h1 {
   font: 850 clamp(1.7rem, min(2.9vw, 7.4vh), 4rem) / 1.12 var(--display);
   font-stretch: 114%;
   letter-spacing: -0.025em;
-  transition: translate 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+  transition:
+    translate 0.25s cubic-bezier(0.3, 1.4, 0.5, 1),
+    opacity 0.14s ease-out;
 }
 .menu .large a:is(:hover, :focus-visible, [aria-current]) {
   color: oklch(0.86 0.15 var(--own-hue));
@@ -1215,7 +1269,8 @@ main.named h1 {
 
 @media (prefers-reduced-motion: reduce) {
   .front-row *,
-  .menu {
+  .menu,
+  .menu * {
     transition: none !important;
     animation: none !important;
   }

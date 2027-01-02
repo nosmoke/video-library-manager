@@ -8,7 +8,8 @@ import { targetKey } from "@vlm/core";
 import { flushSync } from "react-dom";
 import { parseRoute } from "./route.ts";
 
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+/** Matches when a person wants no motion. */
+export const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 /** The same as in styles.css. */
 const DURATION = 620;
 const EASING = "cubic-bezier(0.76, 0, 0.24, 1)";
@@ -77,7 +78,15 @@ export function zoom(update: () => void, address: string): void {
   const oldPoster = oldArt ? null : posterFor(address);
   expected = null;
   const old = oldArt ?? oldPoster;
-  if (!old || calm.matches || !("startViewTransition" in document) || document.hidden) {
+  // The menu moves out of the way by itself, and the artwork would lie over it.
+  const isCovered = document.querySelector(".menu") !== null;
+  if (
+    !old ||
+    isCovered ||
+    calm.matches ||
+    !("startViewTransition" in document) ||
+    document.hidden
+  ) {
     update();
     return;
   }

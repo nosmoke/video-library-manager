@@ -369,6 +369,101 @@ test.describe("with motion", () => {
       for (const { brightness } of steps) expect(brightness).toBeLessThanOrEqual(brightest + 8);
     }
   });
+
+  /** Notes on every frame how the menu looks, from now until it has been there and is gone. */
+  const watchMenu = (page: Page) =>
+    page.evaluate(() => {
+      const seen: { opacity: number; open: boolean; name: number[] | null; label: number[] }[] = [];
+      const corner = (element: Element | null) => {
+        const text = [...(element?.childNodes ?? [])].find(({ nodeType }) => nodeType === 3);
+        if (!text) return null;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const { left, top, height } = range.getBoundingClientRect();
+        return [left, top, height];
+      };
+      const look = () => {
+        const menu = document.querySelector<HTMLDialogElement>("dialog.menu");
+        if (menu)
+          seen.push({
+            opacity: Number(getComputedStyle(menu).opacity),
+            open: menu.open,
+            name: corner(menu.querySelector(".chosen")),
+            label: corner(document.querySelector(".menu-button span"))!,
+          });
+        if (menu || seen.length === 0) requestAnimationFrame(look);
+        else Object.assign(window, { seenMenu: seen });
+      };
+      look();
+    });
+  const seenMenu = async (page: Page) => {
+    await page.waitForFunction(() => "seenMenu" in window);
+    return page.evaluate(() => {
+      const { seenMenu: seen } = window as unknown as {
+        seenMenu: { opacity: number; open: boolean; name: number[] | null; label: number[] }[];
+      };
+      delete (window as { seenMenu?: unknown }).seenMenu;
+      return seen;
+    });
+  };
+  const isBetween = ({ opacity }: { opacity: number }) => opacity > 0.02 && opacity < 0.98;
+
+  test("the menu fades in and out, and a chosen name moves to the top bar", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/#/movies");
+    await expect(now(page)).toHaveText("Alder");
+    const button = page.getByRole("button", { name: /^Menu/ });
+    const menu = page.getByRole("dialog", { name: "Menu" });
+    /** It has come in, so that a click does not meet a moving name. */
+    const settled = () =>
+      page.waitForFunction(() => {
+        const element = document.querySelector("dialog.menu[open]");
+        return element && element.getAnimations({ subtree: true }).length === 0;
+      });
+
+    await watchMenu(page);
+    await button.click();
+    await settled();
+    await page.keyboard.press("Escape");
+    let seen = await seenMenu(page);
+    expect(seen.filter(({ open }) => open).some(isBetween)).toBe(true);
+    expect(seen.filter(({ open }) => !open).some(isBetween)).toBe(true);
+    await expect(button).toBeFocused();
+
+    for (const name of ["TV series", "Settings"]) {
+      await button.click();
+      await settled();
+      await watchMenu(page);
+      await menu.getByRole("link", { name, exact: true }).click();
+      seen = (await seenMenu(page)).filter(({ open }) => !open);
+      expect(seen.some(isBetween)).toBe(true);
+      // In the very last frame it may have no place any more.
+      const { name: end, label } = seen.findLast(({ name: place }) => place![2]! > 0)!;
+      // A phone may have no room for the name of the page. Then it only fades.
+      if (label[2]! > 0)
+        for (const i of [0, 1, 2]) expect(Math.abs(end![i]! - label[i]!)).toBeLessThan(6);
+      await expect(page.locator(".menu-button")).toHaveText(name);
+    }
+
+    // The same page again, and opening the menu while it is still leaving.
+    await button.click();
+    await menu.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.keyboard.press("m");
+    await expect(menu).toHaveJSProperty("open", true);
+    await settled();
+    await expect(menu).toHaveCSS("opacity", "1");
+    await expect(menu.locator(".chosen")).toHaveCount(0);
+
+    // A panel that the menu leads to is the one in use.
+    await menu.getByRole("button", { name: "Turn off editing" }).click();
+    await button.click();
+    await menu.getByRole("button", { name: "Turn on editing…" }).click();
+    await expect(page.locator("dialog.menu")).toHaveCount(0);
+    await expect(page.locator("dialog:modal")).toHaveCount(1);
+    await expect(page.locator("dialog:modal :focus")).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
 });
 
 test("the page of a title with artwork can be used, also after scrolling", async ({
