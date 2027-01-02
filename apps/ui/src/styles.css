@@ -368,7 +368,7 @@ select {
   color: inherit;
 }
 :is(.hero, .top-bar:has(~ main .hero))
-  :is(button:not(.primary), select, input[type="search"], .chips a):not(dialog *) {
+  :is(button:not(.primary, .open-picture), select, input[type="search"], .chips a):not(dialog *) {
   color: var(--on-hero);
   background: rgb(10 6 16 / 0.36);
   border-color: rgb(255 255 255 / 0.36);
@@ -379,7 +379,7 @@ select {
   color: inherit;
 }
 :is(.hero, .top-bar:has(~ main .hero))
-  :is(button:not(.primary), select, .chips a):not(dialog *):hover {
+  :is(button:not(.primary, .open-picture), select, .chips a):not(dialog *):hover {
   border-color: var(--on-hero);
 }
 :is(.hero, .top-bar:has(~ main .hero)) button[aria-pressed="true"]:not(dialog *) {
@@ -1680,6 +1680,54 @@ dialog::backdrop {
   width: 100%;
   height: 100%;
   border: 0;
+}
+/* The picture of a page. Without a picture in it, the button covers the one behind it. */
+.open-picture {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+.open-picture:empty {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 0;
+}
+.open-picture:empty:focus-visible {
+  outline-offset: -4px;
+}
+.full-picture {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+  border: 0;
+  outline: none;
+}
+.full-picture button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  cursor: zoom-out;
+}
+.full-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .no-trailer {
   place-self: center;

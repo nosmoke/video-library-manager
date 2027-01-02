@@ -1948,6 +1948,57 @@ test("a list from TheTVDB that only the name spoke for is taken back once", asyn
   expect(await dropped(["הרי הערפל - The Mill.mp4"])).toEqual([]);
 });
 
+test("a page of repeats that no source knows joins the show that lists them, once and without Claude", async () => {
+  const mills = {
+    ref: null, tvmaze: { id: 7, posterPath: null }, name: "Mills", originalName: "Mills", englishName: "Mills",
+    listedName: null, language: "en", country: "Israel", year: 2001, genres: [], overview: null, minimumAge: null,
+    ratingLabel: null, posterPath: null, seasons: [1], isEnded: false, names: ["Mills"],
+    runtimeMinutes: null, episodeCounts: new Map([[1, 3]]), external: { imdb: null, tvdb: null },
+    episodes: [day("Harbor", 1, 1), day("Valley", 1, 2), day("Revisited - Harbor", 1, 3)],
+  }; // prettier-ignore
+  const search = vi.fn((name: string) =>
+    Promise.resolve(name === "Mills" ? [{ ...mills, ...mills.tvmaze }] : []),
+  );
+  const saveRetried = vi.fn<Backend["saveRetried"]>(() => Promise.resolve(new Set()));
+  const { backend, asked } = fakeBackend({ saveRetried });
+  const settings = async () => ({
+    ...(await backend.settings()),
+    sources: {
+      tmdb: { findSeries: () => Promise.resolve(null), search: () => Promise.resolve([]) },
+      tvmaze: { search, details: () => Promise.resolve(mills) },
+    } as unknown as Sources,
+  });
+  const runner = new Runner();
+  runner.connect({ ...backend, settings });
+  const fields = { type: "episode", season: 1, episode: 1, needsReview: true, reviewReason: "not-found" }; // prettier-ignore
+  const path = (show: string) => `${show}/${show} - 1x01 - Harbor.mkv`;
+  const series = (name: string) => title(name, { kind: "series" });
+  runner.update(
+    library(
+      {
+        a: file(path("Mills Revisited"), { titleId: "m", ...fields }),
+        // A person said that this page is right.
+        b: file(path("Kite Revisited"), { titleId: "k", ...fields, needsReview: false }),
+      },
+      { m: series("Mills Revisited"), k: series("Kite Revisited") },
+    ),
+    false,
+  );
+  await runner.start();
+  await runner.start();
+  expect(asked).toEqual([]);
+  expect(search.mock.calls.flat()).not.toContain("Kite");
+  expect(saveRetried).toHaveBeenCalledTimes(1);
+  expect(saveRetried.mock.calls[0]![0]).toMatchObject([
+    {
+      newTitle: { name: "Mills" },
+      links: [
+        { fileId: "a", from: "m", siblings: ["a"], link: { season: 1, episode: 3, needsReview: false } },
+      ],
+    },
+  ]); // prettier-ignore
+});
+
 test("a series that came back as another show gets its episodes once, without a key", async () => {
   const show = (id: number, year: number, season: number, name: string) => ({
     ref: null, tvmaze: { id, posterPath: null }, name: "Harbor", originalName: "Harbor", englishName: "Harbor",
