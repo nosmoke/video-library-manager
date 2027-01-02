@@ -336,8 +336,10 @@ mod tests {
     }
 
     /// A page with the name and the key of YouTube, in the browser that every Windows has.
+    /// It opens a window and presses a key, so it runs alone; see ci.yml.
     #[cfg(windows)]
     #[test]
+    #[ignore = "takes the screen; run with --ignored"]
     fn a_real_browser_goes_into_full_screen() {
         let folder = tempfile::tempdir().unwrap();
         let page = folder.path().join("page.html");
