@@ -177,6 +177,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   watching has started. The one in the middle is the pick. What was drawn lately comes back only when
   nothing else fits. Choosing other people applies their limits too, and "Kids" is kid-friendly mode.
 - Shortcuts can be changed, for each device separately.
+- Since 1.0.25, Esc does nothing on the page where the app was opened, like the Back button. Before, it went
+  to Home as a new step, so the next Esc came back, and so on.
 - The theme is the same as the system until a person chooses light or dark, on each device separately.
 - Since 0.9.58, a title whose original language is in the list in Settings is shown under its original name.
   The list starts with English and Hebrew, and applies to all profiles and devices. Which name is shown is
