@@ -31,6 +31,7 @@ import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { toggleTheme } from "./theme.ts";
 import { toggleOnlyOwned } from "./only-owned.ts";
+import { ScreenSaver } from "./screen-saver-view.tsx";
 import { useSession } from "./session.ts";
 import { Shell, Versions } from "./shell.tsx";
 import { ShortcutHelp } from "./shortcut-list.tsx";
@@ -306,6 +307,7 @@ export function App() {
           ownerName={isReady ? session.user.displayName : null}
         >
           {content}
+          {can("screen-saver") && isReady && <ScreenSaver />}
           {can("dvd-profiler") && isReady && <AutomaticDiscs />}
         </WatchingProvider>
       </RootsContext>
