@@ -187,7 +187,7 @@ export function purchasedTitles(
       const known = found.get(titleId);
       const minutes = settled.length === 1 ? purchase.minutes : null;
       found.set(titleId, {
-        videos: [...(known?.videos ?? []), videoOfPurchase(id)],
+        videos: [...(known?.videos ?? []), { id: videoOfPurchase(id), name: purchase.title }],
         minutes: known?.minutes ?? minutes,
       });
     }

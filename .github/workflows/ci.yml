@@ -112,6 +112,10 @@ jobs:
           cargo fmt --check
           cargo clippy --release --all-targets -- -D warnings
           cargo test --release
+      # It opens a browser over the whole screen, so nothing runs beside it.
+      - name: Test the key for full screen in a browser
+        working-directory: apps/windows/src-tauri
+        run: cargo test --release -- --ignored
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

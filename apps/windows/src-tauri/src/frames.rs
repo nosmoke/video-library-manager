@@ -401,7 +401,8 @@ mod tests {
         assert!(frames.len() >= 4, "{frames:?}");
         let with_text: Vec<_> = frames.iter().filter(|f| f.contrast > 0.05).collect();
         assert!(!with_text.is_empty(), "{frames:?}");
-        assert!(with_text.iter().all(|f| (3.9..8.1).contains(&f.seconds)));
+        let is_in_time = with_text.iter().all(|f| (3.9..8.1).contains(&f.seconds));
+        assert!(is_in_time, "{frames:?}");
         let read: String = with_text[0].lines.iter().map(|line| &*line.text).collect();
         assert!(read.to_uppercase().contains("HARBOR"), "{frames:?}");
         let stills = pictures_at(sample("title.mp4"), vec![with_text[0].seconds])

@@ -72,6 +72,8 @@ export const native = {
     ),
   /** Opens a web page in the person's own browser. */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** Opens a video on YouTube in that browser, and presses F there. The name is that on YouTube. */
+  openFullScreen: (url: string, name: string) => invoke<void>("open_full_screen", { url, name }),
   /** Colors the title bar. */
   setTheme: async (theme: "system" | "light" | "dark") =>
     getCurrentWindow().setTheme(theme === "system" ? null : theme),

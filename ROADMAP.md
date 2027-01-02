@@ -486,6 +486,15 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   A video file comes before a purchase, because YouTube plays
   [no HD in most browsers](https://support.google.com/youtube/answer/78358). The app cannot see what is watched
   there, so the message after opening one has a button to mark it. Series and a single link are not read yet.
+- Since 1.0.33, the Windows app makes a purchase fill the screen: it opens the page in the browser and presses F
+  there, which is [YouTube's key](https://support.google.com/youtube/answer/7631406) for it. It does so only
+  while a browser shows that movie in front, and looks whether the screen is full before pressing again. A
+  setting of each PC turns it off. The ways without a key, as looked up in January 2027, do not fit: no
+  address asks YouTube for full screen, and a browser lets a page do it only after a real key or click. The
+  [setting of Chrome](https://groups.google.com/a/chromium.org/g/blink-dev/c/WOch5LPq9RY) for that needs
+  a page that asks. Starting the browser in full screen leaves the movie small in its page. An extension is
+  one more thing to install. Pressing the button of YouTube through Windows' accessibility features depends on
+  how its page is built, and was not tried. A website cannot press keys in another page, so there it is by hand.
 - Movies Anywhere is left out: its [terms](https://moviesanywhere.com/terms-of-use) forbid collecting the list with
   a script, and it is only for people who live in the United States.
 - Search lists the episodes that have the typed name above the titles, and each opens its series at that

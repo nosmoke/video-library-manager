@@ -16,6 +16,8 @@ export const CAPABILITIES = [
   "keep-covers",
   /** It has a window of its own, with a title bar. */
   "window",
+  /** Presses the key for full screen after opening a video on YouTube. */
+  "youtube-full-screen",
   /** Covers its window when nobody uses the PC. */
   "screen-saver",
 ] as const;

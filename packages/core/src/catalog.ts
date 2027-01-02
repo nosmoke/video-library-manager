@@ -35,7 +35,7 @@ export interface Physical {
 /** What is known about all purchases of one title on YouTube together; see purchases.ts. */
 export interface Purchased {
   /** The videos on YouTube, the one to play first. */
-  videos: string[];
+  videos: { id: string; name: string }[];
   minutes: number | null;
 }
 

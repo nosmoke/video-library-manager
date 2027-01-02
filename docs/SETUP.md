@@ -78,7 +78,8 @@ The browser tests start the emulators again for each project, because the Firest
 the memory of what was deleted. In one run of them all it fills up, and the last tests then fail.
 
 `npm run build:windows` builds the Windows installer, and `cargo test` in `apps/windows/src-tauri`
-tests its native part. One of those tests needs ffmpeg. The tests of the installed app, with a real MPC, run on GitHub: the Windows
+tests its native part. One of those tests needs ffmpeg. `cargo test -- --ignored`
+opens a browser and presses a key in it, so leave the PC alone meanwhile. The tests of the installed app, with a real MPC, run on GitHub: the Windows
 job in `.github/workflows/ci.yml` shows how. `npm run dev` starts the website with live reload.
 
 `node scripts/accuracy.ts` asks your own Claude Code about 200 difficult file names and compares the
