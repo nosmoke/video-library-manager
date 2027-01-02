@@ -15,6 +15,7 @@ import {
   profileSchema,
   stopKey,
   targetKey,
+  THUMB_RATINGS,
   watchKey,
   type CategoryId,
   type HistoryEntry,
@@ -25,6 +26,7 @@ import {
   type ProfileLimits,
   type Span,
   type Stop,
+  type Thumb,
   type UnclearCopy,
   type ViewableFile,
   type WatchedChange,
@@ -249,6 +251,13 @@ export function setMark(
 ): Promise<void> {
   const batch = writeBatch(profile.db);
   mark(batch, profile, target, { [kind]: on ? Date.now() : null });
+  return batch.commit();
+}
+
+/** Gives a title a thumbs up or down, or takes it back. */
+export function setThumb(profile: ProfileRef, target: string, thumb: Thumb | null): Promise<void> {
+  const batch = writeBatch(profile.db);
+  mark(batch, profile, target, { rating: thumb && THUMB_RATINGS[thumb] });
   return batch.commit();
 }
 

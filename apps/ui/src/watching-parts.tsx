@@ -5,6 +5,7 @@ import {
   isExtra,
   stopOf,
   targetKey,
+  thumbOf,
   videoWatchedAt,
   watchedAt,
   type EpisodeInfo,
@@ -100,6 +101,14 @@ export function FilmSeriesMark({ series }: { series: FilmSeries }) {
   );
 }
 
+/** The icons with an inside to fill when they are on. */
+const FILLED: ReadonlySet<string> = new Set([
+  ICONS.star,
+  ICONS.wishlist,
+  ICONS.thumbUp,
+  ICONS.thumbDown,
+]);
+
 /** The main buttons of a title or of a file without one. */
 export function ItemActions({
   target,
@@ -142,10 +151,13 @@ export function ItemActions({
   const isSecond = can("play") && resumes;
   const part =
     stopped && stopped.file.type === "episode" ? `${partLabel(library, stopped.file)} ` : "";
+  const thumb = thumbOf(item);
   const toggles = [
     ["Watched", ICONS.watched, isWatched(library, items, target), act.toggleWatched],
     ["Favorite", ICONS.star, item?.favoriteAt != null, act.toggleFavorite],
     ["Wishlist", ICONS.wishlist, item?.wishlistAt != null, act.toggleWishlist],
+    ["Thumbs up", ICONS.thumbUp, thumb === "up", act.thumbUp],
+    ["Thumbs down", ICONS.thumbDown, thumb === "down", act.thumbDown],
     ...(series && !inShort
       ? [
           [
@@ -213,7 +225,7 @@ export function ItemActions({
           disabled={!ready}
           onClick={() => toggle(target)}
         >
-          <Icon path={icon} isFilled={on && (icon === ICONS.star || icon === ICONS.wishlist)} />
+          <Icon path={icon} isFilled={on && FILLED.has(icon)} />
           {!inShort && label}
         </button>
       ))}
@@ -403,6 +415,8 @@ export function useFacets(): Facet[] {
       return [
         ...(item?.favoriteAt != null ? ["Favorites"] : []),
         ...(item?.wishlistAt != null ? ["Wishlist"] : []),
+        ...(thumbOf(item) === "up" ? ["Thumbs up"] : []),
+        ...(thumbOf(item) === "down" ? ["Thumbs down"] : []),
         ...(item?.notFollowingAt != null ? ["Not following"] : []),
       ];
     };
@@ -417,7 +431,7 @@ export function useFacets(): Facet[] {
         id: "marked",
         label: "Marked",
         values: marked,
-        order: ["Favorites", "Wishlist", "Not following"],
+        order: ["Favorites", "Wishlist", "Thumbs up", "Thumbs down", "Not following"],
       },
       ...own,
     ];

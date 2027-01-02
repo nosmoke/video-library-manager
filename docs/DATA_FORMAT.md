@@ -388,6 +388,10 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - `notFollowingAt` in the item of a series only keeps it out of "Just out and coming up" on Home. The series
   is looked up as before. It says something about that very series, so correcting a title does not take it
   along, and it does not keep a title that lost its last file.
+- `rating` in an item is a thumbs up, 10, or a thumbs down, 1, since 1.0.22. Read it with `thumbOf`, which also
+  understands the numbers between them. It has nothing to do with age ratings.
+- Watch again and Recommendations on Home have no records. `suggestions.ts` works them out from the marks, and
+  `recommend.ts` compares genres, film series and people. What was watched is in neither list while it can be continued.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove
