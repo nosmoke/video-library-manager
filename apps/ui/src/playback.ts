@@ -92,6 +92,8 @@ export async function play(input: {
   shared?: SharedSettings;
   /** In seconds. Null leaves it to the player. */
   start?: number | null;
+  /** When the viewers watched it for the first time; see firstTimes. */
+  first?: Parameters<typeof endViewing>[6];
 }): Promise<{ ended: Promise<ViewingResult> }> {
   const { viewers, file, local } = input;
   const { watchedThreshold } = input.shared ?? sharedSettingsSchema.parse({});
@@ -119,7 +121,15 @@ export async function play(input: {
         isDisc(file.path) || isExtra(file.role)
           ? null
           : placeToResume(report, file.durationSeconds);
-      const saved = endViewing(viewers, viewing.id, file, report, result === "watched", place);
+      const saved = endViewing(
+        viewers,
+        viewing.id,
+        file,
+        report,
+        result === "watched",
+        place,
+        input.first,
+      );
       await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
       return result;
     } finally {

@@ -10,6 +10,7 @@ vi.stubGlobal("__PLATFORM__", "windows");
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
 vi.stubGlobal("__FIREBASE_CONFIG__", null);
 const store = {
+  setEpisodeMarks: vi.fn(),
   setMark: vi.fn(),
   setStop: vi.fn(),
   saveWatched: vi.fn(),
@@ -209,6 +210,80 @@ test("only started series with something left are continued", () => {
   expect(continueWatching(library, items({ title_show: { s1e1: 5, s1e2: 6 } }), noDiscs)).toEqual(
     [],
   );
+});
+
+test("watching an old episode again does not make one that was skipped the next", () => {
+  const numbers = [1, 2, 3, 4, 5];
+  const long: LibraryIndex = {
+    ...library,
+    files: new Map(numbers.map((n) => [`e${n}`, file({ titleId: "show", season: 1, episode: n })])),
+  };
+  const marks = (watched: Record<string, number>, firstWatched = {}): ProfileItems =>
+    new Map([["title_show", profileItemSchema.parse({ watched, firstWatched, updatedAt: 1 })]]);
+  const next = (all: ProfileItems) =>
+    continueWatching(long, all, noDiscs).map((found) => found.next?.id);
+  // The third was skipped.
+  expect(next(marks({ s1e1: 1, s1e2: 2, s1e4: 4 }))).toEqual(["e5"]);
+  expect(next(marks({ s1e1: 9, s1e2: 2, s1e4: 4 }, { s1e1: 1 }))).toEqual(["e5"]);
+  expect(next(marks({ s1e1: 9, s1e2: 2, s1e4: 4, s1e5: 5 }, { s1e1: 1 }))).toEqual([]);
+});
+
+test("the first time is kept when an episode is watched again, and forgotten with its mark", async () => {
+  const e1 = { ...library.files.get("e1")!, id: "e1" };
+  const marks = items({ title_show: { s1e1: 5, "f:e1": 5 } });
+  await act(marks, new Map()).playFile(e1);
+  expect(play.mock.lastCall![0]).toMatchObject({ first: [{ s1e1: 5 }, {}] });
+  act(marks).setWatchedByHand(e1, true);
+  expect(lastSaves()[0]!.first!.get("title_show")).toEqual({ s1e1: 5 });
+  const unmarked: ProfileItems = new Map([
+    ["title_show", profileItemSchema.parse({ firstWatched: { s1e1: 5 }, updatedAt: 1 })],
+  ]);
+  act(unmarked).setWatchedByHand(e1, true);
+  expect(lastSaves()[0]!.first!.get("title_show")).toEqual({ s1e1: null });
+});
+
+test("an episode that came late is offered until it is watched or passed on", () => {
+  const withLate = (e1At: number): LibraryIndex => ({
+    ...library,
+    files: new Map(library.files).set(
+      "e1",
+      file({ titleId: "show", season: 1, episode: 1, addedAt: e1At }),
+    ),
+  });
+  const marks = (more = {}): ProfileItems =>
+    new Map([
+      ["title_show", profileItemSchema.parse({ watched: { s1e2: 5 }, updatedAt: 1, ...more })],
+    ]);
+  const [found] = continueWatching(withLate(7), marks(), noDiscs);
+  expect(found).toMatchObject({ why: "late", next: { id: "e1" }, lastWatched: 7 });
+  // One that was here and was skipped is not news.
+  expect(continueWatching(withLate(3), marks(), noDiscs)).toEqual([]);
+  expect(continueWatching(withLate(7), marks({ passedEpisodes: { s1e1: 8 } }), noDiscs)).toEqual(
+    [],
+  );
+  expect(continueWatching(withLate(7), marks({ notFollowingAt: 8 }), noDiscs)).toEqual([]);
+
+  act(marks()).passOn(show, found!.late);
+  expect(store.setEpisodeMarks.mock.lastCall!.slice(1)).toEqual([
+    "title_show",
+    "passedEpisodes",
+    { s1e1: now },
+  ]);
+  lastNotice().actions![0]!.run();
+  expect(store.setEpisodeMarks.mock.lastCall![3]).toEqual({ s1e1: null });
+});
+
+test("an episode that came after everything before it was watched is new", () => {
+  const withNew = (addedAt: number): LibraryIndex => ({
+    ...library,
+    files: new Map(library.files).set(
+      "e2",
+      file({ titleId: "show", season: 1, episode: 2, addedAt }),
+    ),
+  });
+  const why = (addedAt: number) =>
+    continueWatching(withNew(addedAt), items({ title_show: { s1e1: 5 } }), noDiscs)[0]!.why;
+  expect([why(3), why(7)]).toEqual(["next", "new"]);
 });
 
 /** Adds where videos were stopped to the marks above. */

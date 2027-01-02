@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import {
   episodesOf,
   judgeViewing,
+  lateEpisodes,
   marksOf,
   nextEpisode,
   placeToResume,
   preferredCopy,
   profileItemSchema,
   stopOf,
+  surpriseFrom,
   videoWatchedAt,
   watchedAt,
   type EpisodeFile,
@@ -198,6 +200,46 @@ describe("next episode", () => {
     expect(nextEpisode({ files, watched: {}, today })).toMatchObject({ fileId: "hd" });
     expect(preferredCopy([])).toBeNull();
   });
+});
+
+describe("episodes that came late", () => {
+  const ids = (files: EpisodeFile[], watched: Record<string, number>, passed = {}) =>
+    lateEpisodes({ files, watched, passed }).map(({ fileId }) => fileId);
+
+  test("only those that came after a later episode had been watched", () => {
+    const files = [file(1, 1, { addedAt: 9 }), file(1, 2, { addedAt: 3 }), file(2, 1)];
+    expect(ids(files, { s2e1: 5 })).toEqual(["f1-1"]);
+    expect(ids(files, { s2e1: 10 })).toEqual([]);
+    expect(ids(files, { s2e1: 5, s1e1: 10 })).toEqual([]);
+    expect(ids(files, { s2e1: 5 }, { s1e1: 10 })).toEqual([]);
+    // A new one at the end is simply the next one.
+    expect(ids([file(1, 1), file(1, 2, { addedAt: 9 })], { s1e1: 5 })).toEqual([]);
+    // The later one need not be here any more, but a special says nothing.
+    expect(ids([file(1, 1, { addedAt: 9 })], { s1e3: 5 })).toEqual(["f1-1"]);
+    expect(ids([file(1, 1, { addedAt: 9 })], { s0e3: 5 })).toEqual([]);
+  });
+
+  test("a better copy of an episode that was here is no news", () => {
+    const better = file(1, 1, { id: "hd", addedAt: 9 });
+    const old = file(1, 1, { id: "sd", addedAt: 3, missing: true });
+    expect(ids([better], { s1e2: 5 })).toEqual(["hd"]);
+    expect(ids([old, better], { s1e2: 5 })).toEqual([]);
+  });
+
+  test("a file with two episodes is offered once", () => {
+    expect(ids([file(1, 1, { episodeEnd: 2, addedAt: 9 })], { s1e3: 5 })).toEqual(["f1-1"]);
+  });
+});
+
+test("a surprise can be any episode, rather a favorite or one from long ago", () => {
+  const seen = [3, 1, 2].map((at) => ({ at, isFavorite: false }));
+  const draws = Array.from({ length: 60 }, (_, index) => index / 60);
+  const times = (list: typeof seen, at: number) =>
+    draws.filter((random) => surpriseFrom(list, random)!.at === at).length;
+  expect([1, 2, 3].map((at) => times(seen, at))).toEqual([30, 20, 10]);
+  const starred = seen.map((one) => ({ ...one, isFavorite: one.at === 3 }));
+  expect(times(starred, 3)).toBeGreaterThan(times(starred, 1));
+  expect(surpriseFrom([], 0.5)).toBeNull();
 });
 
 describe("marks", () => {

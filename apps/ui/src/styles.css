@@ -1027,6 +1027,33 @@ select {
   background: none;
   border-color: var(--line);
 }
+/* Not watched yet, in a series of which others are. */
+.file-list > * > .unwatched {
+  border-color: var(--high);
+}
+.unwatched > .facts .strong:last-child,
+.seasons .left {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.seasons .left {
+  padding: 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border-radius: 10px;
+}
+.seasons [aria-pressed="true"] .left {
+  color: var(--accent);
+  background: var(--on-accent);
+}
+/* Without its season, the number is longer, such as "S12 E24". */
+.file-list .episodes > .apart:has(> .episode-number) {
+  padding-inline-start: 6.25rem;
+}
+.apart > .episode-number {
+  width: 5.5rem;
+  font-size: 1.05rem;
+}
 /* The one that a search led to. */
 .file-list > * > .wanted {
   background: var(--tint);
@@ -2668,6 +2695,36 @@ textarea {
 }
 .item-actions p {
   flex-basis: 100%;
+  max-width: none;
+}
+/* A text with buttons of its own: the episode that the app chose, or one that came late. */
+.beside {
+  flex-basis: 100%;
+  order: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  max-width: 46rem;
+  padding: 0.8rem 1rem;
+  background: rgb(10 6 16 / 0.36);
+  border-radius: 12px;
+}
+/* All texts are below all buttons. */
+.beside ~ p {
+  order: 1;
+}
+.beside p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.surprise :is(a, small) {
+  display: block;
+  color: inherit;
+}
+.surprise a {
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 .item-actions .edit-button {
   padding: 0;
@@ -2844,6 +2901,16 @@ body:has(.choosing) .toasts {
   }
   .item-actions .primary {
     width: 100%;
+  }
+  .item-actions button.wide {
+    flex: 1 0 100%;
+    flex-direction: row;
+    font-size: 1rem;
+  }
+  .item-actions .beside button:not(.primary) {
+    flex: 1 0 auto;
+    padding-inline: 1rem;
+    font-size: 1rem;
   }
   .item-actions .stopped-at button {
     flex: none;

@@ -10,6 +10,7 @@ import {
   describeStop,
   episodeLabel,
   isNextStopped,
+  lateLabel,
   partLabel,
   resumeWatching,
   useWatching,
@@ -59,10 +60,16 @@ export function usePersonalRows(): FrontRowOf[] {
               (next !== null || !hidden.has("discs")) &&
               !isNextStopped(next && { file: next }, stoppedBy.get(targetKey(target)) ?? null),
           )
-          .map(({ target, next, onDisc }) => ({
-            target,
-            notes: [`Next: ${next ? partLabel(library, next) : `${episodeLabel(onDisc)} on disc`}`],
-          })),
+          .map(({ target, next, onDisc, why, late }) => {
+            const part = next ? partLabel(library, next) : `${episodeLabel(onDisc)} on disc`;
+            return {
+              target,
+              notes: [
+                ...(why === "late" ? [] : [`${why === "new" ? "New episode" : "Next"}: ${part}`]),
+                ...(late.length > 0 ? [`Now in your library: ${lateLabel(late)}`] : []),
+              ],
+            };
+          }),
       ),
       row(
         "releases",
