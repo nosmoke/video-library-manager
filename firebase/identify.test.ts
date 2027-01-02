@@ -429,6 +429,8 @@ test("two videos change places by their names, with their marks, and go to the r
   await setDoc(ref("profiles", "p"), { name: "P", createdAt: 1, updatedAt: 1 });
   await setDoc(ref("profiles", "p", "items", "title_t"), {
     watched: { s1e1: 5, "f:a": 5, s1e3: 7, "f:c": 7 }, favoriteAt: 2, updatedAt: 1,
+    favoriteEpisodes: { s1e1: 4, s1e3: 4 },
+    stopped: { "f:b": { fileId: "b", seconds: 700, durationSeconds: 1200, at: 6 } },
   }); // prettier-ignore
   const files = new Map(
     await Promise.all(
@@ -454,6 +456,9 @@ test("two videos change places by their names, with their marks, and go to the r
   const item = (await read("profiles", "p", "items", "title_t"))!;
   expect(item.watched).toEqual({ s1e2: 5, "f:a": 5, s1e3: 7, "f:c": 7 });
   expect(item).toMatchObject({ favoriteAt: 2, updatedAt: 9 });
+  expect(item.favoriteEpisodes).toEqual({ s1e2: 4, s1e3: 4 });
+  // Nothing of it moved, so it stays.
+  expect(item.stopped).toMatchObject({ "f:b": { seconds: 700 } });
 });
 
 test("a video that was watched stays so when it gets its number", async () => {
@@ -711,9 +716,9 @@ test("marks follow a video that a person puts into a series", async () => {
   await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
   expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ watched: { "f:a": 7 }, stopped: { "f:a": stop } });
   // A favorite alone clears nothing that the series has.
-  await setDoc(ref("profiles", "p", "items", "title_sa"), { favoriteAt: 9, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_sa"), { favoriteAt: 9, rating: 10, updatedAt: 1 });
   await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
-  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ favoriteAt: 9, watched: { "f:a": 7 }, stopped: { "f:a": stop } });
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ favoriteAt: 9, rating: 10, watched: { "f:a": 7 }, stopped: { "f:a": stop } });
   // Emptied, so nothing keeps the old title.
   await save.removeIfUnused(store, "sa");
   expect(await read("titles", "sa")).toBeUndefined();

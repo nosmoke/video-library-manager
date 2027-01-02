@@ -614,6 +614,7 @@ export const profileItemSchema = z.looseObject({
   wishlistAt: timestamp.nullable().default(null),
   /** When a series was marked as not followed, or null. Home then does not announce its episodes. */
   notFollowingAt: timestamp.nullable().default(null),
+  /** 10 for a thumbs up and 1 for a thumbs down; see thumbOf. */
   rating: z.number().int().min(1).max(10).nullable().default(null),
   /**
    * What has been watched, and when. Keys come from watchKey: "main" for a
@@ -626,10 +627,23 @@ export const profileItemSchema = z.looseObject({
    * part was watched later; see stopOf.
    */
   stopped: z.record(z.string(), stopSchema).default({}),
+  /**
+   * When an episode was watched for the first time, once it was watched again. `watched` then has the
+   * last time. Without it, watching an old episode again would move a person's place in the series.
+   */
+  firstWatched: z.record(z.string(), timestamp).default({}),
+  /** When single episodes were starred. */
+  favoriteEpisodes: z.record(z.string(), timestamp).default({}),
+  /** Episodes that came late and that the person does not want to be told about. */
+  passedEpisodes: z.record(z.string(), timestamp).default({}),
   updatedAt: timestamp,
   // Plus `syncedAt`, a Firestore server timestamp, which only queries use.
 });
 export type ProfileItem = z.infer<typeof profileItemSchema>;
+
+/** What an item says about single episodes, beside `watched` and `stopped`, with the same keys. */
+export const EPISODE_MARKS = ["firstWatched", "favoriteEpisodes", "passedEpisodes"] as const;
+export type EpisodeMark = (typeof EPISODE_MARKS)[number];
 
 /** profiles/{profileId}/history/{autoId}: one viewing. */
 export const historyEntrySchema = z.looseObject({

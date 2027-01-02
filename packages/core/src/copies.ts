@@ -4,7 +4,7 @@
  * video itself, which counts while at least one of its files is watched.
  */
 import type { FileEntry } from "./compact-index.ts";
-import type { ProfileItem, Stop } from "./format.ts";
+import { EPISODE_MARKS, type EpisodeMark, type ProfileItem, type Stop } from "./format.ts";
 import { targetKey, watchKey } from "./ids.ts";
 import { alphabetical } from "./catalog.ts";
 import { withoutEpisodeNumbers } from "./identify/names.ts";
@@ -233,6 +233,32 @@ export function marksAfterMove(
     if (old?.fileId !== before.id) continue;
     change.stopped[from[0]!] = null;
     if (item.stopped[own] === undefined) change.stopped[own] = old;
+  }
+  return change;
+}
+
+/** The same for what else an item says about single episodes, such as that one is a favorite. */
+export function episodeMarksAfterMove(
+  item: ProfileItem,
+  files: readonly CopyFile[],
+  places: Parameters<typeof marksAfterMove>[2],
+): Partial<Record<EpisodeMark, Record<string, number | null>>> {
+  const all = files.map((file) => ({
+    from: marksOf(file).keys,
+    to: marksOf({ ...file, ...places.get(file.id) }).keys,
+  }));
+  const moved = all.filter(({ from, to }) => from.join() !== to.join());
+  const staying = new Set(all.flatMap((one) => (moved.includes(one) ? [] : one.from)));
+  const change: ReturnType<typeof episodeMarksAfterMove> = {};
+  for (const kind of EPISODE_MARKS) {
+    const old = item[kind];
+    const next: Record<string, number | null> = {};
+    for (const { from } of moved)
+      for (const key of from) if (old[key] !== undefined && !staying.has(key)) next[key] = null;
+    for (const { from, to } of moved)
+      for (const [at, key] of from.entries())
+        if (old[key] !== undefined && to[at] !== undefined) next[to[at]] = old[key];
+    if (Object.keys(next).length > 0) change[kind] = next;
   }
   return change;
 }

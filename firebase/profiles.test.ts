@@ -156,6 +156,33 @@ test("whoever watches together gets the same viewing, place and marks", async ()
   ben.stop();
 });
 
+test("the first time of an episode stays when it is watched again", async () => {
+  const db = device();
+  const one = (episode: number) => file({ id: `e${episode}`, type: "episode", season: 1, episode });
+  const report = {
+    openSeconds: 900, handedOver: false, playedSeconds: 900, furthestSeconds: 900, stoppedSeconds: null, durationSeconds: 900,
+  }; // prettier-ignore
+  const watch = async (episode: number, first: Record<string, number | null>) => {
+    const viewing = profiles.startViewing([profile(db)], one(episode), "pc");
+    await viewing.saved;
+    await profiles.endViewing([profile(db)], viewing.id, one(episode), report, true, null, [first]);
+  };
+  await watch(1, {});
+  await watch(1, { s1e1: 5 });
+  // One that is new changes nothing for the others.
+  await watch(2, {});
+  await profiles.setEpisodeMarks(profile(db), "title_t", "favoriteEpisodes", { s1e1: 7 });
+  await profiles.setEpisodeMarks(profile(db), "title_t", "favoriteEpisodes", { s1e2: 8 });
+  await profiles.setEpisodeMarks(profile(db), "title_t", "favoriteEpisodes", { s1e1: null });
+  const items = follow(db);
+  await items.has((all) => all.get("title_t")?.favoriteEpisodes.s1e2 === 8);
+  const item = items.get()!.get("title_t")!;
+  expect(item).toMatchObject({ firstWatched: { s1e1: 5 }, favoriteEpisodes: { s1e2: 8 } });
+  expect(Object.keys(item.watched).toSorted()).toEqual(["f:e1", "f:e2", "s1e1", "s1e2"]);
+  expect(Object.keys(item.favoriteEpisodes)).toEqual(["s1e2"]);
+  items.stop();
+});
+
 test("profiles stay separate", async () => {
   const db = device();
   await profiles.setMark(profile(db, "ann"), "title_t", "favoriteAt", true);
@@ -163,7 +190,8 @@ test("profiles stay separate", async () => {
   await profiles.setMark(profile(db, "ben"), "title_t", "wishlistAt", true);
 
   const [ann, ben] = [follow(db, "ann"), follow(db, "ben")];
-  await ann.has((items) => items.get("title_t")?.favoriteAt !== undefined);
+  await profiles.setThumb(profile(db, "ann"), "title_t", "down");
+  await ann.has((items) => items.get("title_t")?.rating === 1);
   await ben.has((items) => items.get("title_t")?.wishlistAt !== undefined);
   expect(ann.get()!.get("title_t")!.wishlistAt).toBeNull();
   expect(ben.get()!.get("title_t")).toMatchObject({ favoriteAt: null, watched: {} });

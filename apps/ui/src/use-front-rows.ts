@@ -5,11 +5,13 @@ import { useShownCatalog } from "./catalog.ts";
 import { CONTINUE_ROW, type FrontRowOf } from "./front-rows.ts";
 import { useLibrary } from "./library-index.ts";
 import { useJustOut } from "./releases.tsx";
+import { recommended, watchAgain } from "./suggestions.ts";
 import {
   continueWatching,
   describeStop,
   episodeLabel,
   isNextStopped,
+  lateLabel,
   partLabel,
   resumeWatching,
   useWatching,
@@ -18,10 +20,26 @@ import {
 
 export function usePersonalRows(): FrontRowOf[] {
   const library = useLibrary();
-  const { byKey } = useShownCatalog();
-  const { items: marks, whole, hidden } = useWatching();
+  const shown = useShownCatalog();
+  const { items: marks, whole, hidden, ready } = useWatching();
   const releases = useJustOut();
+  const withDiscs = !hidden.has("discs");
+  const suggested = useMemo(() => {
+    const row = (id: string, name: string, found: ReturnType<typeof watchAgain>): FrontRowOf => ({
+      id,
+      name,
+      items: found.map(({ item }) => item),
+      notes: new Map(found.map(({ item, note }) => [item.key, [note]])),
+    });
+    // Until all marks are there, it would suggest what was watched.
+    if (!ready) return [];
+    return [
+      row("recommended", "Recommendations", recommended(library, marks, shown, withDiscs)),
+      row("again", "Watch again", watchAgain(library, marks, shown, whole, withDiscs)),
+    ];
+  }, [library, marks, shown, whole, withDiscs, ready]);
   return useMemo(() => {
+    const { byKey } = shown;
     const row = (id: string, name: string, found: { target: ItemTarget; notes?: string[] }[]) => {
       const notes = new Map<string, string[]>();
       const items = found.flatMap(({ target, notes: own }): Item[] => {
@@ -59,10 +77,16 @@ export function usePersonalRows(): FrontRowOf[] {
               (next !== null || !hidden.has("discs")) &&
               !isNextStopped(next && { file: next }, stoppedBy.get(targetKey(target)) ?? null),
           )
-          .map(({ target, next, onDisc }) => ({
-            target,
-            notes: [`Next: ${next ? partLabel(library, next) : `${episodeLabel(onDisc)} on disc`}`],
-          })),
+          .map(({ target, next, onDisc, why, late }) => {
+            const part = next ? partLabel(library, next) : `${episodeLabel(onDisc)} on disc`;
+            return {
+              target,
+              notes: [
+                ...(why === "late" ? [] : [`${why === "new" ? "New episode" : "Next"}: ${part}`]),
+                ...(late.length > 0 ? [`Now in your library: ${lateLabel(late)}`] : []),
+              ],
+            };
+          }),
       ),
       row(
         "releases",
@@ -71,7 +95,8 @@ export function usePersonalRows(): FrontRowOf[] {
           ({ target }) => marks.get(targetKey(target))?.notFollowingAt == null,
         ),
       ),
+      ...suggested,
       row("favorites", "Favorites", favorites),
     ];
-  }, [library, byKey, marks, whole, hidden, releases]);
+  }, [library, shown, marks, whole, hidden, releases, suggested]);
 }

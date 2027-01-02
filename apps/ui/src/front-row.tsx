@@ -32,6 +32,8 @@ export type Direction = "left" | "right" | "up" | "down";
 interface Place {
   row: string;
   key: string;
+  /** Where it was in the row, for when it goes away. */
+  at: number;
 }
 
 /** Where each step in the browser's history was, and the last place on each page. */
@@ -74,7 +76,7 @@ export function FrontRow({
   const isPhone = useIsPhone();
   const [place, setPlace] = useState<Place>(() => {
     const known = steps.get(currentStep().key) ?? (startsOver ? undefined : pages.get(page));
-    return known ?? { row: rows[0]!.id, key: rows[0]!.items[0]!.key };
+    return known ?? { row: rows[0]!.id, key: rows[0]!.items[0]!.key, at: 0 };
   });
   // A row or a title can go away while it is shown.
   const rowAt = Math.max(
@@ -83,19 +85,18 @@ export function FrontRow({
   );
   const row = rows[rowAt]!;
   const { items } = row;
-  const at = Math.max(
-    0,
-    useMemo(() => items.findIndex(({ key }) => key === place.key), [items, place.key]),
-  );
+  const known = useMemo(() => items.findIndex(({ key }) => key === place.key), [items, place.key]);
+  // After a thumbs down, for example, the one that takes its place.
+  const at = known >= 0 ? known : row.id === place.row ? Math.min(place.at, items.length - 1) : 0;
   const item = items[at]!;
   const [direction, setDirection] = useState<Direction>("right");
   const lastIn = useRef(new Map<string, string>());
 
   useEffect(() => {
-    steps.set(currentStep().key, { row: row.id, key: item.key });
-    pages.set(page, { row: row.id, key: item.key });
+    steps.set(currentStep().key, { row: row.id, key: item.key, at });
+    pages.set(page, { row: row.id, key: item.key, at });
     lastIn.current.set(row.id, item.key);
-  }, [page, row.id, item.key]);
+  }, [page, row.id, item.key, at]);
   useOpenItem(item.target);
   usePosterColors(
     useMemo(() => [item], [item]),
@@ -108,10 +109,11 @@ export function FrontRow({
 
   const flick = useCallback(
     (by: number) => {
-      const next = items[(at + by + items.length) % items.length]!;
+      const to = (at + by + items.length) % items.length;
+      const next = items[to]!;
       if (next === item) return false;
       setDirection(isPhone ? (by > 0 ? "down" : "up") : by > 0 ? "right" : "left");
-      setPlace({ row: row.id, key: next.key });
+      setPlace({ row: row.id, key: next.key, at: to });
       return true;
     },
     [items, at, item, row.id, isPhone],
@@ -122,9 +124,12 @@ export function FrontRow({
       if (!next || index === rowAt) return false;
       const isLater = index > rowAt;
       setDirection(isPhone ? (isLater ? "right" : "left") : isLater ? "down" : "up");
-      const known = lastIn.current.get(next.id);
-      const isThere = next.items.some(({ key }) => key === known);
-      setPlace({ row: next.id, key: isThere ? known! : next.items[0]!.key });
+      const last = lastIn.current.get(next.id);
+      const to = Math.max(
+        0,
+        next.items.findIndex(({ key }) => key === last),
+      );
+      setPlace({ row: next.id, key: next.items[to]!.key, at: to });
       return true;
     },
     [rows, rowAt, isPhone],
@@ -158,9 +163,9 @@ export function FrontRow({
         if (next) clickFor(event);
         return;
       }
-      const jump = (to: Item) => {
-        setPlace({ row: row.id, key: to.key });
-        return to !== item;
+      const jump = (to: number) => {
+        setPlace({ row: row.id, key: items[to]!.key, at: to });
+        return to !== at;
       };
       /** Each returns whether it moved to something else. */
       const run = {
@@ -172,8 +177,8 @@ export function FrontRow({
           button?.focus();
           return button !== null;
         },
-        Home: () => jump(items[0]!),
-        End: () => jump(items.at(-1)!),
+        Home: () => jump(0),
+        End: () => jump(items.length - 1),
         ...(isFree && {
           Enter: () => {
             go(itemHref(item));
@@ -188,7 +193,7 @@ export function FrontRow({
     // Before the arrow keys look for posters to move to.
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [flick, openRow, rowAt, row.id, items, item]);
+  }, [flick, openRow, rowAt, row.id, items, item, at]);
 
   return (
     <section

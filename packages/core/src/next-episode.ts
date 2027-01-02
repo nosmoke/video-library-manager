@@ -115,6 +115,51 @@ export function nextEpisode(input: {
   return { state: "finished" };
 }
 
+export interface LateEpisode {
+  episode: EpisodeNumber;
+  fileId: string;
+  /** When its first video came. */
+  at: number;
+}
+
+/**
+ * Episodes that came into the library after a later one had been watched, so the person could not
+ * have watched them in their place. One that was here and was skipped is not among them.
+ */
+export function lateEpisodes(input: {
+  files: readonly EpisodeFile[];
+  /** As for nextEpisode. */
+  watched: Readonly<Record<string, number>>;
+  /** ProfileItem.passedEpisodes of the series. */
+  passed?: Readonly<Record<string, number>>;
+}): LateEpisode[] {
+  const seen = Object.entries(input.watched).flatMap(([key, at]) => {
+    const [, season, episode] = /^s(\d+)e(\d+)$/.exec(key) ?? [];
+    return Number(season) > 0 ? [{ season: Number(season), episode: Number(episode), at }] : [];
+  });
+  const held = new Map<string, { episode: EpisodeNumber; files: EpisodeFile[] }>();
+  for (const file of input.files)
+    for (const episode of episodesOf(file)) {
+      const key = keyOf(episode);
+      if (episode.season === 0 || input.watched[key] !== undefined) continue;
+      const known = held.get(key) ?? { episode, files: [] };
+      known.files.push(file);
+      held.set(key, known);
+    }
+  const given = new Set<string>();
+  return [...held]
+    .toSorted(([, a], [, b]) => compare(a.episode, b.episode))
+    .flatMap(([key, { episode, files }]) => {
+      const file = preferredCopy(files);
+      // A better copy of an episode that was here before is no news, also when the old one is gone.
+      const at = Math.min(...files.map(({ addedAt }) => addedAt));
+      const isLate = seen.some((other) => compare(other, episode) > 0 && other.at < at);
+      if (!file || !isLate || input.passed?.[key] !== undefined || given.has(file.id)) return [];
+      given.add(file.id);
+      return [{ episode, fileId: file.id, at }];
+    });
+}
+
 /**
  * Everything missing between two episodes: the ones known to exist, plus jumps
  * in the numbering, which are all there is to go by before a series is looked up.

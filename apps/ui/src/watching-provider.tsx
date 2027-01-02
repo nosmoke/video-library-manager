@@ -12,6 +12,7 @@ import {
   withoutCategories,
   targetKey,
   type DiscCollection,
+  type ItemTarget,
   type ProfileItems,
   type SharedSettings,
   type UnclearCopy,
@@ -423,6 +424,14 @@ function Shortcuts({ watching }: { watching: Watching }) {
       available,
       run: act.toggleFavorite,
     },
+    ...(["up", "down"] as const).map((thumb) => ({
+      id: `thumb-${thumb}`,
+      label: `Give a thumbs ${thumb}, or take it back`,
+      group: "Title" as const,
+      onItem: true as const,
+      available,
+      run: (target: ItemTarget) => act.toggleThumb(target, thumb),
+    })),
     {
       id: "toggle-not-following",
       label: "Follow or stop following a series",
