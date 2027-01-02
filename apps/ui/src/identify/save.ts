@@ -11,6 +11,8 @@ import {
   fileEntry,
   isExtra,
   marksAfterMove,
+  episodeMarksAfterMove,
+  EPISODE_MARKS,
   marksOf,
   notInList,
   packFile,
@@ -318,7 +320,11 @@ export async function saveTvdb(
         names: [title.name, title.originalName, title.englishName, title.listedName],
         files: own,
         marks: items.flatMap(({ item }) =>
-          item ? [...Object.keys(item.watched), ...Object.keys(item.stopped)] : [],
+          item
+            ? [item.watched, item.stopped, ...EPISODE_MARKS.map((kind) => item[kind])].flatMap(
+                (map) => Object.keys(map),
+              )
+            : [],
         ),
         old,
         fresh,
@@ -380,10 +386,17 @@ export async function saveTvdb(
         if (time !== null)
           for (const key of change.marksFor.get(file.id) ?? []) watched[key] ??= time;
       }
-      const text = (one: object) => JSON.stringify(one);
-      if (text(watched) === text(item.watched) && text(stopped) === text(item.stopped)) continue;
+      const moved = {
+        watched,
+        stopped,
+        ...Object.fromEntries(EPISODE_MARKS.map((kind) => [kind, moveKeys(item[kind])])),
+      };
+      const isSame = Object.entries(moved).every(
+        ([kind, map]) => JSON.stringify(map) === JSON.stringify(item[kind]),
+      );
+      if (isSame) continue;
       // Not merged, because the old keys must go.
-      transaction.update(ref, { watched, stopped, updatedAt: now, syncedAt: serverTimestamp() });
+      transaction.update(ref, { ...moved, updatedAt: now, syncedAt: serverTimestamp() });
     }
     index.write(transaction, store);
   });
@@ -524,7 +537,8 @@ export async function saveNumbers(
           return entry.titleId === titleId ? [{ ...entry, id }] : [];
         });
         const { watched, stopped } = marksAfterMove(item, siblings, places);
-        if (isEmpty(watched) && isEmpty(stopped)) continue;
+        const others = episodeMarksAfterMove(item, siblings, places);
+        if (isEmpty(watched) && isEmpty(stopped) && isEmpty(others)) continue;
         const orDeleted = (changes: object) =>
           Object.fromEntries(
             Object.entries(changes).map(([key, value]) => [key, value ?? deleteField()]),
@@ -532,8 +546,12 @@ export async function saveNumbers(
         transaction.set(
           itemAt(store, profileId, titleId),
           {
-            watched: orDeleted(watched),
-            stopped: orDeleted(stopped),
+            // An empty map would replace all that is there.
+            ...Object.fromEntries(
+              Object.entries({ watched, stopped, ...others })
+                .filter(([, changes]) => !isEmpty(changes))
+                .map(([kind, changes]) => [kind, orDeleted(changes)]),
+            ),
             updatedAt: now,
             syncedAt: serverTimestamp(),
           },
@@ -764,7 +782,12 @@ async function readMarks(
   );
   return records.flatMap((record, i) => {
     const item = profileItemSchema.safeParse(record.data()).data;
-    return item && (isMarked(item) || !isEmpty(item.stopped)) ? [{ ...pairs[i]!, item }] : [];
+    return item &&
+      (isMarked(item) ||
+        !isEmpty(item.stopped) ||
+        EPISODE_MARKS.some((kind) => !isEmpty(item[kind])))
+      ? [{ ...pairs[i]!, item }]
+      : [];
   });
 }
 

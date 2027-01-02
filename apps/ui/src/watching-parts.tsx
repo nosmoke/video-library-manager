@@ -3,6 +3,7 @@ import {
   FACETS,
   discFacet,
   isExtra,
+  marksOf,
   stopOf,
   targetKey,
   thumbOf,
@@ -24,9 +25,11 @@ import { useDiscs } from "./discs.ts";
 import { ICONS } from "./icons.ts";
 import { useLibrary } from "./library-index.ts";
 import { can } from "./platform.ts";
+import { go } from "./route.ts";
 import { Icon } from "./shell.tsx";
 import { useLocalSettings } from "./local-settings.ts";
 import { canResume } from "./playback.ts";
+import { SurpriseEpisode, surpriseHref, useSeenEpisodes } from "./surprise-episode.tsx";
 import { formatDay, formatDuration } from "./text.ts";
 import {
   commands,
@@ -35,6 +38,9 @@ import {
   filesOf,
   isNextStopped,
   isPartWatched,
+  lateIn,
+  lateLabel,
+  skippedBefore,
   isWatched,
   nextFile,
   nextOf,
@@ -145,9 +151,16 @@ export function ItemActions({
           : following.started
             ? "Play the next video"
             : "Play");
+  // The next episode can have come late itself, when the person had jumped ahead.
+  const late = (series ? lateIn(library, items, target) : []).filter(
+    ({ file }) => file.id !== following?.file.id,
+  );
   const stopped = stoppedIn(library, items, target);
   const resumes = stopped !== null && !isNext && canResume(player);
   // There is no button to resume on the website.
+  const seen = useSeenEpisodes(target);
+  // Nothing is left to go on with, so only watching it again is.
+  const isDone = series && !following && next?.state !== "on-disc" && late.length === 0 && !resumes;
   const isSecond = can("play") && resumes;
   const part =
     stopped && stopped.file.type === "episode" ? `${partLabel(library, stopped.file)} ` : "";
@@ -216,6 +229,37 @@ export function ItemActions({
           Mark {episodeLabel(next.episode)} as watched
         </button>
       )}
+      {late[0] && !(inShort && (nextLabel || next?.state === "on-disc" || resumes)) && (
+        <>
+          {can("play") && (
+            <button
+              className={nextLabel || next?.state === "on-disc" || resumes ? undefined : "primary"}
+              disabled={!ready}
+              onClick={() => void act.playFile(late[0]!.file)}
+            >
+              <Icon path={ICONS.play} />
+              Play {episodeLabel(late[0].episode)}
+            </button>
+          )}
+          {inShort && (
+            <button
+              aria-label={`Not interested in ${lateLabel(late)}`}
+              title="Not interested"
+              disabled={!ready}
+              onClick={() => act.passOn(target, late)}
+            >
+              <Icon path={ICONS.passOn} />
+            </button>
+          )}
+        </>
+      )}
+      {series && !inShort && <SurpriseEpisode target={target} isMain={isDone} />}
+      {isDone && inShort && seen.length > 1 && (
+        <button className="primary" onClick={() => go(surpriseHref(target))}>
+          <Icon path={ICONS.pick} />
+          Surprise episode
+        </button>
+      )}
       {toggles.map(([label, icon, on, toggle]) => (
         <button
           key={label}
@@ -242,12 +286,76 @@ export function ItemActions({
           </button>
         </div>
       )}
-      {!inShort && next && <NextNote next={next} />}
+      {!inShort && late.length > 0 && (
+        <div className="beside">
+          <p>
+            {late.length === 1
+              ? `${lateLabel(late)} is now in your library. It was missing when you watched later episodes.`
+              : `${lateLabel(late)} episodes are now in your library. They were missing when you watched later ones.`}
+          </p>
+          <button
+            aria-label={`Not interested in ${lateLabel(late)}`}
+            disabled={!ready}
+            onClick={() => act.passOn(target, late)}
+          >
+            Not interested
+          </button>
+        </div>
+      )}
+      {!inShort && next && (
+        <NextNote
+          next={next}
+          hasLate={late.length > 0}
+          isStarted={seen.length > 0}
+          skipped={skippedBefore(
+            library,
+            items,
+            target,
+            "episode" in next ? next.episode : null,
+            late,
+          )}
+        />
+      )}
     </div>
   );
 }
 
-function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
+function NextNote({
+  next,
+  isStarted,
+  skipped,
+  hasLate,
+}: {
+  next: ReturnType<typeof nextOf>;
+  isStarted: boolean;
+  /** How many episodes before the next one are here and not watched. */
+  skipped: number;
+  hasLate: boolean;
+}) {
+  const left = isStarted && skipped > 0 && (
+    <p>
+      {skipped === 1
+        ? "1 earlier episode is not watched yet, and is marked below."
+        : `${skipped} earlier episodes are not watched yet, and are marked below.`}
+    </p>
+  );
+  return (
+    <>
+      <NextText next={next} isAll={skipped === 0} hasLate={hasLate} />
+      {left}
+    </>
+  );
+}
+
+function NextText({
+  next,
+  isAll,
+  hasLate,
+}: {
+  next: ReturnType<typeof nextOf>;
+  isAll: boolean;
+  hasLate: boolean;
+}) {
   switch (next.state) {
     case "play":
       return next.gaps.length > 0 ? <p>{describeGaps(next.gaps)}</p> : null;
@@ -268,7 +376,13 @@ function NextNote({ next }: { next: ReturnType<typeof nextOf> }) {
         </p>
       );
     case "finished":
-      return <p>You have watched everything up to the last episode.</p>;
+      // What came late is still to be watched, and is named above.
+      if (hasLate) return null;
+      return isAll ? (
+        <p>You have watched all of it. Pick any episode, or let the app choose one.</p>
+      ) : (
+        <p>You have watched the last episode.</p>
+      );
     case "none":
       return null;
   }
@@ -290,12 +404,15 @@ export function FileActions({
   file,
   copies,
   name,
+  star,
 }: {
   /** The one to play. */
   file: LibraryFile;
   /** All copies of the video, when the buttons are for the video and not for this file alone. */
   copies?: readonly LibraryFile[];
   name: string;
+  /** For an episode, the series that it can be a favorite of. */
+  star?: ItemTarget | undefined;
 }) {
   const { watching, act } = useCommands();
   const watched = copies
@@ -326,6 +443,7 @@ export function FileActions({
           <Icon path={ICONS.restart} />
         </button>
       )}
+      {star && <StarButton target={star} markKey={marksOf(file).keys[0]!} name={name} />}
       <WatchedButton
         name={name}
         on={watched}
@@ -363,7 +481,32 @@ function WatchedButton({
   );
 }
 
-/** The watched button of an episode without a video, such as one on a disc. */
+/** Makes one episode a favorite. */
+function StarButton({
+  target,
+  markKey,
+  name,
+}: {
+  target: ItemTarget;
+  markKey: string;
+  name: string;
+}) {
+  const { watching, act } = useCommands();
+  const on = watching.items.get(targetKey(target))?.favoriteEpisodes[markKey] !== undefined;
+  return (
+    <button
+      aria-label={`Favorite ${name}`}
+      title="Favorite"
+      aria-pressed={on}
+      disabled={!watching.ready}
+      onClick={() => act.toggleFavoriteEpisode(target, markKey, name)}
+    >
+      <Icon path={ICONS.star} isFilled={on} />
+    </button>
+  );
+}
+
+/** The buttons of an episode without a video, such as one on a disc. */
 export function AbsentEpisodeActions({
   target,
   markKey,
@@ -377,6 +520,7 @@ export function AbsentEpisodeActions({
   const on = watching.items.get(targetKey(target))?.watched[markKey] !== undefined;
   return (
     <span className="file-actions">
+      <StarButton target={target} markKey={markKey} name={name} />
       <WatchedButton name={name} on={on} onClick={() => act.setKeyWatched(target, markKey, !on)} />
     </span>
   );

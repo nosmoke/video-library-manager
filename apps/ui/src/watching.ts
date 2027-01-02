@@ -8,6 +8,9 @@ import {
   copyKey,
   episodeKey,
   fileTitle,
+  firstTimes,
+  lateEpisodes,
+  placeTimes,
   firstCopies,
   heldEpisodes,
   inListOrder,
@@ -51,6 +54,7 @@ import { closeNotice, notify, reportFailure } from "./notices.tsx";
 import { canResume, describePlayFailure, play } from "./playback.ts";
 import {
   saveWatched,
+  setEpisodeMarks,
   setMark,
   setStop,
   setThumb,
@@ -142,9 +146,12 @@ export function localDay(date = new Date()): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
-/** Marks of a series, with those its files got before they were identified. */
+/**
+ * Marks of a series, with those its files got before they were identified, and the time when each
+ * episode was watched first.
+ */
 function watchedEpisodes(items: ProfileItems, target: string, files: readonly LibraryFile[]) {
-  const watched: Record<string, number> = { ...items.get(target)?.watched };
+  const watched = placeTimes(items.get(target));
   for (const file of files) {
     const at = items.has(`file_${file.id}`) ? videoWatchedAt(items, file) : null;
     if (at !== null && !isExtra(file.role))
@@ -236,7 +243,10 @@ export function nextVideo(
   let last = { position: -1, time: 0 };
   for (const [position, file] of order.entries()) {
     const time = watchedAt(items, file);
-    if (time !== null && time >= last.time) last = { position, time };
+    // As in a series with numbers, watching it again does not count.
+    const first = items.get(targetKey(target))?.firstWatched[copyKey(file)] ?? Infinity;
+    if (time !== null && Math.min(time, first) >= last.time)
+      last = { position, time: Math.min(time, first) };
   }
   const isNew = (file: LibraryFile) => watchedAt(items, file) === null;
   const file = order.slice(last.position + 1).find(isNew) ?? order.find(isNew);
@@ -347,13 +357,85 @@ export function partLabel(library: LibraryIndex, file: LibraryFile): string {
   );
 }
 
-export type InProgress = { target: ItemTarget; lastWatched: number } & (
-  | { next: LibraryFile; onDisc: null }
+/** An episode that came after later ones had been watched. */
+export interface Late {
+  file: LibraryFile;
+  episode: EpisodeNumber;
+  at: number;
+}
+
+/** What came late to a series, in the order of the episodes, and was not watched or passed on. */
+export function lateIn(library: LibraryIndex, items: ProfileItems, target: ItemTarget): Late[] {
+  if (!isSeries(library, target)) return [];
+  const files = filesOf(library, target);
+  const late = lateEpisodes({
+    files,
+    watched: watchedEpisodes(items, targetKey(target), files),
+    passed: items.get(targetKey(target))?.passedEpisodes ?? {},
+  });
+  return late.map(({ episode, fileId, at }) => ({
+    episode,
+    at,
+    file: files.find(({ id }) => id === fileId)!,
+  }));
+}
+
+/** What came late and is offered on Home. A series that is not followed offers nothing. */
+export const offeredLate = (library: LibraryIndex, items: ProfileItems, target: ItemTarget) =>
+  items.get(targetKey(target))?.notFollowingAt == null ? lateIn(library, items, target) : [];
+
+/** "S2 E4", or "S2 E4 and 3 more" */
+export const lateLabel = (late: readonly Late[]): string =>
+  episodeLabel(late[0]!.episode) + (late.length > 1 ? ` and ${late.length - 1} more` : "");
+
+/** How many episodes before the next one are here and not watched, without those that came late. */
+export function skippedBefore(
+  library: LibraryIndex,
+  items: ProfileItems,
+  target: ItemTarget,
+  next: EpisodeNumber | null,
+  late: readonly Late[],
+): number {
+  const files = filesOf(library, target);
+  const watched = watchedEpisodes(items, targetKey(target), files);
+  const lateKeys = new Set(late.map(({ episode }) => episodeKey(episode)));
+  const skipped = files
+    .filter(({ missing }) => !missing)
+    .flatMap(episodesOf)
+    .filter((one) => {
+      const order =
+        next &&
+        (seasonNumber(one.season) - seasonNumber(next.season) || one.episode - next.episode);
+      const isBefore = order === null || order < 0;
+      const isNew = watched[watchKey({ type: "episode", ...one })] === undefined;
+      return one.season > 0 && isBefore && isNew && !lateKeys.has(episodeKey(one));
+    });
+  return new Set(skipped.map(episodeKey)).size;
+}
+
+export type InProgress = {
+  target: ItemTarget;
+  lastWatched: number;
+  /** What came late. With `why: "late"`, the first of them is `next`. */
+  late: Late[];
+} & (
+  | {
+      next: LibraryFile;
+      onDisc: null;
+      /**
+       * `new` came after the one before it had been watched, and `late` after later ones had been.
+       * Nothing else is next then.
+       */
+      why: "next" | "new" | "late";
+    }
   /** The next episode is only on a disc. */
-  | { next: null; onDisc: EpisodeNumber }
+  | { next: null; onDisc: EpisodeNumber; why: "next" }
 );
 
-/** Series that were started and have a next episode here or on disc, the latest first. */
+/**
+ * Series that were started and have a next episode here or on disc, or one that came late. The
+ * latest first, by when something was watched or came.
+ */
 export function continueWatching(
   library: LibraryIndex,
   items: ProfileItems,
@@ -366,13 +448,43 @@ export function continueWatching(
     const watched = items.get(targetKey(target))?.watched;
     if (!watched || Object.keys(watched).length === 0) continue;
     const next = nextOf(library, items, target, discs);
-    const lastWatched = Math.max(...Object.values(watched));
+    const isFollowed = items.get(targetKey(target))?.notFollowingAt == null;
+    const allLate = offeredLate(library, items, target);
+    const video = nextFile(library, items, target, next);
+    const late = allLate.filter(({ file }) => file.id !== video?.file.id);
+    const times = Object.values(watched);
+    const lastWatched = Math.max(...times, ...late.map(({ at }) => at));
     if (next.state === "on-disc") {
-      if (next.started) found.push({ target, lastWatched, next: null, onDisc: next.episode });
+      if (next.started)
+        found.push({ target, lastWatched, late, next: null, onDisc: next.episode, why: "next" });
       continue;
     }
-    const video = nextFile(library, items, target, next);
-    if (video?.started) found.push({ target, lastWatched, next: video.file, onDisc: null });
+    if (video?.started) {
+      const own = marksOf(video.file).keys[0];
+      const cameAt = Math.min(
+        ...filesOf(library, target)
+          .filter((file) => marksOf(file).keys[0] === own)
+          .map(({ addedAt }) => addedAt),
+      );
+      const isNew =
+        isFollowed && cameAt > Math.max(...Object.values(placeTimes(items.get(targetKey(target)))));
+      found.push({
+        target,
+        lastWatched: isNew ? Math.max(lastWatched, cameAt) : lastWatched,
+        late,
+        next: video.file,
+        onDisc: null,
+        why: isNew ? "new" : "next",
+      });
+    } else if (!video && late[0])
+      found.push({
+        target,
+        lastWatched,
+        late,
+        next: late[0].file,
+        onDisc: null,
+        why: "late",
+      });
   }
   return found.toSorted((a, b) => b.lastWatched - a.lastWatched);
 }
@@ -464,6 +576,34 @@ export function commands(library: LibraryIndex, watching: Watching) {
     notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
   }
 
+  /** Stars an episode, by the key of its marks. */
+  function toggleFavoriteEpisode(target: ItemTarget, key: string, name: string): void {
+    if (!profile) return;
+    const on = itemOf(target)?.favoriteEpisodes[key] === undefined;
+    setEpisodeMarks(profile, targetKey(target), "favoriteEpisodes", {
+      [key]: on ? Date.now() : null,
+    }).catch(reportFailure(NOT_SAVED));
+    const list = `the favorite episodes of ${nameOf(target)}`;
+    notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
+  }
+
+  /** Stops offering episodes that came late. They still count as not watched. */
+  function passOn(target: ItemTarget, late: readonly Late[]): void {
+    if (!profile || late.length === 0) return;
+    const save = (at: number | null) => {
+      const keys = late.flatMap(({ file }) => marksOf(file).keys);
+      const times = Object.fromEntries(keys.map((key) => [key, at]));
+      void setEpisodeMarks(profile, targetKey(target), "passedEpisodes", times).catch(
+        reportFailure(NOT_SAVED),
+      );
+    };
+    save(Date.now());
+    notify({
+      text: `No longer offering ${nameOf(target)} ${lateLabel(late)}`,
+      actions: [{ label: "Undo", run: () => save(null) }],
+    });
+  }
+
   function toggleThumb(target: ItemTarget, thumb: Thumb): void {
     if (!profile) return;
     const before = thumbOf(itemOf(target));
@@ -549,8 +689,13 @@ export function commands(library: LibraryIndex, watching: Watching) {
         ),
       ]),
     );
+    const first: WatchedChange = new Map();
+    for (const file of at !== null ? files : []) {
+      const { target, keys } = marksOf(file);
+      first.set(target, { ...first.get(target), ...firstTimes(marks.get(target), keys) });
+    }
     return {
-      now: { profile: ref, change, byHand: byHand ? inHistory : [] },
+      now: { profile: ref, change, byHand: byHand ? inHistory : [], first },
       before: { profile: ref, change: before, byHand: byHand ? files : [] },
     };
   }
@@ -562,7 +707,10 @@ export function commands(library: LibraryIndex, watching: Watching) {
       const change: WatchedChange = new Map(a.change);
       for (const [target, times] of b.change)
         change.set(target, { ...change.get(target), ...times });
-      return { ...a, change };
+      const first: WatchedChange = new Map(a.first);
+      for (const [target, times] of b.first ?? [])
+        first.set(target, { ...first.get(target), ...times });
+      return { ...a, change, first };
     };
     return { now: join(one.now, other.now), before: join(one.before, other.before) };
   }
@@ -612,7 +760,11 @@ export function commands(library: LibraryIndex, watching: Watching) {
       change: new Map([[target, Object.fromEntries(changed.map((key) => [key, timeOf(key)]))]]),
       isKeyByHand: byHand,
     });
-    return { now: to(() => at), before: to((key) => old[key] ?? null) };
+    const first = at === null ? {} : firstTimes(viewer.items.get(target), changed);
+    return {
+      now: { ...to(() => at), first: new Map([[target, first]]) },
+      before: to((key) => old[key] ?? null),
+    };
   }
 
   /** Marks a movie or an episode that has no video here. */
@@ -735,7 +887,9 @@ export function commands(library: LibraryIndex, watching: Watching) {
     const notice = notify({ text: `Opening ${name}${from} in your player${forAll}`, stays: true });
     try {
       const everyone = [profile, ...partners.map(({ ref }) => ref)] as const;
-      const { ended } = await play({ viewers: everyone, file, local, shared, start });
+      const { target, keys } = marksOf(file);
+      const first = viewers.map((viewer) => firstTimes(viewer.items.get(target), keys));
+      const { ended } = await play({ viewers: everyone, file, local, shared, start, first });
       setTimeout(() => closeNotice(notice), 3000);
       const result = await ended.catch((error: unknown) => {
         reportFailure(NOT_SAVED)(error);
@@ -775,7 +929,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
       return;
     }
     if (isOnlyOnDisc(target)) return;
-    const found = nextFile(library, items, target, next);
+    const found = nextFile(library, items, target, next) ?? lateIn(library, items, target)[0];
     const stopped = stoppedIn(library, items, target);
     if (found) void playFile(isNextStopped(found, stopped) ? stopped!.file : found.file, fromStart);
     else if (next.state === "none" && filesOf(library, target).some(({ role }) => !isExtra(role)))
@@ -835,6 +989,8 @@ export function commands(library: LibraryIndex, watching: Watching) {
     thumbUp: (target: ItemTarget) => toggleThumb(target, "up"),
     thumbDown: (target: ItemTarget) => toggleThumb(target, "down"),
     toggleNotFollowing,
+    toggleFavoriteEpisode,
+    passOn,
     toggleWatched,
     toggleSeason,
     setKeyWatched,
