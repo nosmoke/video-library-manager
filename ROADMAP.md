@@ -223,6 +223,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - An episode that came after later ones had been watched is offered in Continue watching, until it is watched or the
   person is not interested. If there is a next episode, that one stays first. One that was here and was skipped is
   only marked on the page of the series, because a person may have skipped it on purpose.
+- Since 1.0.30, "Not watched" on the page of a series keeps the seasons, without those that were watched completely. It
+  also has episodes that are not in the library, as long as they are out, so "Only episodes I have" can narrow it
+  further. Favorites are one list from all seasons, because they are few. The seasons do not say how much is left.
 - There is no setting for watching in any order. Once a series is started, its page marks all that is not watched,
   and lists it from all seasons. "Surprise episode" chooses among the watched ones, rather favorites and those not
   seen for long.

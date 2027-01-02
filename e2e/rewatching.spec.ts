@@ -72,6 +72,48 @@ async function open(page: Page): Promise<string> {
   return library;
 }
 
+/** One series. Seasons 2 and 3 have episodes that are not in the library. */
+async function openMissing(page: Page): Promise<string> {
+  await clearDatabase();
+  const library = await openLibrary(page);
+  const all = [
+    [1, 1, "One A"], [2, 1, "Two A"], [2, 2, "Two B"], [2, 3, "Two C"], [3, 1, "Three A"],
+    [4, 1, "Four A"], [4, 2, "Four B"],
+  ] as const; // prettier-ignore
+  const files = new Map(
+    (["One A", "Two A", "Two B", "Four A"] as const).map((name) => {
+      const [season, episode] = all.find((one) => one[2] === name)!;
+      const file = fileSchema.parse({
+        rootId: "root", path: `TV/Gaps/${season}x0${episode} - ${name}.mkv`, titleId: "gaps",
+        type: "episode", season, episode, size: 1, modifiedAt: 1, fingerprint: name,
+        addedAt: START, updatedAt: 1, identifiedBy: "claude", confidence: 1, durationSeconds: 2700, height: 1080,
+      }); // prettier-ignore
+      return [`gaps-${season}-${episode}`, file] as const;
+    }),
+  );
+  const title = titleSchema.parse({
+    kind: "series", name: "Gaps", source: "tmdb", createdAt: 1, updatedAt: 1,
+  }); // prettier-ignore
+  const episodes = all.map(
+    ([season, episode, name]) =>
+    episodeInfoSchema.parse({
+      season, episode, name, airDate: name === "Four B" ? "2999-01-01" : "2015-01-01",
+    }), // prettier-ignore
+  );
+  await write({
+    ...Object.fromEntries([...files].map(([id, one]) => [`${library}/files/${id}`, one])),
+    [`${library}/profiles/first/items/title_gaps`]: {
+      watched: { s1e1: START, s2e1: START }, updatedAt: 1, syncedAt: new Date(),
+    },
+  }); // prettier-ignore
+  await fill(
+    library,
+    { titles: new Map([["gaps", title]]), files, episodes: new Map([["gaps", { episodes, updatedAt: 1 }]]) },
+    ["gaps"],
+  ); // prettier-ignore
+  return library;
+}
+
 const go = (page: Page, id: string) =>
   page.evaluate((to) => (window.location.hash = `#/${to}`), id);
 const rows = (page: Page) => page.locator(".episodes > li");
@@ -149,8 +191,8 @@ test("an episode that came late is on Home until it is watched or passed on", as
   await shot(page, "home-late", isMobile);
   await go(page, "title/late");
   await expect(page.getByText("S2 E4 is now in your library.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Season 2, 1 not watched" })).toBeVisible();
-  await page.getByRole("button", { name: "Season 2, 1 not watched" }).click();
+  await expect(page.getByRole("button", { name: "Season 2", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Season 2", exact: true }).click();
   await expect(page.locator(".unwatched .file-name")).toHaveText(["Lanterns"]);
   await shot(page, "late", isMobile);
   await fits(page);
@@ -167,24 +209,32 @@ test("an episode that came late is on Home until it is watched or passed on", as
   await expect(row).toContainText("1 of 1");
 });
 
-test("episodes that were skipped stand out, and are listed from all seasons", async ({
+test("episodes that were skipped stand out, and can be shown alone in their seasons", async ({
   page,
   isMobile,
 }) => {
   await open(page);
   await go(page, "title/order");
   await expect(page.getByText("3 earlier episodes are not watched yet")).toBeVisible();
-  await page.getByRole("button", { name: "Season 2, 2 not watched" }).click();
+  await page.getByRole("button", { name: "Season 2", exact: true }).click();
   await expect(page.locator(".unwatched .file-name")).toHaveText(["Salt", "High Water"]);
   await shot(page, "any-order", isMobile);
   await fits(page);
+  // A season is only its number, and the filter keeps the seasons that have something left.
+  const seasons = page.getByRole("group", { name: "Seasons" }).getByRole("button");
+  await expect(seasons).toHaveText(["1", "2", "3"]);
   await show(page, /^Not watched/).click();
-  await expect(rows(page).locator(".episode-number")).toHaveText([
-    "S1 E3", "S2 E2", "S2 E5", "S3 E2", "S3 E3", "S3 E4", "S3 E5",
-  ]); // prettier-ignore
+  await expect(show(page, /^Not watched/)).toHaveText("Not watched (7)");
+  await expect(seasons).toHaveText(["1", "2", "3"]);
+  await expect(rows(page).locator(".file-name")).toHaveText(["Salt", "High Water"]);
+  await rows(page).last().scrollIntoViewIfNeeded();
   await shot(page, "not-watched", isMobile);
-  await page.getByRole("button", { name: "Watched Salt" }).click();
-  await expect(rows(page)).toHaveCount(6);
+  await seasons.first().click();
+  await expect(rows(page).locator(".file-name")).toHaveText(["A Letter"]);
+  // The last one of a season takes the season out of the list, and the next one opens.
+  await page.getByRole("button", { name: "Watched A Letter" }).click();
+  await expect(seasons).toHaveText(["2", "3"]);
+  await expect(rows(page).locator(".file-name")).toHaveText(["Salt", "High Water"]);
   // Home goes on after the last one, and says nothing about those that were skipped.
   await go(page, "home");
   const row = page.getByRole("tab", { name: "Continue watching" });
@@ -229,7 +279,7 @@ test("the Windows app plays what came late and the surprise, and keeps the place
   // An old episode of a series with skipped ones does not change what is next.
   await go(page, "title/order");
   await expect(page.getByRole("button", { name: "Play next: S3 E2" })).toBeVisible();
-  await page.getByRole("button", { name: "Season 1, 1 not watched" }).click();
+  await page.getByRole("button", { name: "Season 1", exact: true }).click();
   await page.getByRole("button", { name: "Play The Pier" }).click();
   await expect(page.getByText("Marked Paper Town S1 E1 as watched")).toBeVisible();
   const first = async () => {
@@ -240,4 +290,41 @@ test("the Windows app plays what came late and the surprise, and keeps the place
   };
   await expect.poll(first).toContain("s1e1");
   await expect(page.getByRole("button", { name: "Play next: S3 E2" })).toBeVisible();
+});
+
+test("what is not watched and what is here can be chosen together", async ({ page, isMobile }) => {
+  const library = await openMissing(page);
+  await go(page, "title/gaps");
+  const seasons = page.getByRole("group", { name: "Seasons" }).getByRole("button");
+  const names = rows(page).locator(".file-name");
+  const only = page.getByRole("button", { name: "Only episodes I have" });
+  await expect(seasons).toHaveText(["1", "2", "3", "4"]);
+  // Season 1 was watched. The last episode of season 4 is not out yet.
+  await show(page, /^Not watched/).click();
+  await expect(show(page, /^Not watched/)).toHaveText("Not watched (4)");
+  await expect(seasons).toHaveText(["2", "3", "4"]);
+  await seasons.nth(0).click();
+  await expect(names).toHaveText(["Two B", "Two C"]);
+  await seasons.nth(2).click();
+  await expect(names).toHaveText(["Four A"]);
+  await seasons.nth(0).click();
+  await only.click();
+  await expect(show(page, /^Not watched/)).toHaveText("Not watched (2)");
+  await expect(seasons).toHaveText(["2", "4"]);
+  await expect(names).toHaveText(["Two B"]);
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await shot(page, "both-filters", isMobile);
+  await fits(page);
+  await show(page, /^All episodes/).click();
+  await expect(seasons).toHaveText(["1", "2", "4"]);
+  await expect(names).toHaveText(["Two A", "Two B"]);
+
+  await write({
+    [`${library}/profiles/first/items/title_gaps`]: {
+      watched: { s1e1: START, s2e1: START, s2e2: START, s4e1: START }, updatedAt: 2, syncedAt: new Date(),
+    },
+  }); // prettier-ignore
+  await show(page, /^Not watched/).click();
+  await expect(page.getByText("You have watched everything that is here.")).toBeVisible();
+  await expect(seasons).toHaveCount(0);
 });

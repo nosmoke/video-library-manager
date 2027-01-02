@@ -650,6 +650,7 @@ function FileRow({
   );
 }
 
+const NOT_OUT = "Not out yet";
 const NOT_WATCHED: Fact = { text: "Not watched", isStrong: true };
 
 const classes = (all: Record<string, boolean>): string | undefined =>
@@ -746,7 +747,7 @@ function Series({
   const isPartial = episodes.some(isHere) && !episodes.every(isHere);
   const onlyOwned = useOnlyOwned() && isPartial;
   const wanted = useWantedEpisode(route);
-  const seasons = onlyOwned
+  const owned = onlyOwned
     ? view.seasons.filter(
         (each) =>
           each.extras.length > 0 ||
@@ -766,7 +767,7 @@ function Series({
     if (episode.files.length > 0) return null;
     if (ignored.has(episodeKey(episode))) return IGNORED;
     const isLater = notOut.has(episodeKey(episode)) || (episode.info?.airDate ?? "") > today;
-    return isLater ? "Not out yet" : isOnDisc(episode) ? "On disc" : NOT_HERE;
+    return isLater ? NOT_OUT : isOnDisc(episode) ? "On disc" : NOT_HERE;
   };
   const markKeyOf = (episode: SeriesEpisode) => {
     const why = absence(episode);
@@ -798,18 +799,27 @@ function Series({
     key != null && own?.favoriteEpisodes[key] !== undefined;
   const isStarred = (episode: SeriesEpisode) =>
     isFavorite(episode.files[0] ? marksOf(episode.files[0]).keys[0] : markKeyOf(episode));
-  const listed = {
-    unwatched: {
-      episodes: episodes.filter(marks.isUnwatched),
-      files: view.unplaced.filter(isFileUnwatched),
-    },
-    favorites: {
-      episodes: episodes.filter(isStarred),
-      files: view.unplaced.filter((file) => isFavorite(marksOf(file).keys[0])),
-    },
+  const favorites = {
+    episodes: episodes.filter(isStarred),
+    files: view.unplaced.filter((file) => isFavorite(marksOf(file).keys[0])),
   };
-  const countOf = (one: { episodes: unknown[]; files: unknown[] }) =>
-    one.episodes.length + one.files.length;
+  const favoriteCount = favorites.episodes.length + favorites.files.length;
+  // Also those that are not in the library, unless they cannot be watched anywhere yet.
+  const isLeft = (episode: SeriesEpisode) => {
+    const why = absence(episode);
+    return seenAt(episode) === null && why !== IGNORED && why !== NOT_OUT;
+  };
+  const left = {
+    seasons: view.seasons
+      .map((each) => ({
+        ...each,
+        episodes: each.episodes.filter((one) => isLeft(one) && (!onlyOwned || isHere(one))),
+        extras: [],
+      }))
+      .filter((each) => each.episodes.length > 0),
+    files: view.unplaced.filter((file) => videoWatchedAt(items, file) === null),
+  };
+  const leftCount = left.seasons.reduce((sum, each) => sum + each.episodes.length, left.files.length); // prettier-ignore
   const asked = route.query.get("show");
   // A search leads to an episode in its season.
   const isSearched = route.query.has("episode") || route.query.has("file");
@@ -834,23 +844,29 @@ function Series({
       isUnwatched={isFileUnwatched(file)}
     />
   );
+  const seasons = show === "unwatched" ? left.seasons : owned;
+  const unplaced = show === "unwatched" ? left.files : view.unplaced;
   const chosen = route.query.get("season");
   const season =
     seasons.find((each) => each.episodes.some(wanted.isEpisode)) ??
     seasons.find((each) => String(each.season) === chosen) ??
+    // Once all of a season is watched, the next one that is not.
+    (show === "unwatched" && chosen !== null
+      ? seasons.find((each) => each.season > Number(chosen))
+      : undefined) ??
     // Without a choice, the first season there is something of.
     seasons.find((each) => each.episodes.some((episode) => episode.files.length > 0)) ??
     seasons[0];
   return (
     <>
-      {(isStarted || countOf(listed.favorites) > 0) && (
+      {(isStarted || favoriteCount > 0 || show !== "all") && (
         <div className="chips seasons" role="group" aria-label="Show">
           <span aria-hidden="true">Show</span>
           {(
             [
               ["all", byYear ? "All videos" : "All episodes"],
-              ["unwatched", `Not watched (${countOf(listed.unwatched)})`],
-              ["favorites", `Favorites (${countOf(listed.favorites)})`],
+              ["unwatched", `Not watched (${leftCount})`],
+              ["favorites", `Favorites (${favoriteCount})`],
             ] as const
           ).map(([id, label]) => (
             <button key={id} aria-pressed={show === id} onClick={() => openShow(id)}>
@@ -859,18 +875,12 @@ function Series({
           ))}
         </div>
       )}
-      {show !== "all" && (
+      {show === "favorites" && (
         <section className="file-list">
-          <h2>{show === "unwatched" ? "Not watched" : "Favorite episodes"}</h2>
-          {countOf(listed[show]) === 0 && (
-            <p>
-              {show === "unwatched"
-                ? "You have watched everything that is here."
-                : "Press the star beside an episode, and it is listed here."}
-            </p>
-          )}
+          <h2>Favorite episodes</h2>
+          {favoriteCount === 0 && <p>Press the star beside an episode, and it is listed here.</p>}
           <ol className="episodes">
-            {listed[show].episodes.map((episode) => (
+            {favorites.episodes.map((episode) => (
               <Episode
                 key={episodeKey(episode)}
                 episode={episode}
@@ -884,30 +894,27 @@ function Series({
                 isApart
               />
             ))}
-            {listed[show].files.map(unplacedRow)}
+            {favorites.files.map(unplacedRow)}
           </ol>
         </section>
       )}
-      {show === "all" && isPartial && (
+      {show !== "favorites" && isPartial && (
         <div className="chips seasons">
           <button aria-pressed={onlyOwned} onClick={toggleOnlyOwned}>
             Only {byYear ? "videos" : "episodes"} I have
           </button>
         </div>
       )}
-      {show === "all" && seasons.length > 1 && (
+      {show === "unwatched" && leftCount === 0 && (
+        <p>You have watched everything that is {onlyOwned ? "here" : "out"}.</p>
+      )}
+      {show !== "favorites" && seasons.length > 1 && (
         <div className="chips seasons" role="group" aria-label={byYear ? "Years" : "Seasons"}>
           <span aria-hidden="true">{byYear ? "Year" : "Season"}</span>
           {seasons.map((each) => (
             <button
               key={each.season}
-              aria-label={[
-                seasonName(each, byYear !== null),
-                each.episodes.some(marks.isUnwatched) &&
-                  `${each.episodes.filter(marks.isUnwatched).length} not watched`,
-              ]
-                .filter(Boolean)
-                .join(", ")}
+              aria-label={seasonName(each, byYear !== null)}
               aria-pressed={each === season}
               onClick={() => {
                 const query = withoutEpisode(route.query);
@@ -916,14 +923,11 @@ function Series({
               }}
             >
               {shortSeasonName(each)}
-              {each.episodes.some(marks.isUnwatched) && (
-                <span className="left">{each.episodes.filter(marks.isUnwatched).length} left</span>
-              )}
             </button>
           ))}
         </div>
       )}
-      {show === "all" && season && (
+      {show !== "favorites" && season && (
         <Season
           target={item.target}
           seriesNames={names}
@@ -934,16 +938,17 @@ function Series({
           isOnDisc={isOnDisc(season)}
           marks={marks}
           onlyOwned={onlyOwned}
+          onlyUnwatched={show === "unwatched"}
           isYear={byYear !== null}
           hasLinks={!isLimited}
           wanted={wanted}
         />
       )}
-      {show === "all" && view.unplaced.length > 0 && (
+      {show !== "favorites" && unplaced.length > 0 && (
         <FileList
           title={!isWeb ? "Episode not known" : view.seasons.length > 0 ? "Other videos" : "Videos"}
         >
-          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map(unplacedRow)}
+          {(isWeb ? inListOrder(unplaced, names) : unplaced).map(unplacedRow)}
         </FileList>
       )}
       <YoutubeTrailer
@@ -983,6 +988,7 @@ function Season({
   isDismissed,
   isOnDisc,
   onlyOwned,
+  onlyUnwatched,
   isYear,
   marks,
   hasLinks,
@@ -1000,6 +1006,8 @@ function Season({
   /** Whether a DVD or Blu-ray has this season. */
   isOnDisc: boolean;
   onlyOwned: boolean;
+  /** Whether the season has only the episodes that were not watched. */
+  onlyUnwatched: boolean;
   /** These are the videos of one year, which have no numbers. */
   isYear: boolean;
   marks: EpisodeMarks;
@@ -1033,7 +1041,11 @@ function Season({
           />
           {name}{" "}
           <small>
-            {owned === out.length ? plural(owned, what) : `${owned} of ${plural(out.length, what)}`}
+            {onlyUnwatched
+              ? `${season.episodes.length} not watched`
+              : owned === out.length
+                ? plural(owned, what)
+                : `${owned} of ${plural(out.length, what)}`}
           </small>
         </h2>
         <SeasonActions season={part} />

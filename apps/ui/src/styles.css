@@ -1031,20 +1031,9 @@ select {
 .file-list > * > .unwatched {
   border-color: var(--high);
 }
-.unwatched > .facts .strong:last-child,
-.seasons .left {
+.unwatched > .facts .strong:last-child {
   color: var(--on-accent);
   background: var(--accent);
-}
-.seasons .left {
-  padding: 0 0.5rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  border-radius: 10px;
-}
-.seasons [aria-pressed="true"] .left {
-  color: var(--accent);
-  background: var(--on-accent);
 }
 /* Without its season, the number is longer, such as "S12 E24". */
 .file-list .episodes > .apart:has(> .episode-number) {
