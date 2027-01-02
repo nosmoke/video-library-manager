@@ -166,6 +166,11 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   original name that was only written in Latin letters does not count.
 - Names and headings use Archivo, and Heebo for Hebrew since 0.9.51. Both come with the app, because Windows
   can mix two of its own fonts in one very bold Hebrew word.
+- Since 1.0.20, pressing the poster on the page of a title fills the window with it, as large as it fits, and
+  pressing again returns to the page. Esc and Back do that too. In a wide window most titles show a wide picture
+  there and no poster, so that picture opens, without the words over it. Albums, performers, discs and film
+  series have it too. Tab reaches the picture, and the arrow keys pass it by, so that they still start at the
+  buttons.
 - A page takes its colors from the posters or still images on it, worked out on the device and never
   saved. One in black and white, or that cannot be read, gets a color from its name. The sections of
   the menu have fixed colors, and the pages for managing the library stay gray there. Text always

@@ -11,6 +11,7 @@ import {
   type Song,
 } from "@vlm/core";
 import { useMemo, type ReactNode } from "react";
+import { PagePoster } from "./full-picture.tsx";
 import { useCatalog, useRecord } from "./catalog.ts";
 import { PageLink } from "./categories.tsx";
 import { AUDIO_ONLY, Facts } from "./facts.tsx";
@@ -120,7 +121,7 @@ function Page({
   return (
     <article className="title-page">
       <header className="hero shape-square">
-        <Poster item={pictureOf(group)} large />
+        <PagePoster item={pictureOf(group)} />
         <div>
           <h1 dir="auto">{group.name}</h1>
           <Facts facts={facts} />

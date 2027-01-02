@@ -60,6 +60,8 @@ function choicesIn(area: Element | null): HTMLElement[] {
       element.tabIndex >= 0 &&
       !element.matches(":disabled") &&
       !element.closest("[inert]") &&
+      // It lies behind or beside the other buttons, and would be in the way. Tab goes to it.
+      !element.matches(".open-picture") &&
       element.checkVisibility({ visibilityProperty: true }),
   );
 }

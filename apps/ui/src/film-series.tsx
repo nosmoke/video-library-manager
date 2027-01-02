@@ -1,6 +1,7 @@
 /** The page of a film series, and the dialog that corrects which one a movie belongs to. */
 import { isOut, normalizeName, type FilmSeries, type Item } from "@vlm/core";
 import { useMemo, useState } from "react";
+import { PagePoster } from "./full-picture.tsx";
 import { PageLink } from "./categories.tsx";
 import { useCatalog } from "./catalog.ts";
 import { Dialog } from "./dialog.tsx";
@@ -13,7 +14,7 @@ import { LibraryStatus } from "./library-status.tsx";
 import { reportFailure } from "./notices.tsx";
 import { OtherMovies } from "./releases.tsx";
 import { usePosterColors } from "./page-colors.ts";
-import { Poster, filmSeriesPoster, yearsOf } from "./poster.tsx";
+import { filmSeriesPoster, yearsOf } from "./poster.tsx";
 import { href, type Route } from "./route.ts";
 import { plural } from "./text.ts";
 import { localDay } from "./watching.ts";
@@ -45,7 +46,7 @@ export function FilmSeriesPage({ route }: { route: Route }) {
   return (
     <article className="title-page film-series">
       <header className="hero">
-        <Poster item={filmSeriesPoster(series)} large />
+        <PagePoster item={filmSeriesPoster(series)} />
         <div>
           <h1 dir="auto">{series.name}</h1>
           <Facts

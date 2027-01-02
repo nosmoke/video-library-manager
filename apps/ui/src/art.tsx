@@ -1,6 +1,7 @@
 /** The artwork of one title, large enough to fill the window. */
 import { useEffect, useState, type CSSProperties } from "react";
 import { COLUMNS, LINES, bestPart, interest } from "./focus.ts";
+import { OpenPicture } from "./full-picture.tsx";
 import { readable, useColorsOf } from "./page-colors.ts";
 import { artAddress, posterAddress } from "./picture-address.ts";
 import { Poster, type Pictured } from "./poster.tsx";
@@ -65,18 +66,38 @@ export function prepareArt(items: readonly (WithArt | undefined)[], isPhone: boo
   }
 }
 
-/** `isMain` for the one that becomes a poster on the way to another page. See zoom.ts. */
-export function Art({ item, isMain = true }: { item: WithArt; isMain?: boolean }) {
+/**
+ * `isMain` for the one that becomes a poster on the way to another page. See zoom.ts. With `canOpen`,
+ * pressing a wide picture shows all of it.
+ */
+export function Art({
+  item,
+  isMain = true,
+  canOpen = false,
+}: {
+  item: WithArt;
+  isMain?: boolean;
+  canOpen?: boolean;
+}) {
   const [failed, setFailed] = useState<string | null>(null);
   const isPhone = useIsPhone();
   const path = showsArt(item, isPhone) && item.artPath !== failed ? item.artPath : null;
   return path ? (
-    <WideArt
-      key={path}
-      path={path}
-      mark={isMain ? item.key : undefined}
-      onError={() => setFailed(path)}
-    />
+    <>
+      <WideArt
+        key={path}
+        path={path}
+        mark={isMain ? item.key : undefined}
+        onError={() => setFailed(path)}
+      />
+      {canOpen && (
+        <OpenPicture
+          name={item.name}
+          first={artAddress(path, "medium")!}
+          full={artAddress(path, "original")}
+        />
+      )}
+    </>
   ) : (
     <PosterArt item={item} mark={isMain ? item.key : undefined} />
   );
