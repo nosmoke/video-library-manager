@@ -1,5 +1,6 @@
 /** The first page of every start: who is watching? There is no way around it into the library. */
 import { useRef, useState } from "react";
+import { openFirstPage } from "./first-page.tsx";
 import { ICONS } from "./icons.ts";
 import { Logo } from "./logo.tsx";
 import { showOverlay } from "./overlay.ts";
@@ -27,6 +28,8 @@ export function ChooseProfile({ uid }: { uid: string }) {
   function enter(id: string, partnerIds?: string[]) {
     // A key may have asked for a panel that has no place here.
     showOverlay(null);
+    const profile = profiles.find((each) => each.id === id);
+    if (profile) openFirstPage(uid, profile);
     choose(id, partnerIds);
   }
   function startPicking() {

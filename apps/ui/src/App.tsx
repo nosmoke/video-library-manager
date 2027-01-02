@@ -13,6 +13,7 @@ import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { stopEditing, useEditing, useEditingEnds, whenEditing } from "./editing.ts";
 import { toggleEditButtons } from "./editing-parts.tsx";
+import { useLastOpened } from "./first-page.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
@@ -54,7 +55,9 @@ export function App() {
 
   const overlay = useOverlay();
   const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
-  const hasChosen = useChosenProfile(uid) !== null;
+  const chosen = useChosenProfile(uid);
+  const hasChosen = chosen !== null;
+  useLastOpened(uid, chosen, page.id);
   const isOpen = uid !== null && hasChosen;
   const editing = useEditing();
   useEditingEnds();
