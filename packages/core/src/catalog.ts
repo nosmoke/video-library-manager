@@ -32,6 +32,13 @@ export interface Physical {
   minutes: number | null;
 }
 
+/** What is known about all purchases of one title on YouTube together; see purchases.ts. */
+export interface Purchased {
+  /** The videos on YouTube, the one to play first. */
+  videos: string[];
+  minutes: number | null;
+}
+
 export interface CatalogFile extends FileEntry {
   id: string;
 }
@@ -88,12 +95,14 @@ export interface Item {
   stillFrom: string | null;
   /** When that image last changed, or 0. A device may have kept an older one. */
   stillChangedAt: number;
-  /** True when it is there as a video or on a disc, and not only with extras. */
+  /** True when it is there as a video or on a disc or was bought, and not only with extras. */
   owned: boolean;
   /** True when the movie, episode or video itself is there as a file, so that it can be played. */
   hasVideo: boolean;
   /** Its DVDs and Blu-rays. Null when there are none. */
   physical: Physical | null;
+  /** What the person bought of it on YouTube. Null when nothing. */
+  purchased: Purchased | null;
   /** When its newest video came, by the dates of the files; see cameAt. */
   addedAt: number;
   /** Of the longest copy. For a series this is null. */
@@ -141,8 +150,18 @@ export const videosIn = ({
 }: Pick<Item, "kind" | "isWeb" | "unnumbered">) => (isWeb || kind !== "series" ? unnumbered : 0);
 
 /** Whether a person has it only as a DVD or Blu-ray, so that the app cannot play it. */
-export const isDiscOnly = ({ physical, hasVideo }: Pick<Item, "physical" | "hasVideo">): boolean =>
-  physical !== null && !hasVideo;
+export const isDiscOnly = ({
+  physical,
+  hasVideo,
+  purchased,
+}: Pick<Item, "physical" | "hasVideo" | "purchased">): boolean =>
+  physical !== null && !hasVideo && !purchased;
+
+/** Whether it plays only on YouTube, where the person bought it. */
+export const isPurchaseOnly = ({
+  hasVideo,
+  purchased,
+}: Pick<Item, "hasVideo" | "purchased">): boolean => purchased !== null && !hasVideo;
 
 /** "The Harbor" is found under H. */
 export const withoutArticle = (name: string): string => name.replace(/^(the|an?)\s+(?=\S)/i, "");
@@ -204,6 +223,7 @@ function fileItem(file: CatalogFile): Item {
     owned: true,
     hasVideo: true,
     physical: null,
+    purchased: null,
     addedAt: cameAt(file),
     durationSeconds: file.durationSeconds,
     height: file.height,
@@ -231,6 +251,7 @@ function titleItem(
   title: TitleEntry,
   files: CatalogFile[],
   physical: Physical | null,
+  purchased: Purchased | null,
   omdb: OmdbFacts | null,
   songAlbum: SongAlbum | undefined,
   youtubeTrailers: readonly string[],
@@ -282,18 +303,17 @@ function titleItem(
     tmdb: title.tmdb,
     stillFrom: title.picture?.state === "none" ? null : stillFileOf(files),
     stillChangedAt: title.picture?.changedAt ?? 0,
-    owned: main.length > 0 || physical !== null,
+    owned: main.length > 0 || physical !== null || purchased !== null,
     hasVideo: main.length > 0,
     physical,
+    purchased,
     addedAt: largest((main.length > 0 ? main : files).map(cameAt)) ?? title.addedAt,
     durationSeconds:
       isSeries || isGrouped
         ? null
         : main.length > 0
           ? largest(main.map((file) => file.durationSeconds))
-          : physical?.minutes
-            ? physical.minutes * 60
-            : null,
+          : (purchased?.minutes ?? physical?.minutes ?? 0) * 60 || null,
     height: largest(main.map((file) => file.height)),
     hdr: HDR_KINDS.findLast((kind) => main.some(({ hdr }) => hdr === kind)) ?? null,
     audio: allTracks(main.map((file) => file.audio)),
@@ -338,10 +358,12 @@ export function buildCatalog(
   /** Those that the person knows; see shownName. */
   languages: readonly string[] = DEFAULT_LANGUAGES,
   now = Date.now(),
+  /** What was bought of each title; see purchasedTitles. */
+  purchased: ReadonlyMap<string, Purchased> = new Map(),
 ): Catalog {
   // An ignored movie is there too, so it is not missing.
   const held = new Set<string>();
-  for (const id of physical.keys()) {
+  for (const id of [...physical.keys(), ...purchased.keys()]) {
     const tmdb = titles.get(id)?.tmdb;
     if (tmdb) held.add(tmdb);
   }
@@ -379,6 +401,7 @@ export function buildCatalog(
           title,
           own ?? [],
           physical.get(id) ?? null,
+          purchased.get(id) ?? null,
           factsFor(title, omdb.get(id)),
           songAlbums.get(id),
           trailersFor(title, trailers.get(id), now),

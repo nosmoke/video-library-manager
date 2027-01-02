@@ -736,6 +736,7 @@ test("what is only on disc gets a page, without asking Claude", async () => {
       ["doubtful", disc("m22", "several")],
       ["unknown", disc(null)],
     ]),
+    purchases: new Map([["yt:aaaaaaaaaaa", disc("m20")]]),
     answers: new Map(),
   });
   runner.connect(backend);

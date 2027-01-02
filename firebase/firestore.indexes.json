@@ -18,6 +18,7 @@
     { "collectionGroup": "index", "fieldPath": "trailers", "indexes": [] },
     { "collectionGroup": "discs", "fieldPath": "discs", "indexes": [] },
     { "collectionGroup": "discs", "fieldPath": "answers", "indexes": [] },
+    { "collectionGroup": "discs", "fieldPath": "purchases", "indexes": [] },
     { "collectionGroup": "settings", "fieldPath": "files", "indexes": [] },
     { "collectionGroup": "settings", "fieldPath": "folders", "indexes": [] },
     { "collectionGroup": "thumbnails", "fieldPath": "image", "indexes": [] },

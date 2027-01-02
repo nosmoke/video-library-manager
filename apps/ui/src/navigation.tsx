@@ -18,6 +18,7 @@ import { ICONS } from "./icons.ts";
 import { SettingsPage, ThisPcPage } from "./pages.tsx";
 import { AlbumPage, PerformerPage } from "./music-pages.tsx";
 import { PickPage } from "./pick-page.tsx";
+import { PurchasePage, PurchasesPage } from "./purchases-page.tsx";
 import { can } from "./platform.ts";
 import { MissingPage } from "./releases.tsx";
 import type { Route } from "./route.ts";
@@ -195,6 +196,13 @@ const ALL_PAGES: Page[] = [
     render: () => <ThisPcPage />,
   },
   {
+    id: "purchases",
+    label: "YouTube purchases",
+    manages: true,
+    icon: "M3 6h18v12H3zM10 9v6l5-3z",
+    render: () => <PurchasesPage />,
+  },
+  {
     id: "backup",
     label: "Backup",
     manages: true,
@@ -235,6 +243,11 @@ const HIDDEN_PAGES: Record<string, Page["render"]> = {
   performer: ({ route }) => <PerformerPage route={route} />,
   films: ({ route }) => <FilmSeriesPage route={route} />,
   disc: ({ route }) => <DiscPage key={route.id} route={route} />,
+  purchase: ({ route }) => (
+    <WhileEditing>
+      <PurchasePage key={route.id} route={route} />
+    </WhileEditing>
+  ),
   ...(can("dvd-profiler") && {
     "dvd-profiler": () => (
       <WhileEditing>

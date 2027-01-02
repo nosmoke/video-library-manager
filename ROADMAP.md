@@ -446,6 +446,19 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   year and the length fit and the package names no more movies. A disc with only extras is under its own
   name in Discs. Another year is accepted when it is at most two away and the length is the same.
 - A box set whose parts are listed counts as its parts.
+- Since 1.0.24, movies that were bought on YouTube are in the library, with a button that opens them there.
+  The [YouTube Data API](https://developers.google.com/youtube/v3/docs) has nothing about purchases, as read in
+  January 2027, so the person pastes the source of the page that lists them, and again after buying
+  something. Only names, years, lengths and the IDs of the videos are kept. That page has codes of the session,
+  and it is read on the device alone.
+- Only the page of purchases is read, because other pages of the store look the same and list what was not
+  bought. YouTube puts rented movies on it too. What a new list lacks stays, unless the person ticks a box.
+- A purchase finds its movie as a disc does, and has the same "To check". YouTube has the wrong year for some.
+  A video file comes before a purchase, because YouTube plays
+  [no HD in most browsers](https://support.google.com/youtube/answer/78358). The app cannot see what is watched
+  there, so the message after opening one has a button to mark it. Series and a single link are not read yet.
+- Movies Anywhere is left out: its [terms](https://moviesanywhere.com/terms-of-use) forbid collecting the list with
+  a script, and it is only for people who live in the United States.
 - Search lists the episodes that have the typed name above the titles, and each opens its series at that
   episode. Only what is here is listed, as a file or on a disc. The name of a series alone does not list its
   episodes. When a title has the typed name, fewer episodes are shown, so that its poster stays in view.
