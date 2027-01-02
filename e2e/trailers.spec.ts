@@ -74,8 +74,9 @@ test.beforeEach(async ({ page }) => {
 
 const player = (page: Page) => page.getByRole("dialog", { name: /^Trailer of/ });
 const inside = (page: Page) => page.frames().find((frame) => frame.url().includes("youtube"))!;
-const heard = (page: Page) =>
-  inside(page).evaluate(() => (window as unknown as { heard: string[] }).heard);
+/** Nothing while the frame of the player has not loaded, which can be after its dialog is shown. */
+const heard = async (page: Page) =>
+  (await inside(page)?.evaluate(() => (window as unknown as { heard?: string[] }).heard)) ?? [];
 const play = async (page: Page) => {
   await page.getByRole("button", { name: "Play Trailer", exact: true }).click();
   await expect(player(page)).toBeVisible();
