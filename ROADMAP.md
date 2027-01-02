@@ -183,6 +183,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Home and the sections open in full screen, one title at a time. "All" zooms out to the wall of posters,
   which has the search, filters and sorting. An address with filters opens the wall. Every page is in
   one menu, and there is no bar at the side.
+- Since 1.0.27, the menu fades in and out, and the name of a chosen page moves to its place in the top bar. The
+  next page is drawn before the menu starts to leave, so that the movement does not wait for it. A phone
+  without room for the name there only fades. Nothing moves for a person who wants less motion.
 - Each section starts with what is in the library. Titles known only from a trailer or another extra are
   in Trailers and in search, marked as not in the library, and a filter shows them in Movies too.
 - Several values of one filter show what fits any of them. Since 0.9.59, genres differ: a title must have
@@ -266,6 +269,11 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   A key, a click, a touch, scrolling and another page are use, and so is a video that plays, in a player that the
   app opened or as a trailer. Moving the mouse alone is not. Logging out leads to the page that asks who is watching,
   and from there to the first page of the profile. It also ends editing and watching together. The Google account stays signed in, and scans go on.
+- Since 1.0.28, the Windows app has a screen saver: wide pictures of movies and series in the library, with the time
+  and the name. It starts after 1 hour in which nobody touched the PC and no program played a video. The Settings
+  change that time for each PC, turn it off, and show it at once. It covers the window of the app and not the whole
+  PC, and does not keep the screen from turning off. Any key, click or move of the mouse ends it and does nothing else. Logging out goes
+  on below it, and it has only what the profile may see, or what all profiles may see when none is chosen.
 - Since 1.0.5, the wall behind that page has the posters of the profile under the keys or the mouse: what it is in
   the middle of, what it watched last, and titles of the same genres. Only movies and series with a poster from
   the web, and nothing that its limits or hidden categories leave out. A profile without enough of them has the
