@@ -18,9 +18,11 @@ import {
   seasonNumber,
   seriesView,
   episodeName,
+  marksOf,
   targetKey,
   videoFinder,
   videoName,
+  videoWatchedAt,
   videosByYear,
   videosIn,
   watchKey,
@@ -70,7 +72,7 @@ import { musicHref } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { OmdbPlot, ScoreList, Success } from "./scores.tsx";
 import { Icon, useIsPhone } from "./shell.tsx";
-import { fileName, itemName, localDay } from "./watching.ts";
+import { episodeLabel, fileName, itemName, localDay, useWatching } from "./watching.ts";
 import {
   AbsentEpisodeActions,
   FileActions,
@@ -403,6 +405,9 @@ function MoveButtons({ item }: { item: Item }) {
     ));
 }
 
+const IGNORED = "Ignored";
+const NOT_HERE = "Not in your library";
+
 /** When a song came out, and on which album. */
 function SongFacts({ item, song }: { item: Item; song: Song | null | undefined }) {
   const released = song?.released;
@@ -605,6 +610,8 @@ function FileRow({
   kind = null,
   date = null,
   isWanted = false,
+  series,
+  isUnwatched = false,
 }: {
   file: CatalogFile;
   name: string;
@@ -613,6 +620,10 @@ function FileRow({
   date?: string | null;
   /** Whether a search led here. */
   isWanted?: boolean;
+  /** The series of which this is an episode without a number. */
+  series?: ItemTarget;
+  /** Whether it stands out, because others of the series were watched. */
+  isUnwatched?: boolean;
 }) {
   const facts = [
     kind && { text: kind, isStrong: true },
@@ -620,19 +631,38 @@ function FileRow({
     isAudioFile(file.path) && AUDIO_ONLY,
     file.durationSeconds && formatDuration(file.durationSeconds),
     describeQuality(file),
+    isUnwatched && NOT_WATCHED,
   ];
   return (
-    <li className={isWanted ? "wanted" : undefined}>
+    <li className={classes({ wanted: isWanted, unwatched: isUnwatched })}>
       <Choose files={[file]} name={name} />
       <span className="file-name" dir="auto">
         {name}
       </span>
       <Facts facts={facts} />
-      <FileActions file={file} name={name} />
+      <FileActions file={file} name={name} star={series} />
       <Tracks file={file} />
       <FilePath path={file.path} />
     </li>
   );
+}
+
+const NOT_WATCHED: Fact = { text: "Not watched", isStrong: true };
+
+const classes = (all: Record<string, boolean>): string | undefined =>
+  Object.keys(all)
+    .filter((name) => all[name])
+    .join(" ") || undefined;
+
+/** Which episodes of a series are listed. */
+type Show = "all" | "unwatched" | "favorites";
+
+/** What the profile has done with the episodes of a series. */
+interface EpisodeMarks {
+  /** When an episode was last watched, or null. */
+  seenAt: (episode: SeriesEpisode) => number | null;
+  /** Whether it is here or on a disc, not watched, and others of the series are. */
+  isUnwatched: (episode: SeriesEpisode) => boolean;
 }
 
 /** Extras count too, because they would otherwise be hidden with their episode. */
@@ -720,6 +750,87 @@ function Series({
           each.episodes.some((one) => isHere(one) || wanted.isEpisode(one)),
       )
     : view.seasons;
+  const { items } = useWatching();
+  const own = items.get(targetKey(item.target));
+  const today = localDay();
+  const isOnDisc = ({ season }: { season: number }) => physical?.seasons.includes(season) ?? false;
+  // All other episodes that are out can be marked too when the series has no videos, or a disc that
+  // does not say which seasons it has.
+  const canMarkAbsent =
+    byYear === null &&
+    (!files.some((file) => !isExtra(file.role)) || physical?.seasons.length === 0);
+  const absence = (episode: SeriesEpisode) => {
+    if (episode.files.length > 0) return null;
+    if (ignored.has(episodeKey(episode))) return IGNORED;
+    const isLater = notOut.has(episodeKey(episode)) || (episode.info?.airDate ?? "") > today;
+    return isLater ? "Not out yet" : isOnDisc(episode) ? "On disc" : NOT_HERE;
+  };
+  const markKeyOf = (episode: SeriesEpisode) => {
+    const why = absence(episode);
+    // The numbers of a year are only places in the list.
+    const canMark = byYear === null && (why === "On disc" || (canMarkAbsent && why === NOT_HERE));
+    return canMark
+      ? watchKey({ type: "episode", season: episode.season, episode: episode.episode })
+      : null;
+  };
+  const seenAt = (episode: SeriesEpisode): number | null => {
+    const key = watchKey({ type: "episode", season: episode.season, episode: episode.episode });
+    const times = episode.files.flatMap((file) => videoWatchedAt(items, file) ?? []);
+    if (byYear === null && own?.watched[key] !== undefined) times.push(own.watched[key]);
+    return times.length > 0 ? Math.max(...times) : null;
+  };
+  const isStarted =
+    episodes.some((one) => seenAt(one) !== null) ||
+    view.unplaced.some((file) => videoWatchedAt(items, file) !== null);
+  const marks: EpisodeMarks = {
+    seenAt,
+    isUnwatched: (episode) =>
+      isStarted &&
+      seenAt(episode) === null &&
+      (episode.files.some(({ missing }) => !missing) || absence(episode) === "On disc"),
+  };
+  const isFileUnwatched = (file: CatalogFile) =>
+    isStarted && !file.missing && videoWatchedAt(items, file) === null;
+  const isFavorite = (key: string | null | undefined) =>
+    key != null && own?.favoriteEpisodes[key] !== undefined;
+  const isStarred = (episode: SeriesEpisode) =>
+    isFavorite(episode.files[0] ? marksOf(episode.files[0]).keys[0] : markKeyOf(episode));
+  const listed = {
+    unwatched: {
+      episodes: episodes.filter(marks.isUnwatched),
+      files: view.unplaced.filter(isFileUnwatched),
+    },
+    favorites: {
+      episodes: episodes.filter(isStarred),
+      files: view.unplaced.filter((file) => isFavorite(marksOf(file).keys[0])),
+    },
+  };
+  const countOf = (one: { episodes: unknown[]; files: unknown[] }) =>
+    one.episodes.length + one.files.length;
+  const asked = route.query.get("show");
+  // A search leads to an episode in its season.
+  const isSearched = route.query.has("episode") || route.query.has("file");
+  const show: Show =
+    !isSearched && (asked === "unwatched" || asked === "favorites") ? asked : "all";
+  const openShow = (next: Show) => {
+    const query = withoutEpisode(route.query);
+    if (next === "all") query.delete("show");
+    else query.set("show", next);
+    replace(href("title", route.id, query));
+  };
+  const nameOfFile = (file: CatalogFile) =>
+    find?.(file.path)?.name ?? (isWeb ? videoName(file.path, names) : fileTitle(file.path));
+  const unplacedRow = (file: CatalogFile) => (
+    <FileRow
+      key={file.id}
+      file={file}
+      name={nameOfFile(file)}
+      date={find?.(file.path)?.date ?? (isWeb ? dateInName(file.path) : null)}
+      isWanted={wanted.isFile(file)}
+      series={item.target}
+      isUnwatched={isFileUnwatched(file)}
+    />
+  );
   const chosen = route.query.get("season");
   const season =
     seasons.find((each) => each.episodes.some(wanted.isEpisode)) ??
@@ -729,20 +840,71 @@ function Series({
     seasons[0];
   return (
     <>
-      {isPartial && (
+      {(isStarted || countOf(listed.favorites) > 0) && (
+        <div className="chips seasons" role="group" aria-label="Show">
+          <span aria-hidden="true">Show</span>
+          {(
+            [
+              ["all", byYear ? "All videos" : "All episodes"],
+              ["unwatched", `Not watched (${countOf(listed.unwatched)})`],
+              ["favorites", `Favorites (${countOf(listed.favorites)})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} aria-pressed={show === id} onClick={() => openShow(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {show !== "all" && (
+        <section className="file-list">
+          <h2>{show === "unwatched" ? "Not watched" : "Favorite episodes"}</h2>
+          {countOf(listed[show]) === 0 && (
+            <p>
+              {show === "unwatched"
+                ? "You have watched everything that is here."
+                : "Press the star beside an episode, and it is listed here."}
+            </p>
+          )}
+          <ol className="episodes">
+            {listed[show].episodes.map((episode) => (
+              <Episode
+                key={episodeKey(episode)}
+                episode={episode}
+                absence={absence(episode)}
+                target={item.target}
+                seriesNames={names}
+                markKey={markKeyOf(episode)}
+                hasLink={!isLimited}
+                isWanted={false}
+                marks={marks}
+                isApart
+              />
+            ))}
+            {listed[show].files.map(unplacedRow)}
+          </ol>
+        </section>
+      )}
+      {show === "all" && isPartial && (
         <div className="chips seasons">
           <button aria-pressed={onlyOwned} onClick={toggleOnlyOwned}>
             Only {byYear ? "videos" : "episodes"} I have
           </button>
         </div>
       )}
-      {seasons.length > 1 && (
+      {show === "all" && seasons.length > 1 && (
         <div className="chips seasons" role="group" aria-label={byYear ? "Years" : "Seasons"}>
           <span aria-hidden="true">{byYear ? "Year" : "Season"}</span>
           {seasons.map((each) => (
             <button
               key={each.season}
-              aria-label={seasonName(each, byYear !== null)}
+              aria-label={[
+                seasonName(each, byYear !== null),
+                each.episodes.some(marks.isUnwatched) &&
+                  `${each.episodes.filter(marks.isUnwatched).length} not watched`,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               aria-pressed={each === season}
               onClick={() => {
                 const query = withoutEpisode(route.query);
@@ -751,45 +913,34 @@ function Series({
               }}
             >
               {shortSeasonName(each)}
+              {each.episodes.some(marks.isUnwatched) && (
+                <span className="left">{each.episodes.filter(marks.isUnwatched).length} left</span>
+              )}
             </button>
           ))}
         </div>
       )}
-      {season && (
+      {show === "all" && season && (
         <Season
           target={item.target}
           seriesNames={names}
           season={season}
-          notOut={notOut}
-          ignored={ignored}
+          absence={absence}
+          markKeyOf={markKeyOf}
           isDismissed={isDismissed}
-          isOnDisc={physical?.seasons.includes(season.season) ?? false}
-          canMarkAbsent={
-            byYear === null &&
-            (!files.some((file) => !isExtra(file.role)) || physical?.seasons.length === 0)
-          }
+          isOnDisc={isOnDisc(season)}
+          marks={marks}
           onlyOwned={onlyOwned}
           isYear={byYear !== null}
           hasLinks={!isLimited}
           wanted={wanted}
         />
       )}
-      {view.unplaced.length > 0 && (
+      {show === "all" && view.unplaced.length > 0 && (
         <FileList
           title={!isWeb ? "Episode not known" : view.seasons.length > 0 ? "Other videos" : "Videos"}
         >
-          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map((file) => {
-            const video = find?.(file.path);
-            return (
-              <FileRow
-                key={file.id}
-                file={file}
-                name={video?.name ?? (isWeb ? videoName(file.path, names) : fileTitle(file.path))}
-                date={video?.date ?? (isWeb ? dateInName(file.path) : null)}
-                isWanted={wanted.isFile(file)}
-              />
-            );
-          })}
+          {(isWeb ? inListOrder(view.unplaced, names) : view.unplaced).map(unplacedRow)}
         </FileList>
       )}
       <YoutubeTrailer
@@ -820,68 +971,44 @@ function Series({
   );
 }
 
-const IGNORED = "Ignored";
-const NOT_HERE = "Not in your library";
-
 function Season({
   target,
   seriesNames,
   season,
-  notOut,
-  ignored,
+  absence,
+  markKeyOf,
   isDismissed,
   isOnDisc,
-  canMarkAbsent,
   onlyOwned,
   isYear,
+  marks,
   hasLinks,
   wanted,
 }: {
   target: ItemTarget;
   seriesNames: readonly string[];
   season: SeriesSeason;
-  /** By episodeKey, as is the next. */
-  notOut: ReadonlySet<string>;
-  ignored: ReadonlySet<string>;
+  /** Why an episode has no video. Null for one that is here. */
+  absence: (episode: SeriesEpisode) => string | null;
+  /** Null for an episode that has a video, or that nobody can have watched here. */
+  markKeyOf: (episode: SeriesEpisode) => string | null;
   /** Whether nothing may say that an episode is ignored. One with extras is still listed. */
   isDismissed: boolean;
   /** Whether a DVD or Blu-ray has this season. */
   isOnDisc: boolean;
-  /**
-   * Whether all other episodes that are out can be marked too: the series has no videos, or a disc
-   * that does not say which seasons it has.
-   */
-  canMarkAbsent: boolean;
   onlyOwned: boolean;
   /** These are the videos of one year, which have no numbers. */
   isYear: boolean;
+  marks: EpisodeMarks;
   /** Whether videos that are not here lead to YouTube. */
   hasLinks: boolean;
   wanted: Wanted;
 }) {
   const what = isYear ? "video" : "episode";
   const name = seasonName(season, isYear);
-  const today = localDay();
-  /** Null for one that is here. */
-  const absence = (episode: SeriesEpisode) => {
-    const { info, files } = episode;
-    if (files.length > 0) return null;
-    if (ignored.has(episodeKey(episode))) return IGNORED;
-    const isLater = notOut.has(episodeKey(episode)) || (info?.airDate ?? "") > today;
-    return isLater ? "Not out yet" : isOnDisc ? "On disc" : NOT_HERE;
-  };
   const out = season.episodes.filter((episode) =>
     [null, "On disc", NOT_HERE].includes(absence(episode)),
   );
-  /** Null for an episode that has a video, or that nobody can have watched here. */
-  const markKeyOf = (episode: SeriesEpisode) => {
-    const why = absence(episode);
-    // The numbers of a year are only places in the list.
-    const canMark = !isYear && (why === "On disc" || (canMarkAbsent && why === NOT_HERE));
-    return canMark
-      ? watchKey({ type: "episode", season: episode.season, episode: episode.episode })
-      : null;
-  };
   const part = {
     target,
     name,
@@ -921,6 +1048,7 @@ function Season({
               markKey={markKeyOf(episode)}
               hasLink={hasLinks}
               isWanted={wanted.isEpisode(episode)}
+              marks={marks}
             />
           ))}
       </ol>
@@ -937,6 +1065,8 @@ function Episode({
   markKey,
   hasLink,
   isWanted,
+  marks,
+  isApart = false,
 }: {
   episode: SeriesEpisode;
   absence: string | null;
@@ -947,6 +1077,9 @@ function Episode({
   hasLink: boolean;
   /** Whether a search led here. */
   isWanted: boolean;
+  marks: EpisodeMarks;
+  /** Whether it is listed without its season. */
+  isApart?: boolean;
 }) {
   const { info, files, extras, videoId } = episode;
   const [first] = files;
@@ -954,6 +1087,8 @@ function Episode({
   const name = videoId
     ? (info?.name ?? `Episode ${episode.episode}`)
     : episodeName(info?.name, episode.episode, first?.path, seriesNames);
+  const seenAt = marks.seenAt(episode);
+  const isUnwatched = marks.isUnwatched(episode);
   const facts = [
     info?.airDate && formatDay(info.airDate),
     first?.durationSeconds && formatDuration(first.durationSeconds),
@@ -965,12 +1100,21 @@ function Episode({
       first.episodeEnd > first.episode &&
       `One file for ${first.episode} to ${first.episodeEnd}`,
     absence && { text: absence, isStrong: true },
+    seenAt !== null && `Watched ${formatDay(localDay(new Date(seenAt)))}`,
+    isUnwatched && NOT_WATCHED,
   ];
   return (
     <li
-      className={[!first && "absent", isWanted && "wanted"].filter(Boolean).join(" ") || undefined}
+      className={classes({
+        absent: !first,
+        wanted: isWanted,
+        unwatched: isUnwatched,
+        apart: isApart,
+      })}
     >
-      {!videoId && <span className="episode-number">{episode.episode}</span>}
+      {!videoId && (
+        <span className="episode-number">{isApart ? episodeLabel(episode) : episode.episode}</span>
+      )}
       {files.length === 1 && (
         <Choose files={files} name={videoId ? name : `episode ${episode.episode}`} />
       )}
@@ -984,7 +1128,7 @@ function Episode({
         )}
       </span>
       <Facts facts={facts} />
-      {best && <FileActions file={best} copies={files} name={name} />}
+      {best && <FileActions file={best} copies={files} name={name} star={target} />}
       {markKey && <AbsentEpisodeActions target={target} markKey={markKey} name={name} />}
       {info?.overview && <p dir="auto">{info.overview}</p>}
       {files.map((file) => (

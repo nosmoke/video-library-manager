@@ -84,6 +84,34 @@ export function videoWatchedAt(items: ProfileItems, file: ViewableFile): number 
   return earlyMark(items, file);
 }
 
+/**
+ * The times that say how far a person is in a series: watching an episode again does not count.
+ */
+export function placeTimes(item: ProfileItem | undefined): Record<string, number> {
+  const { watched = {}, firstWatched = {} } = item ?? {};
+  return Object.fromEntries(
+    Object.entries(watched).map(([key, at]) => [key, Math.min(at, firstWatched[key] ?? at)]),
+  );
+}
+
+/**
+ * What to save in `firstWatched` when these episodes are watched now. Null removes a time from before
+ * the episode was marked as unwatched.
+ */
+export function firstTimes(
+  item: ProfileItem | undefined,
+  keys: readonly string[],
+): Record<string, number | null> {
+  const change: Record<string, number | null> = {};
+  for (const key of keys) {
+    const [last, first] = [item?.watched[key], item?.firstWatched[key]];
+    if (key === watchKey({ type: "main" })) continue;
+    if (last === undefined && first !== undefined) change[key] = null;
+    if (last !== undefined && first === undefined) change[key] = last;
+  }
+  return change;
+}
+
 /** When this very file was watched, or null. It needs the marks as markCopies returns them. */
 export function watchedAt(items: ProfileItems, file: ViewableFile): number | null {
   if (hasOwnVideo(file)) return videoWatchedAt(items, file);

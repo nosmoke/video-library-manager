@@ -61,6 +61,13 @@ test("every icon of the website exists", async ({ page, request }) => {
   await expect(page.getByRole("heading", { name: "VoLuMe" })).toBeVisible();
 });
 
+// WebKit bug 267810: without an id that is a plain name, the lock screen of an iPhone could open
+// this app instead of the one that plays music.
+test("the website on the home screen has a plain name as its id", async ({ request }) => {
+  const manifest = (await (await request.get("/manifest.webmanifest")).json()) as { id?: string };
+  expect(manifest.id).toMatch(/^[a-z-]+$/);
+});
+
 test("the sign-in screen is readable in the light theme too", async ({ page }) => {
   const color = () =>
     page
