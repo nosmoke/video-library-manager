@@ -19,6 +19,7 @@ import {
   type TmdbRef,
   type TmdbType,
 } from "./tmdb.ts";
+import { LATER, showOfRepeats } from "./repeats.ts";
 import { withRevival } from "./revival.ts";
 import { showCandidate, type Tvmaze, type TvmazeDetails } from "./tvmaze.ts";
 
@@ -292,6 +293,30 @@ async function tmdbChoices(
   return (await Promise.all(searches)).flat().map(choiceFromTmdb);
 }
 
+/**
+ * "Mills Revisited" is mostly no show of its own: the sources have those episodes among the ones of
+ * "Mills". Null when the list of that show has none.
+ */
+export async function findRepeats(
+  sources: Sources,
+  item: QuestionItem,
+  answer: Answer,
+  country: string,
+): Promise<Found | null> {
+  const title = answer.kind === "series" && answer.role === "main" && showOfRepeats(answer.title);
+  if (!title) return null;
+  // The year and the numbers are those of the repeats.
+  const { originalTitle: _, year: __, season: ___, episode: ____, ...rest } = answer;
+  const { details, doubt } = await findShow(
+    sources,
+    { ...item, files: [] },
+    { ...rest, title },
+    country,
+  );
+  const hasRepeats = details?.episodes?.some(({ name }) => LATER.test(name ?? ""));
+  return doubt === null && hasRepeats ? { details, doubt, confirmed: true } : null;
+}
+
 /** Looks up a series in TVmaze, and in TMDB when nothing there clearly fits. */
 async function findShow(
   sources: Sources,
@@ -371,7 +396,9 @@ export async function findTitle(
   if (!type) return NOTHING;
   const find = (wanted: TmdbType) =>
     (wanted === "tv" ? findShow : findMovie)(sources, item, answer, country);
-  const found = await find(type);
+  const first = await find(type);
+  const found =
+    (first.doubt !== null && (await findRepeats(sources, item, answer, country))) || first;
   // From a trailer's name it is hard to tell a movie from a series.
   if (answer.role === "main" || found.doubt === null) return found;
   const other = await find(type === "tv" ? "movie" : "tv");

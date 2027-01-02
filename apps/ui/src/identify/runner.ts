@@ -27,6 +27,7 @@ import {
   episodesFor,
   fetchAgain,
   afterLast,
+  findRepeats,
   findYoutubeList,
   isCurrent,
   isWider,
@@ -34,6 +35,7 @@ import {
   findTitle,
   lookAgain,
   numbersEach,
+  showOfRepeats,
   parseEpisode,
   placeItem,
   withEpisodeTitle,
@@ -452,7 +454,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 13;
+const NAME_RULES = 14;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -739,6 +741,8 @@ export class Runner {
   #hasYoutube = false;
   /** And for series that came back, with how many videos were after the last season. */
   readonly #revived = new Map<string, number>();
+  /** Pages of repeats that were looked up. */
+  readonly #joined = new Set<string>();
   /** And for series in TheTVDB, with how many videos were in no list. */
   readonly #completed = new Map<string, number>();
   /** Series whose list from TheTVDB was taken back since the app started. */
@@ -894,6 +898,7 @@ export class Runner {
       (this.#hasOmdb && this.#wantedOmdb(library).fetch.length > 0) ||
       this.#wantedTrailers(library, backend).fetch.length > 0 ||
       this.#toRevive(library).length > 0 ||
+      this.#toJoin(library).size > 0 ||
       (this.#hasTvdb && !this.#state.tvdbProblem && this.#toComplete(library).length > 0) ||
       (this.#hasYoutube && !this.#state.youtubeProblem && this.#toSeek(library).length > 0) ||
       Date.now() - this.#lastRefresh > 24 * 60 * MINUTE
@@ -1047,6 +1052,7 @@ export class Runner {
     await update(() => this.#askOmdb(backend, settings, active));
     await update(() => this.#findTrailers(backend, settings, active));
     // Then what new features need from the videos that are identified already.
+    await update(() => this.#joinRepeats(backend, settings, active));
     await update(() => this.#dropUnproven(backend, active));
     await update(() => this.#numberByTitle(backend, active));
     if (settings.findPairs)
@@ -1640,20 +1646,82 @@ export class Runner {
     if (active()) await lookAgain((retries) => backend.askAgain(retries), sources, country, looked);
     const placed = [];
     for (const one of looked) {
-      const { item, answer, found } = await withEpisodeTitle(sources, one);
-      const result = await placeItem(item, answer, found, catalog, Date.now());
-      const episodes = result.details && (await episodesFor(sources, result.details));
-      if (result.details && result.newTitle)
-        lists.set(result.titleId, {
-          names: [answer.title, ...result.details.names],
-          episodes: episodes ?? [],
-        });
-      await this.#numberInTvdb(backend, lists, result);
-      await this.#followNames(backend, lists, result.titleId, result.links);
+      const { answer } = one;
+      placed.push(await this.#place(backend, sources, one, catalog, lists));
       if (answer.kind === "series" && answer.web) webSeries.add(answer.title);
-      placed.push({ ...result, episodes });
     }
     return placed;
+  }
+
+  /** Finds the title and the episodes for what was looked up. */
+  async #place(
+    backend: Backend,
+    sources: Sources,
+    looked: Looked,
+    catalog: TitleFinder,
+    lists: Lists,
+  ) {
+    const { item, answer, found } = await withEpisodeTitle(sources, looked);
+    const result = await placeItem(item, answer, found, catalog, Date.now());
+    const episodes = result.details && (await episodesFor(sources, result.details));
+    if (result.details && result.newTitle)
+      lists.set(result.titleId, {
+        names: [answer.title, ...result.details.names],
+        episodes: episodes ?? [],
+      });
+    await this.#numberInTvdb(backend, lists, result);
+    await this.#followNames(backend, lists, result.titleId, result.links);
+    return { ...result, episodes };
+  }
+
+  /** Pages such as "Mills Revisited" that no source knows, with their videos on the review list. */
+  #toJoin(library: LibraryIndex): Map<string, [string, FileEntry][]> {
+    const found = new Map<string, [string, FileEntry][]>();
+    for (const [id, file] of library.files) {
+      const title = file.titleId === null ? undefined : library.titles.get(file.titleId);
+      if (!title || title.kind !== "series" || title.tmdb || title.tvmaze) continue;
+      if (this.#joined.has(file.titleId!) || !showOfRepeats(title.name)) continue;
+      if (!file.needsReview || file.missing || file.role !== "main" || library.ignored.has(id))
+        continue;
+      found.set(file.titleId!, [...(found.get(file.titleId!) ?? []), [id, file]]);
+    }
+    return found;
+  }
+
+  /** Moves the videos of such a page to the show whose list has their episodes, without Claude. */
+  async #joinRepeats(
+    backend: Backend,
+    { sources, country }: Settings,
+    active: () => boolean,
+  ): Promise<void> {
+    const library = this.#library!;
+    for (const [from, files] of this.#toJoin(library)) {
+      if (!active()) return;
+      this.#needRoom(writesForRetries(files.length, 1), 7 * files.length);
+      const item = { files: await this.#withRoots(backend, files), isSeries: true };
+      const { name: title } = library.titles.get(from)!;
+      const answer: Answer = { kind: "series", role: "main", title, confidence: 1 };
+      const found = await findRepeats(sources, item, answer, country);
+      this.#joined.add(from);
+      if (!found) continue;
+      const catalog = new TitleFinder();
+      for (const [id, known] of library.titles) if (id !== from) catalog.add(id, known);
+      const looked = { item, answer, found };
+      const { titleId, newTitle, episodes, links } = await this.#place(
+        backend,
+        sources,
+        looked,
+        catalog,
+        new Map(),
+      );
+      if (this.#backend !== backend || !active()) return;
+      const siblings = [...library.files].flatMap(([id, file]) =>
+        file.titleId === from ? [id] : [],
+      );
+      await backend.saveRetried([
+        { titleId, newTitle, episodes, links: links.map((one) => ({ ...one, from, siblings })) },
+      ]);
+    }
   }
 
   /** The numbers of new videos are from the other sources, but this series uses those of TheTVDB. */

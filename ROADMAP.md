@@ -333,6 +333,10 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   Since 1.0.19, "Show - 1.5x01 - Title" in a folder such as "Season 1.5 - Shorts" is season 1.5, between
   seasons 1 and 2, also for the next episode. A folder "Season 0 - Shorts" gives that set its name and puts it
   before season 1. Specials without such a name stay at the end.
+  Since 1.0.20, videos called "Show Revisited" that are numbered by themselves go to the repeats that TVmaze
+  lists among the episodes of "Show". The name, the years of the folder and the order tell which one each is;
+  their numbers never do. What only the order or a place in an unmarked episode tells is reviewed. A page "Show
+  Revisited" that no source knew joins "Show" by itself, unless a person confirmed, marked or watched it.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators
