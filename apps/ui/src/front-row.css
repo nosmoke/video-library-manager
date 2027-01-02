@@ -1171,16 +1171,19 @@ main.named h1 {
     padding-inline: 0.5rem;
     font-size: 0.85rem;
   }
-  .without-art .now-buttons :is(button, .button) {
-    min-height: 48px;
-  }
   .now-buttons .item-actions {
     flex: 1;
     flex-wrap: nowrap;
   }
+  /* Small enough for five of them and About in one line. */
+  .now-buttons :is(button, .button),
+  .without-art .now-buttons :is(button, .button) {
+    min-width: 46px;
+    min-height: 46px;
+  }
   .now-buttons .item-actions button[title] {
     flex: none;
-    width: 52px;
+    width: 46px;
     padding: 0;
   }
   .now-buttons .item-actions .primary {
