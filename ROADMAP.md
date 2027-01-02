@@ -183,6 +183,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Home and the sections open in full screen, one title at a time. "All" zooms out to the wall of posters,
   which has the search, filters and sorting. An address with filters opens the wall. Every page is in
   one menu, and there is no bar at the side.
+- Since 1.0.27, the menu fades in and out, and the name of a chosen page moves to its place in the top bar. The
+  next page is drawn before the menu starts to leave, so that the movement does not wait for it. A phone
+  without room for the name there only fades. Nothing moves for a person who wants less motion.
 - Each section starts with what is in the library. Titles known only from a trailer or another extra are
   in Trailers and in search, marked as not in the library, and a filter shows them in Movies too.
 - Several values of one filter show what fits any of them. Since 0.9.59, genres differ: a title must have
