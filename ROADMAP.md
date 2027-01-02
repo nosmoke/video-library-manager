@@ -561,5 +561,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Since 0.9.64, the icon is a clapperboard with volume bars and a play button. It is drawn from the shapes in
   `brand/`, and `scripts/render-icons.ts` makes every size of it. Up to 32 pixels, simpler drawings are used,
   because thin lines blur there. The logo has dark letters in the light theme.
+- The website has a plain name as its `id` in `manifest.webmanifest`. Without one, pressing the
+  music on the lock screen of an iPhone could open VoLuMe instead of the app that plays (WebKit bug 267810). An
+  `id` with a slash does not help. Phones know the installed app by it, so it stays as it is.
 - The posters behind the sign-in screen and in the banner are made up, and blurred until none can be taken for
   a real one, because the repository is public. That screen is dark in both themes.
