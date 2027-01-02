@@ -2,13 +2,16 @@ import {
   SECTIONS,
   buildCatalog,
   groupDiscs,
+  onlyPurchases,
   physicalCopies,
+  purchasedTitles,
   isLimited,
   limitLibrary,
   markCopies,
   readCategories,
   withoutCategories,
   targetKey,
+  type DiscCollection,
   type ProfileItems,
   type SharedSettings,
   type UnclearCopy,
@@ -164,6 +167,10 @@ export function WatchingProvider({
     () => (collection ? physicalCopies(collection, library.titles) : undefined),
     [collection, library.titles],
   );
+  const purchased = useMemo(
+    () => (collection ? purchasedTitles(collection, library.titles) : undefined),
+    [collection, library.titles],
+  );
   const whole = useMemo(
     () =>
       buildCatalog(
@@ -176,8 +183,10 @@ export function WatchingProvider({
         library.albums,
         library.trailers,
         library.languages,
+        undefined,
+        purchased,
       ),
-    [library, physical],
+    [library, physical, purchased],
   );
   // Each copy of a movie or an episode has its own mark, which older marks do not say.
   const { items: allMarks, unclear } = useMemo(
@@ -234,8 +243,10 @@ export function WatchingProvider({
             visible.albums,
             visible.trailers,
             visible.languages,
+            undefined,
+            purchased,
           ),
-    [visible, library, whole, physical],
+    [visible, library, whole, physical, purchased],
   );
 
   // As text, because each change to the profile makes a new list.
@@ -243,17 +254,16 @@ export function WatchingProvider({
   const hidden = useMemo(() => readCategories(hiddenIds.split(" ")), [hiddenIds]);
   const shownCatalog = useMemo(() => withoutCategories(catalog, hidden), [catalog, hidden]);
 
-  const discs = useMemo(
-    () => ({
+  const discs = useMemo(() => {
+    // As with the library, nothing is shown until the profile is known.
+    const group = (from: DiscCollection) =>
+      profileId !== null ? groupDiscs(from, library.titles, catalog, isLimited(limits)) : null;
+    return {
       collection,
-      // As with the library, nothing is shown until the profile is known.
-      groups:
-        collection && profileId !== null
-          ? groupDiscs(collection, library.titles, catalog, isLimited(limits))
-          : null,
-    }),
-    [collection, library.titles, catalog, limits, profileId],
-  );
+      groups: collection && group(collection),
+      purchases: collection && group(onlyPurchases(collection)),
+    };
+  }, [collection, library.titles, catalog, limits, profileId]);
 
   const watching = useMemo((): Watching | null => {
     if (!db || !uid) return null;

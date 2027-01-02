@@ -1,4 +1,4 @@
-/** The discs from DVD Profiler, as the database holds them. disc-collection.ts explains them. */
+/** The discs from DVD Profiler and the purchases on YouTube, as the database holds them. disc-collection.ts explains them. */
 import {
   discShardOf,
   discShardSchema,
@@ -33,9 +33,15 @@ export interface Discs {
   collection: DiscCollection | null;
   /** What the profile may see. Null while loading. */
   groups: DiscGroup[] | null;
+  /** The same for what was bought on YouTube. */
+  purchases: DiscGroup[] | null;
 }
 
-export const DiscsContext = createContext<Discs>({ collection: null, groups: null });
+export const DiscsContext = createContext<Discs>({
+  collection: null,
+  groups: null,
+  purchases: null,
+});
 export const useDiscs = (): Discs => useContext(DiscsContext);
 
 function unpackAll<T>(packed: Record<string, string>, unpack: (text: string) => T): [string, T][] {
@@ -63,6 +69,7 @@ export function useDiscCollection(db: Firestore | null, uid: string | null): Dis
         return shard
           ? {
               discs: unpackAll(shard.discs, unpackDisc),
+              purchases: unpackAll(shard.purchases, unpackDisc),
               answers: unpackAll(shard.answers, unpackAnswer),
             }
           : null;
@@ -71,6 +78,7 @@ export function useDiscCollection(db: Firestore | null, uid: string | null): Dis
         const shards = [...all.values()];
         setFound({
           discs: new Map(shards.flatMap(({ discs }) => discs)),
+          purchases: new Map(shards.flatMap(({ purchases }) => purchases)),
           answers: new Map(shards.flatMap(({ answers }) => answers)),
         });
       },
@@ -94,6 +102,7 @@ const recordOf = ({ db, uid }: Store, shard: string) => doc(db, libraryPath(uid,
 export async function saveDiscs(
   store: Store,
   changes: ReadonlyMap<string, string | null>,
+  field: "discs" | "purchases" = "discs",
 ): Promise<void> {
   const shards = new Map<string, Record<string, string | FieldValue>>();
   for (const [id, packed] of changes) {
@@ -103,7 +112,11 @@ export async function saveDiscs(
   if (shards.size === 0) return;
   const batch = writeBatch(store.db);
   for (const [shard, discs] of shards) {
-    batch.set(recordOf(store, shard), { discs, updatedAt: serverTimestamp() }, { merge: true });
+    batch.set(
+      recordOf(store, shard),
+      { [field]: discs, updatedAt: serverTimestamp() },
+      { merge: true },
+    );
   }
   await batch.commit();
 }
@@ -125,7 +138,7 @@ export function saveAnswer(
 /** An empty export must not cost a day of writes. What stays is only marked as not in the library. */
 const MOST_REMOVED = 100;
 
-/** Removes the pages of what was only on discs that are gone, or that hold something else. */
+/** Removes the pages of what was only on discs or purchases that are gone, or that hold something else. */
 export async function removeUnusedTitles(
   store: Store,
   library: { titles: ReadonlyMap<string, TitleEntry>; files: ReadonlyMap<string, FileEntry> },

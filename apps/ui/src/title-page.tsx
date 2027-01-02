@@ -49,6 +49,7 @@ import { useCatalog, useRecord } from "./catalog.ts";
 import { useHiddenPages } from "./categories.tsx";
 import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
+import { PurchasedCopies } from "./purchases-page.tsx";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { AUDIO_ONLY, Facts, type Fact } from "./facts.tsx";
 import { PagePoster } from "./full-picture.tsx";
@@ -254,6 +255,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
             <Facts facts={facts} />
             <ScoreList item={item} />
             <DiscFormats item={item} />
+            {item.purchased && <Facts facts={["Purchased on YouTube"]} />}
             <PartOf item={item} />
             <ItemActions target={item.target} episodes={list?.episodes}>
               <EditButton route={route} />
@@ -329,6 +331,7 @@ function Details({ item, route }: { item: Item; route: Route }) {
           </div>
         )}
         <PhysicalCopies item={item} isEdited={isEdited} />
+        <PurchasedCopies item={item} isEdited={isEdited} />
         {isSeries ? (
           <Series
             files={files}

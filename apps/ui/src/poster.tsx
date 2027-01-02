@@ -1,5 +1,6 @@
 import {
   isDiscOnly,
+  isPurchaseOnly,
   isFilmSeries,
   isMusicGroup,
   videosIn,
@@ -173,7 +174,9 @@ export const ChoosingPosters = createContext<{
 } | null>(null);
 
 /** "Also on Blu-ray + DVD", or "On DVD" for what has no video file. Null without a disc. */
-export function describePhysical(item: Pick<Item, "physical" | "hasVideo">): string | null {
+export function describePhysical(
+  item: Pick<Item, "physical" | "hasVideo" | "purchased">,
+): string | null {
   if (!item.physical) return null;
   const formats = item.physical.formats.join(" + ") || "disc";
   return `${isDiscOnly(item) ? "On" : "Also on"} ${formats}`;
@@ -222,7 +225,15 @@ export function Card({ item, more = subtitle(item) }: { item: Item; more?: strin
           </span>
         )}
         {!item.owned && <span className="badge">Not in library</span>}
-        {item.physical && <DiscBadge item={item} />}
+        {item.physical ? (
+          <DiscBadge item={item} />
+        ) : (
+          isPurchaseOnly(item) && (
+            <span className="badge disc-badge" title="On YouTube">
+              YouTube
+            </span>
+          )
+        )}
         <ItemMarks target={item.target} />
         <StopBar target={item.target} />
       </span>

@@ -2,6 +2,7 @@
 import {
   FACETS,
   discFacet,
+  purchaseFacet,
   isExtra,
   stopOf,
   targetKey,
@@ -136,6 +137,8 @@ export function ItemActions({
           : following.started
             ? "Play the next video"
             : "Play");
+  // A video that is here looks better, and the app knows what was watched of it.
+  const purchase = !canStart && watching.whole.byKey.get(targetKey(target))?.purchased;
   const stopped = stoppedIn(library, items, target);
   const resumes = stopped !== null && !isNext && canResume(player);
   // There is no button to resume on the website.
@@ -194,6 +197,12 @@ export function ItemActions({
             {nextLabel}
           </button>
         )}
+      {purchase && (
+        <button className="primary" disabled={!ready} onClick={() => act.playPurchase(target)}>
+          <Icon path={ICONS.play} />
+          Play on YouTube
+        </button>
+      )}
       {next?.state === "on-disc" && !(isSecond && inShort) && (
         <button
           className={isSecond ? undefined : "primary mark-next"}
@@ -393,7 +402,8 @@ export function useFacets(): Facet[] {
   const { groups } = useDiscs();
   const physical = useMemo(() => groups && discFacet(groups), [groups]);
   return useMemo(() => {
-    const own = physical ? [...FACETS, physical] : FACETS;
+    const bought = purchaseFacet(catalog.items);
+    const own = [...FACETS, ...(physical ? [physical] : []), ...(bought ? [bought] : [])];
     if (!ready) return own;
     const watched = new Set(
       catalog.items.filter(({ target }) => isWatched(library, items, target)).map(({ key }) => key),

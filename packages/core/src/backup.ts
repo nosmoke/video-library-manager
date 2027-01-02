@@ -73,6 +73,8 @@ export interface Backup {
   /** By the ID in DVD Profiler, packed as in the database. */
   discs: Map<string, string>;
   answers: Map<string, string>;
+  /** From YouTube, by purchaseIdOf. */
+  purchases: Map<string, string>;
   profiles: Map<string, BackupProfile>;
   /** Records that could not be read, and are therefore left out. */
   damaged: number;
@@ -92,6 +94,7 @@ export class BackupBuilder {
     episodes: {} as Record<string, unknown>,
     discs: {} as Record<string, string>,
     answers: {} as Record<string, string>,
+    purchases: {} as Record<string, string>,
     profiles: {} as Record<
       string,
       { profile: unknown; items: Record<string, unknown>; history: Record<string, unknown> }
@@ -121,6 +124,7 @@ export class BackupBuilder {
     if (!shard) this.damaged++;
     Object.assign(this.#file.discs, shard?.discs);
     Object.assign(this.#file.answers, shard?.answers);
+    Object.assign(this.#file.purchases, shard?.purchases);
   }
   profile(id: string, data: unknown): void {
     if (this.#check(profileSchema, data))
@@ -167,6 +171,8 @@ const backupSchema = z.looseObject({
   episodes: records,
   discs: z.record(z.string(), z.string()),
   answers: z.record(z.string(), z.string()),
+  /** Backups from before there were any lack it. */
+  purchases: z.record(z.string(), z.string()).default({}),
   profiles: z.record(
     z.string(),
     z.object({ profile: z.unknown(), items: records, history: records }),
@@ -231,6 +237,7 @@ export function readBackup(text: string): Backup {
     episodes: all(episodeListSchema, file.episodes),
     discs: new Map(Object.entries(file.discs)),
     answers: new Map(Object.entries(file.answers)),
+    purchases: new Map(Object.entries(file.purchases)),
     profiles: new Map(
       Object.entries(file.profiles).flatMap(([id, { profile, items, history }]) => {
         const parsed = isId(id) ? one(profileSchema, profile) : null;
@@ -298,6 +305,7 @@ export interface CurrentLibrary {
   settings: SharedSettings;
   discs: ReadonlyMap<string, string>;
   answers: ReadonlyMap<string, string>;
+  purchases: ReadonlyMap<string, string>;
   profiles: ReadonlyMap<
     string,
     { profile: Profile; items: ReadonlyMap<string, ProfileItem>; history: ReadonlySet<string> }
@@ -392,6 +400,7 @@ export interface RestorePlan {
   history: { profileId: string; id: string; entry: HistoryEntry }[];
   discs: Map<string, string>;
   answers: Map<string, string>;
+  purchases: Map<string, string>;
   /** Titles from after the backup that lose their last video. */
   removedTitles: string[];
   counts: {
@@ -537,7 +546,7 @@ export function planRestore(
       if (!present?.history.has(id)) history.push({ profileId, id, entry });
   }
 
-  // A title that somebody marked, limited or has on a disc stays, also without a video.
+  // A title that somebody marked, limited, bought or has on a disc stays, also without a video.
   const needed = new Set<string>();
   for (const { profile, items: marks } of current.profiles.values()) {
     for (const [key, item] of marks) if (isMarked(item)) needed.add(key);
@@ -547,7 +556,7 @@ export function planRestore(
     ])
       if (target.type !== "folder") needed.add(targetKey(target));
   }
-  const onDiscs = [current.discs, current.answers, backup.answers]
+  const onDiscs = [current.discs, current.purchases, current.answers, backup.answers]
     .flatMap((each) => [...each.values()])
     .join("\n");
   const removedTitles = [...current.titles.keys()].filter(
@@ -591,6 +600,7 @@ export function planRestore(
     history,
     discs: new Map([...backup.discs].filter(([id]) => !current.discs.has(id))),
     answers: new Map([...backup.answers].filter(([id, text]) => current.answers.get(id) !== text)),
+    purchases: new Map([...backup.purchases].filter(([id]) => !current.purchases.has(id))),
     removedTitles,
     counts,
   };
