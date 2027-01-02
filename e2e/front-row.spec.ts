@@ -284,6 +284,91 @@ test.describe("with motion", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Alder" })).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test("the artwork is there once on the way to its page, and never brighter", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "a phone shows the poster");
+    await page.route("https://image.tmdb.org/**/art1.jpg", (route) =>
+      route.fulfill({
+        headers: { "access-control-allow-origin": "*" },
+        contentType: "image/svg+xml",
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="#cccccc"/><rect y="300" width="100%" height="6" fill="#0000ff"/></svg>`,
+      }),
+    );
+    // Stops each move at its start, to look at it step by step.
+    await page.addInitScript(() => {
+      const start = document.startViewTransition.bind(document);
+      document.startViewTransition = ((update: () => void) => {
+        const transition = start(update);
+        void transition.ready.then(() => {
+          for (const move of document.getAnimations())
+            if (move.timeline === document.timeline) move.pause();
+          document.documentElement.dataset.stopped = "";
+        });
+        return transition;
+      }) as typeof document.startViewTransition;
+    });
+    /** How often the blue line is in one column beside the words, and how bright the picture is below it. */
+    const look = async () => {
+      const picture = (await page.screenshot({ animations: "allow" })).toString("base64");
+      return page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const column = context.getImageData(image.width * 0.9, 0, 1, image.height).data;
+        let lines = 0;
+        let isLine = false;
+        for (let y = 0; y < image.height; y++) {
+          const wasLine = isLine;
+          isLine = column[y * 4 + 2]! - column[y * 4]! > 20;
+          if (isLine && !wasLine) lines++;
+        }
+        return { lines, brightness: column[Math.round(image.height * 0.6) * 4]! };
+      }, picture);
+    };
+
+    await page.goto("/#/movies");
+    await page.reload(); // for the script above
+    await expect(now(page)).toHaveText("Alder");
+    await page.keyboard.press("ArrowRight");
+    await expect(now(page)).toHaveText("Birch");
+    await expect(page.locator(".layer")).toHaveCount(1);
+    const ways = [
+      () => page.getByRole("link", { name: "About", exact: true }).click(),
+      () => page.goBack(),
+    ];
+    for (const go of ways) {
+      const before = await look();
+      expect(before.lines).toBe(1);
+      await go();
+      await expect(page.locator("html")).toHaveAttribute("data-stopped");
+      const steps = [];
+      for (const time of [0, 110, 230, 310, 400, 600]) {
+        await page.evaluate((to) => {
+          for (const move of document.getAnimations())
+            if (move.timeline === document.timeline) move.currentTime = to;
+        }, time);
+        steps.push(await look());
+      }
+      await page.evaluate(() => {
+        for (const move of document.getAnimations())
+          if (move.timeline === document.timeline) move.finish();
+        delete document.documentElement.dataset.stopped;
+      });
+      await expect(page.locator("html")).not.toHaveAttribute("data-zoom");
+      const after = await look();
+      expect(steps.map(({ lines }) => lines)).toEqual(steps.map(() => 1));
+      const brightest = Math.max(before.brightness, after.brightness);
+      for (const { brightness } of steps) expect(brightness).toBeLessThanOrEqual(brightest + 8);
+    }
+  });
 });
 
 test("the page of a title with artwork can be used, also after scrolling", async ({

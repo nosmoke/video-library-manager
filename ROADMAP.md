@@ -183,6 +183,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Home and the sections open in full screen, one title at a time. "All" zooms out to the wall of posters,
   which has the search, filters and sorting. An address with filters opens the wall. Every page is in
   one menu, and there is no bar at the side.
+- Since 1.0.31, a title keeps one copy of its wide picture on the way between full screen and its own page. The new
+  page appears over the old one with the picture in the same place, and then the picture moves to its own.
 - Each section starts with what is in the library. Titles known only from a trailer or another extra are
   in Trailers and in search, marked as not in the library, and a filter shows them in Movies too.
 - Several values of one filter show what fits any of them. Since 0.9.59, genres differ: a title must have

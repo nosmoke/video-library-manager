@@ -12,6 +12,8 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 /** The same as in styles.css. */
 const DURATION = 620;
 const EASING = "cubic-bezier(0.76, 0, 0.24, 1)";
+/** How long the next page takes to appear over the same artwork, which moves only after that. */
+const DISSOLVE = 220;
 /** The wall comes no closer than this, or its posters turn into a blur. */
 const CLOSEST = 6;
 
@@ -28,6 +30,31 @@ function posterOf(key: string | null): HTMLElement | null {
   const poster = card?.querySelector<HTMLElement>(".poster");
   const box = poster?.getBoundingClientRect();
   return box && box.bottom > 0 && box.top < window.innerHeight ? poster! : null;
+}
+
+/**
+ * From one page to another with the same wide picture. Two copies of it at different sizes would be
+ * seen as two, so the one of the new page starts exactly where the old one was. Once it covers the
+ * old one, it moves to its own place.
+ */
+function moveArt(art: HTMLElement, from: DOMRect): void {
+  const place = art.parentElement!.getBoundingClientRect();
+  const to = art.getBoundingClientRect();
+  const at = ({ left, top, width, height }: DOMRect) => ({
+    left: `${left - place.left}px`,
+    top: `${top - place.top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+  });
+  art.animate([at(from), at(to)], {
+    duration: DURATION - DISSOLVE,
+    delay: DISSOLVE,
+    easing: EASING,
+    fill: "backwards",
+  });
+  // The old words are gone before the new ones come.
+  for (const part of words()?.children ?? [])
+    part.animate({ opacity: [0, 1] }, { duration: 240, delay: DISSOLVE - 60, fill: "backwards" });
 }
 
 let expected: string | null = null;
@@ -66,8 +93,9 @@ export function zoom(update: () => void, address: string): void {
     named = [];
   };
   const root = document.documentElement;
-  let way: "in" | "out" | "stay" | null = null;
+  let way: "in" | "out" | "stay" | "same" | null = null;
   let place = oldPoster?.getBoundingClientRect();
+  const oldBox = old.getBoundingClientRect();
   name(old, "art");
   if (oldArt) name(words(), "words");
 
@@ -77,9 +105,15 @@ export function zoom(update: () => void, address: string): void {
     const art = artwork();
     if (art) {
       if (oldPoster) way = "in";
-      else if (art.dataset.art === oldArt!.dataset.art) way = "stay";
-      if (way) name(art, "art");
-      if (way) name(words(), "words");
+      else if (art.dataset.art === oldArt!.dataset.art)
+        way = art.matches(".art") && oldArt!.matches(".art") ? "same" : "stay";
+      if (way === "same") {
+        name(document.querySelector(".shell"), "page");
+        moveArt(art, oldBox);
+      } else if (way) {
+        name(art, "art");
+        name(words(), "words");
+      }
     } else if (oldArt) {
       const poster = posterOf(oldArt.dataset.art ?? null);
       place = poster?.getBoundingClientRect();
@@ -97,7 +131,7 @@ export function zoom(update: () => void, address: string): void {
   });
   transition.ready.then(
     () => {
-      if (!place || way === "stay") return;
+      if (!place || (way !== "in" && way !== "out")) return;
       const { clientWidth, clientHeight } = root;
       const scale = Math.min(
         CLOSEST,
