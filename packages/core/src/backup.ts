@@ -596,10 +596,11 @@ export function planRestore(
   };
 }
 
-const pickProfile = ({ name, color, animal, limits, hiddenCategories }: Profile) => ({
+const pickProfile = ({ name, color, animal, limits, hiddenCategories, firstPage }: Profile) => ({
   name,
   color,
   animal,
   limits,
   hiddenCategories,
+  firstPage,
 });
