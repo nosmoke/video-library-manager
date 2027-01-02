@@ -346,13 +346,31 @@ const fromLibrary = (id: string, title: TitleEntry, languages: readonly string[]
   posterPath: title.posterPath?.startsWith("/") ? title.posterPath : null,
 });
 
-/** Lets a person say which movies or series are on a disc. */
-function WhatIsOnIt({
+interface FormWords {
+  /** The page of one of them. */
+  page: "disc" | "purchase";
+  noun: string;
+  question: string;
+  choose: string;
+  doubts: Record<DiscDoubt, string>;
+}
+const DISC_WORDS: FormWords = {
+  page: "disc",
+  noun: "disc",
+  question: "What is on it?",
+  choose: "Choose one, or several for a box",
+  doubts: DOUBTS,
+};
+
+/** Lets a person say which movies or series are on a disc, or what was bought. */
+export function WhatIsOnIt({
+  words = DISC_WORDS,
   id,
   disc,
   answer,
   doubt,
 }: {
+  words?: FormWords;
   id: string;
   disc: Disc;
   answer: DiscTitle[] | null;
@@ -360,7 +378,8 @@ function WhatIsOnIt({
 }) {
   const library = useWholeLibrary();
   const { shared } = useWatching();
-  const { collection, groups } = useDiscs();
+  const { collection, ...shown } = useDiscs();
+  const groups = words.page === "disc" ? shown.groups : shown.purchases;
   const { tmdbKey } = shared;
   const { match } = disc;
   const [name, setName] = useState(disc.title);
@@ -438,9 +457,9 @@ function WhatIsOnIt({
     const next = doubt ? groups?.find((group) => group.doubt && group.discs[0]!.id !== id) : null;
     const left = (groups?.filter(isShown.check).length ?? 1) - 1;
     notify({
-      text: doubt && left > 0 ? `Saved. ${plural(left, "disc")} left to check.` : "Saved",
+      text: doubt && left > 0 ? `Saved. ${plural(left, words.noun)} left to check.` : "Saved",
     });
-    if (next) replace(href("disc", next.discs[0]!.id, new URLSearchParams({ edit: "1" })));
+    if (next) replace(href(words.page, next.discs[0]!.id, new URLSearchParams({ edit: "1" })));
   };
   const isChosen = (title: DiscTitle) => chosen.some((each) => each.title === title.title);
   const isSame =
@@ -459,7 +478,7 @@ function WhatIsOnIt({
         <input dir="auto" value={name} onChange={(event) => setName(event.target.value)} />
       </label>
       <fieldset className="choices">
-        <legend>Choose one, or several for a box</legend>
+        <legend>{words.choose}</legend>
         {choices.length === 0 && <p>Nothing was found under this name.</p>}
         {choices.map((choice) => {
           const poster = posterAddress(choice.posterPath, "small");
@@ -509,8 +528,8 @@ function WhatIsOnIt({
   );
   return doubt ? (
     <section>
-      <h2>What is on it?</h2>
-      <p className="remark">{DOUBTS[doubt]}</p>
+      <h2>{words.question}</h2>
+      <p className="remark">{words.doubts[doubt]}</p>
       {form}
     </section>
   ) : (
