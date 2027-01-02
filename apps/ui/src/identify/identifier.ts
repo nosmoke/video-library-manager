@@ -169,8 +169,9 @@ function backendFor(store: Store): Backend {
         omdbKey,
       } = await readSharedSettings(store);
       if (!tmdbKey) throw new IdentifyError("tmdb-key", "Add your TMDB key first.");
+      const tvdb = tvdbKey === null ? null : createTvdb(tvdbKey);
       return {
-        sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tmdbForClaude },
+        sources: { tmdb: createTmdb(tmdbKey), tvmaze: createTvmaze(), tvdb, tmdbForClaude },
         country: ratingCountry,
         groupWebSeries: webSeriesCheckedAt === null,
         findCovers: coversCheckedAt === null,
@@ -178,7 +179,7 @@ function backendFor(store: Store): Backend {
         findNames: namesCheckedAt === null,
         findPairs: allPairsCheckedAt === null || (numberedPairsCheckedAt === null && "numbered"),
         youtube: youtubeKey === null ? null : createYoutube(youtubeKey),
-        tvdb: tvdbKey === null ? null : createTvdb(tvdbKey),
+        tvdb,
         omdb: omdbKey === null ? null : createOmdb(omdbKey),
       };
     },

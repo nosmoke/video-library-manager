@@ -1062,14 +1062,24 @@ export function placesByName(
   const likenessesOf = (path: string) => {
     const { after, before } = titlesOf(path, shows);
     const title = after ?? before;
-    return title === null
-      ? []
-      : matchesOf(title).map((one) => ({
-          ...one,
-          isStrong: isStrong(one),
-          // "Harbor Revisited" has nothing but the place.
-          isTouching: one.isTouching || one.less.length === 0,
-        }));
+    if (title === null) return [];
+    // "Harbor Revisited" has nothing but the place.
+    const isTouching = (one: Match) => one.isTouching || one.less.length === 0;
+    const found = matchesOf(title);
+    const keys = new Set(found.map(({ at }) => episodeKey(at)));
+    // The place can also be in brackets: "The Red Mill (Harbor)".
+    const inBrackets = matchesOf(title.replace(/[()[\]]/g, " ")).filter(isTouching);
+    return [
+      ...found.map((one) => ({
+        ...one,
+        isStrong: isStrong(one),
+        isTouching:
+          isTouching(one) || inBrackets.some(({ at }) => episodeKey(at) === episodeKey(one.at)),
+      })),
+      ...inBrackets
+        .filter(({ at }) => !keys.has(episodeKey(at)))
+        .map((one) => ({ ...one, isStrong: false, isTitle: false, isTouching: true })),
+    ];
   };
   for (const [id, { at, isSure }] of placeRepeats(repeats, episodes, likenessesOf))
     places.set(id, { ...at, episodeEnd: null, reason: isSure ? null : "other-number" });

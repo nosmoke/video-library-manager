@@ -390,6 +390,9 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   lists among the episodes of "Show". The name, the years of the folder and the order tell which one each is;
   their numbers never do. What only the order or a place in an unmarked episode tells is reviewed. A page "Show
   Revisited" that no source knew joins "Show" by itself, unless a person confirmed, marked or watched it.
+  Since 1.0.32, a place in brackets counts there too. When TVmaze has the text of one episode at another with
+  nothing in common in the names, the text, and a day that another episode has too, come from TMDB or TheTVDB by
+  the name of the episode. Without one there, the text is left out.
 - Claude also sees what TVmaze has under the name of each series, and chooses the right show or none.
   If it does not agree with the app, the series is reviewed.
 - The director, the writers and the first 15 actors of a movie come from TMDB. A series has its creators

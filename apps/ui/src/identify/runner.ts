@@ -34,6 +34,7 @@ import {
   LookupError,
   findTitle,
   lookAgain,
+  misplacedOverviews,
   numbersEach,
   showOfRepeats,
   parseEpisode,
@@ -454,7 +455,7 @@ const byHand = (library: LibraryIndex, titleId: string): [string, FileEntry][] =
   );
 
 /** Changes when the names have to be compared in another way. */
-const NAME_RULES = 14;
+const NAME_RULES = 15;
 
 /** Changes with everything that the places of the videos depend on, except the names in the list. */
 function stampOf(title: TitleEntry, files: [string, FileEntry][]): string {
@@ -724,6 +725,8 @@ export class Runner {
   readonly #compared = new Map<string, string>();
   /** And for titles that an older version saved. */
   readonly #renewed = new Set<string>();
+  /** Series in which an episode has the text of another one. */
+  readonly #misplaced = new Set<string>();
   /** And for the titles of discs, by their number in TMDB. */
   readonly #fromDiscs = new Set<string>();
   /** And for the songs of music videos. */
@@ -1359,6 +1362,9 @@ export class Runner {
         const { name, originalName, englishName, listedName } = title;
         const names = [name, originalName, englishName, listedName];
         const episodes = await backend.episodes(titleId);
+        // It was saved before 1.0.32. Each refresh looks for the right text.
+        if (typeof title.tvdb !== "string" && misplacedOverviews(episodes).size > 0)
+          this.#misplaced.add(titleId);
         const main = files.filter(([, { role }]) => !isExtra(role));
         const extras = files.filter(([, { role }]) => isExtra(role));
         const places = await placesByName(
@@ -2523,7 +2529,7 @@ export class Runner {
           type === "tv"
             ? tvmaze !== null && title.outline !== null && title.episodeNames !== null
             : filmSeries === "" || filmSeriesId !== null;
-        if (isKnown && people && artPath !== null) return [];
+        if (isKnown && people && artPath !== null && !this.#misplaced.has(id)) return [];
         return [
           {
             id,
