@@ -2,11 +2,14 @@
 import {
   SECTIONS,
   isInShownCategory,
+  likenessOf,
   limitLibrary,
   markCopies,
+  mixed,
   parseTargetKey,
   readCategories,
   targetKey,
+  thumbOf,
   type Catalog,
   type Item,
   type ItemTarget,
@@ -51,36 +54,6 @@ function inTurn(lists: readonly (readonly Item[])[]): Item[] {
   return [...new Set(turns.flat())];
 }
 
-/** Looks random, and is the same for the same text. */
-function shuffled(text: string): number {
-  let hash = 2_166_136_261;
-  for (const char of text) hash = Math.imul(hash ^ char.codePointAt(0)!, 16_777_619);
-  return (hash ^ (hash >>> 15)) >>> 0;
-}
-
-/** Others each day, and the same ones when something changes meanwhile. */
-const mixed = (items: readonly Item[], day: string): Item[] =>
-  items
-    .map((item) => ({ item, order: shuffled(day + item.key) }))
-    .toSorted((a, b) => a.order - b.order)
-    .map(({ item }) => item);
-
-const inBoth = (some: readonly string[], others: readonly string[]): number =>
-  some.filter((one) => others.includes(one)).length;
-
-/** By genres above all, and also by film series and people. 0 for nothing in common. */
-function likenessOf(a: Item, b: Item): number {
-  const shared = inBoth(a.genres, b.genres);
-  const all = a.genres.length + b.genres.length - shared;
-  const isSameSeries = a.filmSeries !== null && a.filmSeries.id === b.filmSeries?.id;
-  return (
-    (all === 0 ? 0 : shared / all) +
-    (isSameSeries ? 1 : 0) +
-    (inBoth(a.directors, b.directors) > 0 ? 0.5 : 0) +
-    0.2 * Math.min(3, inBoth(a.actors, b.actors))
-  );
-}
-
 /** For each of the seeds in turn, the title that is most like it. */
 function similarTo(seeds: readonly Item[], pool: readonly Item[], count: number, day: string) {
   const found = new Set<Item>();
@@ -112,7 +85,7 @@ function similarTo(seeds: readonly Item[], pool: readonly Item[], count: number,
 /**
  * Titles that the profile is in the middle of, those it watched last, its favorites and wishlist, and
  * others that are like these, mixed. Any others fill the rest, and all of the wall of a profile that has watched nothing. Nothing
- * that its limits or its categories hide.
+ * that its limits or its categories hide, or that got a thumbs down.
  */
 export function profilePosters(
   /** All of the library, whatever the limits. */
@@ -128,6 +101,7 @@ export function profilePosters(
   const pool = whole.items.filter(
     (item) =>
       hasPoster(item) &&
+      thumbOf(items.get(item.key)) !== "down" &&
       item.target.type === "title" &&
       visible.titles.has(item.target.id) &&
       isInShownCategory(item, hidden),

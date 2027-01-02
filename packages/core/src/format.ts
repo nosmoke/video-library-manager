@@ -612,6 +612,7 @@ export const profileItemSchema = z.looseObject({
   wishlistAt: timestamp.nullable().default(null),
   /** When a series was marked as not followed, or null. Home then does not announce its episodes. */
   notFollowingAt: timestamp.nullable().default(null),
+  /** 10 for a thumbs up and 1 for a thumbs down; see thumbOf. */
   rating: z.number().int().min(1).max(10).nullable().default(null),
   /**
    * What has been watched, and when. Keys come from watchKey: "main" for a
