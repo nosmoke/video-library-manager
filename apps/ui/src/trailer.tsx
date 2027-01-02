@@ -1,12 +1,13 @@
 /** The trailer of a title in YouTube, for one that has no trailer file. */
 import type { Item } from "@vlm/core";
 import { youtubeVideoAddress } from "@vlm/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Facts } from "./facts.tsx";
 import { services } from "./firebase.ts";
 import { ICONS } from "./icons.ts";
 import { markUse } from "./idle.ts";
 import { saveBrokenTrailers } from "./identify/save.ts";
+import { useLayer } from "./layer.ts";
 import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { openLayer } from "./route.ts";
 import { Icon } from "./shell.tsx";
@@ -63,32 +64,12 @@ function TrailerPlayer({
   const { uid } = useLibrary();
   // A profile with limits gets no links to YouTube.
   const isLimited = useWholeLibrary() !== useLibrary();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, close } = useLayer(onClosed);
   const frame = useRef<HTMLIFrameElement>(null);
   const [at, setAt] = useState(0);
   const video = videos[at];
   const titleId = item.target.id;
   const now = useRef({ seconds: 0, isPlaying: false });
-  /** Closing goes one step back, so that Back closes it too. */
-  const isClosing = useRef(false);
-  const close = useCallback(() => {
-    if (isClosing.current) return;
-    isClosing.current = true;
-    window.history.back();
-  }, []);
-
-  // Before the panel is gone from the page, or closing it would not bring the focus back.
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    element.focus();
-    window.addEventListener("popstate", onClosed);
-    return () => {
-      window.removeEventListener("popstate", onClosed);
-      element.close();
-    };
-  }, [onClosed]);
-
   const send = useCallback(
     (message: string) => frame.current?.contentWindow?.postMessage(message, PLAYER),
     [],
@@ -127,7 +108,7 @@ function TrailerPlayer({
       clearInterval(asking);
       window.removeEventListener("message", onMessage);
     };
-  }, [video, send, close, uid, titleId]);
+  }, [video, send, close, dialog, uid, titleId]);
 
   return (
     <dialog
