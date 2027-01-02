@@ -114,6 +114,23 @@ test("a series is in Watch again only when nothing is left to continue", () => {
   }
 });
 
+test("an episode that came late takes a series out of Watch again, until it is passed on", () => {
+  const files = new Map(library.files);
+  files.set("Show2", { ...files.get("Show2")!, addedAt: DAY + 10 });
+  const later = { ...library, files };
+  const watched = { s1e1: DAY, s1e3: DAY + 3 };
+  for (const [more, isOffered] of [
+    [{}, true],
+    [{ passedEpisodes: { s1e2: DAY + 11 } }, false],
+    [{ notFollowingAt: DAY + 11 }, false],
+  ] as const) {
+    const items = marks({ Show: { watched, ...more } });
+    const names = watchAgain(later, items, whole, whole).map(({ item }) => item.name);
+    expect(continueWatching(later, items, whole)).toHaveLength(isOffered ? 1 : 0);
+    expect(names).toEqual(isOffered ? [] : ["Show"]);
+  }
+});
+
 test("recommendations are like what was liked or watched, and never what the person knows", () => {
   const items = marks({
     "Old film": { watched: { main: DAY }, rating: 10 },

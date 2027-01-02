@@ -19,7 +19,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
 | `profiles/{id}`                | A person's name, color, animal, limits, hidden categories and first page                            |
-| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, favorite episodes, watched marks and stops for one title |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
@@ -392,6 +392,13 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   understands the numbers between them. It has nothing to do with age ratings.
 - Watch again and Recommendations on Home have no records. `suggestions.ts` works them out from the marks, and
   `recommend.ts` compares genres, film series and people. What was watched is in neither list while it can be continued.
+- `watched` has the last time of an episode. Since 1.0.23, `firstWatched` keeps the first one once it is watched
+  again, because the place of a person in a series goes by first times; see `placeTimes`. Old repeats are not in it.
+- `favoriteEpisodes` has the episodes that were starred, and `passedEpisodes` those that came late and that Home no
+  longer offers. All three have the keys of `watched`, without those of copies, and move along when a video becomes
+  another episode; see `EPISODE_MARKS`. Nothing records that an episode came late: `lateEpisodes` compares when its
+  first video came with when later episodes were watched.
+- Leave a map out of a write with `merge` when nothing in it changes: an empty map would replace all that is there.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove

@@ -18,6 +18,7 @@ import {
   THUMB_RATINGS,
   watchKey,
   type CategoryId,
+  type EpisodeMark,
   type HistoryEntry,
   type ItemTarget,
   type PlaybackReport,
@@ -254,6 +255,18 @@ export function setMark(
   return batch.commit();
 }
 
+/** Stars single episodes of a series, or passes on them. Null takes a mark back. */
+export function setEpisodeMarks(
+  profile: ProfileRef,
+  target: string,
+  kind: EpisodeMark,
+  times: Readonly<Record<string, number | null>>,
+): Promise<void> {
+  const batch = writeBatch(profile.db);
+  mark(batch, profile, target, { [kind]: orDeleted(times).watched });
+  return batch.commit();
+}
+
 /** Gives a title a thumbs up or down, or takes it back. */
 export function setThumb(profile: ProfileRef, target: string, thumb: Thumb | null): Promise<void> {
   const batch = writeBatch(profile.db);
@@ -264,6 +277,10 @@ export function setThumb(profile: ProfileRef, target: string, thumb: Thumb | nul
 const orDeleted = (times: Readonly<Record<string, number | null>>) => ({
   watched: Object.fromEntries(Object.entries(times).map(([key, at]) => [key, at ?? deleteField()])),
 });
+
+/** An empty map would replace all that is there. */
+const firstWatched = (times: Readonly<Record<string, number | null>> = {}) =>
+  Object.keys(times).length > 0 ? { firstWatched: orDeleted(times).watched } : {};
 
 /** The history entry of something marked by hand. Marking it again changes the same one. */
 const byHandId = (target: string, key: string) => `hand_${target}_${key}`;
@@ -279,6 +296,8 @@ export interface WatchedSave {
   byHand?: readonly ViewableFile[];
   /** The same for a change of what has no video here, such as an episode on a disc. */
   isKeyByHand?: boolean;
+  /** What changes in `firstWatched`, by record; see firstTimes. */
+  first?: WatchedChange;
 }
 
 /**
@@ -297,10 +316,14 @@ export function saveWatched(saves: readonly WatchedSave[]): Promise<void> {
 
 function addWatched(
   batch: WriteBatch,
-  { profile, change, byHand = [], isKeyByHand = false }: WatchedSave,
+  { profile, change, byHand = [], isKeyByHand = false, first }: WatchedSave,
 ): void {
   if (change.size === 0) return;
-  for (const [target, times] of change) mark(batch, profile, target, orDeleted(times));
+  for (const [target, times] of change)
+    mark(batch, profile, target, {
+      ...orDeleted(times),
+      ...firstWatched(first?.get(target)),
+    });
   const removed = new Set<string>();
   const add = (
     id: string,
@@ -440,18 +463,21 @@ export function endViewing(
   report: PlaybackReport,
   completed: boolean,
   place: Pick<Stop, "seconds" | "durationSeconds"> | null = null,
+  /** What changes in `firstWatched` of each viewer, in the same order. */
+  first: readonly Readonly<Record<string, number | null>>[] = [],
 ): Promise<void> {
   const batch = writeBatch(viewers[0].db);
   const watchedSeconds = Math.round(report.playedSeconds ?? report.openSeconds);
   const { target, keys } = marksOf(file);
   const now = Date.now();
   const watched = [...keys, ...(hasOwnVideo(file) ? [] : [copyKey(file)])];
-  for (const viewer of viewers) {
+  for (const [at, viewer] of viewers.entries()) {
     batch.set(doc(historyOf(viewer), id), { watchedSeconds, completed }, { merge: true });
     if (completed)
       mark(batch, viewer, target, {
         ...orDeleted(Object.fromEntries(watched.map((key) => [key, now]))),
         stopped: { [stopKey(file)]: deleteField() },
+        ...firstWatched(first[at]),
       });
     else if (place)
       mark(batch, viewer, target, {
