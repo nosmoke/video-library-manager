@@ -363,7 +363,7 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 
 - `firstPage` in a profile is the ID of the page in the menu that opens once the profile is chosen, or `last`
   for the one it opened last. Without the field it is `home`. An ID that is unknown, or of a hidden category,
-  opens Home. Apps before 1.0.20 keep the field but open Home.
+  opens Home. Apps before 1.0.26 keep the field but open Home.
 - Which page was opened last is not in the database. Each device remembers it for each profile, in
   `vlm.lastPage.{uid}.{profileId}`. Only the pages that can be chosen count.
 

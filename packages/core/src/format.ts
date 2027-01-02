@@ -587,7 +587,7 @@ export const profileSchema = z.looseObject({
   limits: profileLimitsSchema.nullable().default(null),
   /** Since 0.9.62: the categories that are not shown. See categories.ts. */
   hiddenCategories: z.array(z.string()).default([]),
-  /** Since 1.0.20: the ID of the page that opens first, or "last". See first-page.tsx. */
+  /** Since 1.0.26: the ID of the page that opens first, or "last". See first-page.tsx. */
   firstPage: z.string().default("home"),
   createdAt: timestamp,
   updatedAt: timestamp,

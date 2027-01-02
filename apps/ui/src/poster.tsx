@@ -30,13 +30,25 @@ export const colorWithoutPoster = (key: string): [from: string, to: string] => [
   `hsl(${hue(key) + 40} 60% 35%)`,
 ];
 
-/** The poster, else a still from the video, else the name on a color. */
-export function Poster({ item, large }: { item: Pictured; large?: boolean }) {
+/** The poster, else a still from the video. */
+export function usePicture(item: Pictured, large = false) {
   const [failed, setFailed] = useState<string | null>(null);
   const online = posterAddress(item.posterPath, large ? "large" : "medium");
   const poster = online === failed ? null : online;
   const still = useStill(poster ? null : item.stillFrom, item.stillChangedAt);
-  const address = poster ?? still;
+  return { address: poster ?? still, isStill: !poster, onError: setFailed };
+}
+
+/** The poster, else a still from the video, else the name on a color. */
+export const Poster = ({ item, large }: { item: Pictured; large?: boolean }) => (
+  <Picture item={item} {...usePicture(item, large)} />
+);
+
+export function Picture({
+  item,
+  address,
+  onError,
+}: { item: Pictured } & Pick<ReturnType<typeof usePicture>, "address" | "onError">) {
   return address ? (
     <img
       className="poster"
@@ -44,7 +56,7 @@ export function Poster({ item, large }: { item: Pictured; large?: boolean }) {
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(address)}
+      onError={() => onError(address)}
     />
   ) : (
     <span
