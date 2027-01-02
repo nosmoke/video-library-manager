@@ -401,7 +401,7 @@ export function PurchasedCopies({ item, isEdited }: { item: Item; isEdited: bool
   const { act, watching } = useCommands();
   const group = purchases?.find(({ key }) => key === item.key);
   if (!group || !item.purchased) return null;
-  const { videos } = item.purchased;
+  const videos = item.purchased.videos.map(({ id }) => id);
   const inOrder = group.discs.toSorted(
     (a, b) => videos.indexOf(videoOfPurchase(a.id)) - videos.indexOf(videoOfPurchase(b.id)),
   );

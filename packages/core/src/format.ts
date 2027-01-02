@@ -720,6 +720,8 @@ export const localSettingsSchema = z.looseObject({
       optionsAdded: z.boolean().optional(),
     })
     .default({ preset: "mpc", path: "", arguments: [] }),
+  /** Whether what was bought on YouTube fills the screen there; see full_screen_video.rs. */
+  youtubeFullScreen: z.boolean().default(true),
   identification: z
     .looseObject({
       /** Set by the first start by hand, because it uses the person's Claude plan. */

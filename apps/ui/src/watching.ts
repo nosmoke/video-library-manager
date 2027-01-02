@@ -48,7 +48,7 @@ import {
   shownName,
   seasonNumber,
 } from "@vlm/core";
-import { openLink } from "./platform.ts";
+import { can, native, openLink } from "./platform.ts";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
 import { getLocalSettings } from "./local-settings.ts";
@@ -854,9 +854,13 @@ export function commands(library: LibraryIndex, watching: Watching) {
   /** Opens what was bought on YouTube there, because nothing else may play it. */
   function playPurchase(target: ItemTarget, video?: string): boolean {
     const purchased = watching.whole.byKey.get(targetKey(target))?.purchased;
-    const wanted = video ?? purchased?.videos[0];
+    const wanted = purchased?.videos.find(({ id }) => !video || id === video);
     if (!wanted) return false;
-    openLink(youtubeVideoAddress(wanted)).catch(reportFailure("YouTube could not be opened."));
+    const address = youtubeVideoAddress(wanted.id);
+    const isFull = can("youtube-full-screen") && getLocalSettings().youtubeFullScreen;
+    (isFull ? native.openFullScreen(address, wanted.name) : openLink(address)).catch(
+      reportFailure("YouTube could not be opened."),
+    );
     const name = nameOf(target);
     notify({
       text: `Opened ${name} on YouTube`,

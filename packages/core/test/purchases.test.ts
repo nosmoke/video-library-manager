@@ -101,7 +101,10 @@ test("a purchase is in the library, plays on YouTube, and is neither a disc nor 
   const collection = await collectionOf(pageOf(movies));
   const purchased = purchasedTitles(collection, titles);
   expect(purchased.get("lantern")).toEqual({
-    videos: ["lantern0001", "lantern0002"],
+    videos: [
+      { id: "lantern0001", name: "Lantern" },
+      { id: "lantern0002", name: "LANTERN" },
+    ],
     minutes: 100,
   });
   const { items, byKey } = buildCatalog(

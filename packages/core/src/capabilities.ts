@@ -16,6 +16,8 @@ export const CAPABILITIES = [
   "keep-covers",
   /** It has a window of its own, with a title bar. */
   "window",
+  /** Presses the key for full screen after opening a video on YouTube. */
+  "youtube-full-screen",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type Platform = "windows" | "web";

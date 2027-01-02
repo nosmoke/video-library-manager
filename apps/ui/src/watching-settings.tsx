@@ -2,7 +2,7 @@ import type { LocalSettings } from "@vlm/core";
 import { useEffect, useState } from "react";
 import { updateLocalSettings, useLocalSettings } from "./local-settings.ts";
 import { reportFailure } from "./notices.tsx";
-import { native } from "./platform.ts";
+import { can, native } from "./platform.ts";
 import { PLAYERS, choosePreset, chooseProgram, knownPlayer } from "./players.ts";
 import { changeSharedSettings } from "./shared-settings.ts";
 import { useWatching } from "./watching.ts";
@@ -18,7 +18,7 @@ const toLines = (text: string) =>
 
 /** For the Settings page: which player opens videos on this PC. */
 export function PlayerSettings() {
-  const { player } = useLocalSettings();
+  const { player, youtubeFullScreen } = useLocalSettings();
   const [search, setSearch] = useState<{ preset: string; path: string | null } | null>(null);
   /** Undefined while it is still looking. */
   const found = search?.preset === player.preset ? search.path : undefined;
@@ -118,6 +118,24 @@ export function PlayerSettings() {
           </p>
         )}
       </details>
+      {can("youtube-full-screen") && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={youtubeFullScreen}
+              onChange={({ target }) =>
+                updateLocalSettings(() => ({ youtubeFullScreen: target.checked }))
+              }
+            />
+            Play YouTube purchases in full screen
+          </label>
+          <p className="hint">
+            They open in your browser. Once the movie is in front there, the app presses F, which is
+            the key of YouTube for full screen.
+          </p>
+        </>
+      )}
     </section>
   );
 }

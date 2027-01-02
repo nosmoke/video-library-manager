@@ -7,6 +7,7 @@ mod explorer;
 mod ffmpeg;
 mod find;
 mod frames;
+mod full_screen_video;
 mod google;
 mod in_use;
 mod matroska;
@@ -94,6 +95,7 @@ pub fn run() {
         })
         .manage(google::Attempts::default())
         .manage(player::Plays::default())
+        .manage(full_screen_video::Current::default())
         .on_window_event(|window, event| {
             // While a video plays, closing the app only hides it, so that the
             // viewing is still saved. It closes by itself after that.
@@ -118,6 +120,7 @@ pub fn run() {
             ffmpeg::has_ffmpeg,
             web_pictures::web_pictures,
             open_link,
+            full_screen_video::open_full_screen,
             picker::pick_folder,
             picker::pick_program,
             picker::save_file,
