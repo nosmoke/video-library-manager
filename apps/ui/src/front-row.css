@@ -950,8 +950,10 @@ main.named h1 {
 .with-art > .backdrop {
   z-index: -1;
 }
-.with-art > .backdrop::after {
+/* With the words, because it has to lie over the artwork on the way here too. */
+.with-art > .art-words::before {
   position: absolute;
+  z-index: -1;
   pointer-events: none;
   inset: 0;
   content: "";
@@ -1010,6 +1012,30 @@ main.named h1 {
 }
 [data-zoom="in"]::view-transition-new(words) {
   animation: 260ms calc(var(--zoom) - 240ms) ease-out both words-in;
+}
+/* The same poster on both pages: the words change, one after the other. */
+[data-zoom="stay"]::view-transition-old(words) {
+  animation: 160ms ease-out both words-out;
+}
+[data-zoom="stay"]::view-transition-new(words) {
+  animation: 260ms calc(var(--zoom) - 300ms) ease-out both words-in;
+}
+/* The same wide picture on both: the whole new page appears over the old one, which stays as it was. */
+:where([data-zoom="same"]) .shell {
+  background: var(--ground);
+}
+::view-transition-group(page) {
+  z-index: 1;
+}
+::view-transition-new(page) {
+  animation: 220ms ease-in-out both words-in;
+}
+[data-zoom="same"]::view-transition-new(root) {
+  display: none;
+}
+[data-zoom="same"]::view-transition-old(art),
+[data-zoom="same"]::view-transition-old(words) {
+  animation: none;
 }
 @keyframes words-out {
   to {

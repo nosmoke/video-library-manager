@@ -186,6 +186,8 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
 - Since 1.0.27, the menu fades in and out, and the name of a chosen page moves to its place in the top bar. The
   next page is drawn before the menu starts to leave, so that the movement does not wait for it. A phone
   without room for the name there only fades. Nothing moves for a person who wants less motion.
+- Since 1.0.31, a title keeps one copy of its wide picture on the way between full screen and its own page. The new
+  page appears over the old one with the picture in the same place, and then the picture moves to its own.
 - Each section starts with what is in the library. Titles known only from a trailer or another extra are
   in Trailers and in search, marked as not in the library, and a filter shows them in Movies too.
 - Several values of one filter show what fits any of them. Since 0.9.59, genres differ: a title must have
