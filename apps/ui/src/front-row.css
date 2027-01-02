@@ -231,6 +231,8 @@ main.named h1 {
 .menu .dialog-content {
   display: flex;
   flex-direction: column;
+  /* What comes in from below the window would add a scroll bar on its way. */
+  overflow: clip;
   gap: clamp(1rem, 3vh, 2rem);
   min-height: 100%;
   padding: max(0.75rem, env(safe-area-inset-top)) 2rem max(1rem, env(safe-area-inset-bottom));

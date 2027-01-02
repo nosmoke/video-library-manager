@@ -288,7 +288,13 @@ test.describe("with motion", () => {
   /** Notes on every frame how the menu looks, from now until it has been there and is gone. */
   const watchMenu = (page: Page) =>
     page.evaluate(() => {
-      const seen: { opacity: number; open: boolean; name: number[] | null; label: number[] }[] = [];
+      const seen: {
+        opacity: number;
+        open: boolean;
+        name: number[] | null;
+        label: number[];
+        length: number;
+      }[] = [];
       const corner = (element: Element | null) => {
         const text = [...(element?.childNodes ?? [])].find(({ nodeType }) => nodeType === 3);
         if (!text) return null;
@@ -305,6 +311,7 @@ test.describe("with motion", () => {
             open: menu.open,
             name: corner(menu.querySelector(".chosen")),
             label: corner(document.querySelector(".menu-button span"))!,
+            length: menu.scrollHeight,
           });
         if (menu || seen.length === 0) requestAnimationFrame(look);
         else Object.assign(window, { seenMenu: seen });
@@ -315,7 +322,13 @@ test.describe("with motion", () => {
     await page.waitForFunction(() => "seenMenu" in window);
     return page.evaluate(() => {
       const { seenMenu: seen } = window as unknown as {
-        seenMenu: { opacity: number; open: boolean; name: number[] | null; label: number[] }[];
+        seenMenu: {
+          opacity: number;
+          open: boolean;
+          name: number[] | null;
+          label: number[];
+          length: number;
+        }[];
       };
       delete (window as { seenMenu?: unknown }).seenMenu;
       return seen;
@@ -344,6 +357,9 @@ test.describe("with motion", () => {
     let seen = await seenMenu(page);
     expect(seen.filter(({ open }) => open).some(isBetween)).toBe(true);
     expect(seen.filter(({ open }) => !open).some(isBetween)).toBe(true);
+    // Names that come in from below must not make it longer, or a scroll bar flashes.
+    const opened = seen.filter(({ open }) => open);
+    expect(new Set(opened.map(({ length }) => length)).size).toBe(1);
     await expect(button).toBeFocused();
 
     for (const name of ["TV series", "Settings"]) {
