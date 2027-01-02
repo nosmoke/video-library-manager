@@ -25,13 +25,13 @@ export default defineConfig({
     {
       name: "desktop",
       testMatch:
-        /(website|choose-profile|about|browsing|categories|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|suggestions|limits|correct|review|poster-review|duplicates|theme|web-series|shorts-between-seasons|concerts|musicals|music-files|discs-collection|editing|pick|backup|omdb|trailers|full-picture|rewatching)\.spec\.ts/,
+        /(website|choose-profile|about|browsing|categories|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|suggestions|limits|correct|review|poster-review|duplicates|theme|web-series|shorts-between-seasons|concerts|musicals|music-files|discs-collection|editing|pick|backup|omdb|purchases|trailers|full-picture|rewatching)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "phone",
       testMatch:
-        /(website|choose-profile|about|browsing|categories|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|suggestions|limits|correct|review|poster-review|duplicates|theme|web-series|shorts-between-seasons|concerts|musicals|music-files|discs-collection|editing|pick|backup|omdb|trailers|full-picture|rewatching)\.spec\.ts/,
+        /(website|choose-profile|about|browsing|categories|episode-search|front-row|long-names|film-series|releases|ignored|watching|statistics|suggestions|limits|correct|review|poster-review|duplicates|theme|web-series|shorts-between-seasons|concerts|musicals|music-files|discs-collection|editing|pick|backup|omdb|purchases|trailers|full-picture|rewatching)\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
     {

@@ -15,7 +15,7 @@ are milliseconds since 1970, UTC, except where noted.
 | `episodes/{titleId}`           | All known episodes of a series, in one record                                                       |
 | `youtube/{titleId}`            | The videos of a web series in YouTube, in one record                                                |
 | `index/{00–31}`                | The compact index of all titles and files                                                           |
-| `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
+| `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, and purchases on YouTube, in a few records                 |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
 | `profiles/{id}`                | A person's name, color, animal, limits and hidden categories                                        |
@@ -40,7 +40,7 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A title has any number of files. `role` is `main` for the video itself, including each copy or
   edition, and otherwise names the kind of extra.
 - An extra's `season` and `episode` say what it belongs to: neither means the whole title.
-- A title without files is on a wishlist, or on a disc in `discs/`. A title with only extras is marked as not in the library.
+- A title without files is on a wishlist, or on a disc or bought in `discs/`. A title with only extras is marked as not in the library.
 - Pages list only files that exist in `files/`, never extras found online.
 - `titleId` is null until a file is identified. A home video gets a title of its own.
 - A value set by the user (`identifiedBy: "user"`, or a name in `userFields`) is never overwritten.
@@ -327,6 +327,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   more, `removeUnusedTitles` removes it, unless it has files or marks.
 - The app finds what is on a disc again after 150 days, when DVD Profiler changed it, and in each update
   while there is a doubt.
+- `purchases` holds what was bought on YouTube, packed like a disc under "yt:" and the ID of the video; see
+  `purchases.ts`. Its answers are in `answers` under the same ID. It is a field of its own, because an update
+  from DVD Profiler removes the discs that it does not know. It needs no more reads or writes than the discs.
 - `updatedAt` is `serverTimestamp()`, and devices read only the changed records.
 
 ## Limits of a profile

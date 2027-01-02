@@ -490,6 +490,8 @@ export const discShardSchema = z.looseObject({
   discs: z.record(z.string(), z.string()).default({}),
   /** What a person said is on a disc, also by its ID; see packAnswer. An update leaves it alone. */
   answers: z.record(z.string(), z.string()).default({}),
+  /** What was bought on YouTube, by purchaseIdOf and packed like a disc. `answers` has those too. */
+  purchases: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
 });
 export type DiscShard = z.infer<typeof discShardSchema>;

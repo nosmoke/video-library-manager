@@ -87,6 +87,8 @@ test.beforeEach(async ({ page }) => {
     },
   ); // prettier-ignore
   await openBackupPage(page);
+  // The button already works for the empty library from before, until the page has heard of these.
+  await expect(panel(page)).toContainText("reads about 6 records");
   await write({
     [at("settings/shared")]: {
       tmdbKey: "SECRETKEY", watchedThreshold: 0.7,

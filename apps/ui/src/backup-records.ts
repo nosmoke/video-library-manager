@@ -143,10 +143,12 @@ export async function readCurrent(
   await readEach(store, gate, ["roots"], (id) => roots.add(id));
   const discs = new Map<string, string>();
   const answers = new Map<string, string>();
+  const purchases = new Map<string, string>();
   await readEach(store, gate, ["discs"], (_, data) => {
     const shard = discShardSchema.safeParse(data).data;
     for (const [id, text] of Object.entries(shard?.discs ?? {})) discs.set(id, text);
     for (const [id, text] of Object.entries(shard?.answers ?? {})) answers.set(id, text);
+    for (const [id, text] of Object.entries(shard?.purchases ?? {})) purchases.set(id, text);
   });
   const profiles = new Map<
     string,
@@ -204,6 +206,7 @@ export async function readCurrent(
     roots,
     discs,
     answers,
+    purchases,
     profiles,
     compared,
   };
@@ -290,10 +293,10 @@ export function restoreSteps(store: Store, plan: RestorePlan): Step[] {
   for (const [id, root] of plan.roots) first.push([at(store, "roots", id), root, false]);
   for (const [id, profile] of plan.profiles)
     first.push([at(store, "profiles", id), { ...profile, updatedAt: Date.now() }, true]);
-  const discs = new Map<string, { discs: object; answers: object }>();
-  for (const kind of ["discs", "answers"] as const)
+  const discs = new Map<string, { discs: object; answers: object; purchases: object }>();
+  for (const kind of ["discs", "answers", "purchases"] as const)
     for (const [id, text] of plan[kind]) {
-      const shard = discs.get(discShardOf(id)) ?? { discs: {}, answers: {} };
+      const shard = discs.get(discShardOf(id)) ?? { discs: {}, answers: {}, purchases: {} };
       discs.set(discShardOf(id), shard);
       Object.assign(shard[kind], { [id]: text });
     }

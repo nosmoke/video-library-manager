@@ -139,6 +139,9 @@ export function unpackAnswer(packed: string): DiscTitle[] {
 
 export interface DiscCollection {
   discs: ReadonlyMap<string, Disc>;
+  /** What was bought on YouTube, in the same form; see purchases.ts. */
+  purchases: ReadonlyMap<string, Disc>;
+  /** What a person said about either, by the same ID. */
   answers: ReadonlyMap<string, DiscTitle[]>;
 }
 
@@ -186,22 +189,29 @@ export function titleFinder(
 }
 
 /** What is on a disc for certain: what a person said, or else what the app found without a doubt. */
-const settledTitles = ({ match, ...disc }: Disc, answer: DiscTitle[] | undefined): DiscTitle[] =>
+export const settledTitles = (
+  { match, ...disc }: Disc,
+  answer: DiscTitle[] | undefined,
+): DiscTitle[] =>
   answer ??
   (match.title && !match.doubt
     ? [{ title: match.title, name: disc.title, year: disc.year, posterPath: match.posterPath }]
     : []);
 
-/** Everything that is on the discs, by the link of the title, with the first disc that has it. */
-export function linkedTitles({ discs, answers }: DiscCollection): Map<string, DiscTitle> {
+/** Everything that is on the discs or was bought, by the link of the title, with the first that has it. */
+export function linkedTitles({
+  discs,
+  purchases,
+  answers,
+}: DiscCollection): Map<string, DiscTitle> {
   const found = new Map<string, DiscTitle>();
-  for (const [id, disc] of discs)
+  for (const [id, disc] of [...discs, ...purchases])
     for (const title of settledTitles(disc, answers.get(id)))
       if (!found.has(title.title)) found.set(title.title, title);
   return found;
 }
 
-/** What is on a disc and in TMDB, but has no page in the library yet. */
+/** What is on a disc or was bought, and is in TMDB, but has no page in the library yet. */
 export function titlesWithoutPage(
   collection: DiscCollection,
   titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
@@ -214,7 +224,7 @@ export function titlesWithoutPage(
 
 /** What the catalog shows about the discs of each title, by its ID. */
 export function physicalCopies(
-  { discs, answers }: DiscCollection,
+  { discs, answers }: Pick<DiscCollection, "discs" | "answers">,
   titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
 ): Map<string, Physical> {
   const find = titleFinder(titles);
@@ -244,7 +254,7 @@ export function physicalCopies(
  * worked out here and not stored, so a disc moves by itself when its movie is added to the library.
  */
 export function groupDiscs(
-  { discs, answers }: DiscCollection,
+  { discs, answers }: Pick<DiscCollection, "discs" | "answers">,
   /** All titles, also what the profile may not see. */
   titles: ReadonlyMap<string, Pick<TitleEntry, "tmdb">>,
   /** What the profile sees. */

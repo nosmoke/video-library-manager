@@ -23,6 +23,7 @@ import {
   nextEpisode,
   parseTargetKey,
   isDiscOnly,
+  youtubeVideoAddress,
   isOut,
   readOutline,
   preferredCopy,
@@ -47,6 +48,7 @@ import {
   shownName,
   seasonNumber,
 } from "@vlm/core";
+import { openLink } from "./platform.ts";
 import { createContext, useContext } from "react";
 import type { LibraryIndex } from "./library-index.ts";
 import { getLocalSettings } from "./local-settings.ts";
@@ -849,6 +851,22 @@ export function commands(library: LibraryIndex, watching: Watching) {
     return true;
   }
 
+  /** Opens what was bought on YouTube there, because nothing else may play it. */
+  function playPurchase(target: ItemTarget, video?: string): boolean {
+    const purchased = watching.whole.byKey.get(targetKey(target))?.purchased;
+    const wanted = video ?? purchased?.videos[0];
+    if (!wanted) return false;
+    openLink(youtubeVideoAddress(wanted)).catch(reportFailure("YouTube could not be opened."));
+    const name = nameOf(target);
+    notify({
+      text: `Opened ${name} on YouTube`,
+      ...(!isWatched(library, items, target) && {
+        actions: [{ label: "Mark as watched", run: () => toggleWatched(target) }],
+      }),
+    });
+    return true;
+  }
+
   /** To see what a video is. Its title may be wrong, so nothing is marked or put in the history. */
   async function previewFile(file: LibraryFile): Promise<void> {
     const name = file.path.split("/").at(-1)!;
@@ -960,7 +978,8 @@ export function commands(library: LibraryIndex, watching: Watching) {
             target.type === "file" ? files : files.filter(({ role }) => !isExtra(role)),
           );
     if (file) void playFile(file, fromStart);
-    else if (!isOnlyOnDisc(target)) notify({ text: `${nameOf(target)} is not in your library` });
+    else if (!playPurchase(target) && !isOnlyOnDisc(target))
+      notify({ text: `${nameOf(target)} is not in your library` });
   }
 
   /** Takes it out of Resume watching. */
@@ -1001,6 +1020,7 @@ export function commands(library: LibraryIndex, watching: Watching) {
     previewFile,
     playNext,
     playItem,
+    playPurchase,
   };
 }
 

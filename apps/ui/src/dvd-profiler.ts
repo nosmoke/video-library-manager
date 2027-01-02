@@ -185,8 +185,8 @@ export async function saveUpdate(
   try {
     await saveDiscs({ db, uid }, changes);
     removeUnusedTitles({ db, uid }, library, saved, {
+      ...saved,
       discs: preview.discs,
-      answers: saved.answers,
     }).catch((error: unknown) => console.warn("Unused titles were not removed", error));
     remember(preview);
     show({ step: "saved", discs: preview.discs.size });

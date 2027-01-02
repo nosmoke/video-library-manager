@@ -1,12 +1,5 @@
 /** The rows to flick through in Front row, for Home and for each section. */
-import {
-  SECTIONS,
-  isDiscOnly,
-  sortItems,
-  type Catalog,
-  type Item,
-  type SectionId,
-} from "@vlm/core";
+import { SECTIONS, sortItems, type Catalog, type Item, type SectionId } from "@vlm/core";
 import { SECTION_INFO } from "./browsing.ts";
 
 export interface FrontRowOf {
@@ -40,11 +33,11 @@ const MOST_NEW = 40;
 const LEAST_IN_GENRE = 3;
 const MOST_GENRES = 16;
 
-/** What is only on disc comes last. */
+/** What has no video here comes last. */
 const newest = (items: Item[]) => sortItems(items, "added", true);
-/** The discs come from DVD Profiler all at once, so none of them is news. */
+/** Discs and purchases arrive all at once, so none of them is news. */
 const newVideos = (items: Item[]) =>
-  newest(items.filter((item) => !isDiscOnly(item))).slice(0, MOST_NEW);
+  newest(items.filter((item) => item.hasVideo)).slice(0, MOST_NEW);
 
 const filled = (rows: FrontRowOf[]) => rows.filter(({ items }) => items.length > 0);
 

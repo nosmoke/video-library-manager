@@ -876,6 +876,7 @@ test("a title that is only on disc is added without files, and removed when no d
   const disc = { match: { title: null, doubt: null } } as unknown as Disc;
   const holding = (titles: (typeof discTitle)[]) => ({
     discs: new Map([["1", disc]]),
+    purchases: new Map(),
     answers: new Map([["1", titles]]),
   });
   const library = { titles: new Map([["t", entry]]), files: new Map() };
