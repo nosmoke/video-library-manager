@@ -166,6 +166,11 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   original name that was only written in Latin letters does not count.
 - Names and headings use Archivo, and Heebo for Hebrew since 0.9.51. Both come with the app, because Windows
   can mix two of its own fonts in one very bold Hebrew word.
+- Since 1.0.20, pressing the poster on the page of a title fills the window with it, as large as it fits, and
+  pressing again returns to the page. Esc and Back do that too. In a wide window most titles show a wide picture
+  there and no poster, so that picture opens, without the words over it. Albums, performers, discs and film
+  series have it too. Tab reaches the picture, and the arrow keys pass it by, so that they still start at the
+  buttons.
 - A page takes its colors from the posters or still images on it, worked out on the device and never
   saved. One in black and white, or that cannot be read, gets a color from its name. The sections of
   the menu have fixed colors, and the pages for managing the library stay gray there. Text always
@@ -333,7 +338,7 @@ videos since 0.8.16. That is fine for now; whether the documentaries should move
   Since 1.0.19, "Show - 1.5x01 - Title" in a folder such as "Season 1.5 - Shorts" is season 1.5, between
   seasons 1 and 2, also for the next episode. A folder "Season 0 - Shorts" gives that set its name and puts it
   before season 1. Specials without such a name stay at the end.
-  Since 1.0.20, videos called "Show Revisited" that are numbered by themselves go to the repeats that TVmaze
+  Since 1.0.21, videos called "Show Revisited" that are numbered by themselves go to the repeats that TVmaze
   lists among the episodes of "Show". The name, the years of the folder and the order tell which one each is;
   their numbers never do. What only the order or a place in an unmarked episode tells is reviewed. A page "Show
   Revisited" that no source knew joins "Show" by itself, unless a person confirmed, marked or watched it.

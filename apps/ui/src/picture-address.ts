@@ -1,6 +1,6 @@
 /**
  * Where the interface gets a poster or a wide picture. The Windows app keeps album covers on this PC
- * and answers for them itself, in one size; see apps/windows/src-tauri/src/covers.rs.
+ * and answers for them itself, in one size, which is not the full one; see apps/windows/src-tauri/src/covers.rs.
  */
 import {
   artAddress as onlineArt,
@@ -15,7 +15,7 @@ function keptCover(path: string | null): string | null {
 }
 
 export const posterAddress: typeof onlinePoster = (path, size) =>
-  keptCover(path) ?? onlinePoster(path, size);
+  (size === "full" ? null : keptCover(path)) ?? onlinePoster(path, size);
 
 export const artAddress: typeof onlineArt = (path, size) =>
   keptCover(path) ?? onlineArt(path, size);
