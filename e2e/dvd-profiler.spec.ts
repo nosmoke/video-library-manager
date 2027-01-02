@@ -161,6 +161,9 @@ test("saves when only background work must wait, and keeps the result when nothi
 
 /** The profile is logged out when nobody uses the app, and these tests let days pass. */
 async function editAgain(page: Page) {
+  // The screen saver has started too, and ends at any key.
+  await expect(page.getByRole("dialog", { name: "Screen saver" })).toBeVisible();
+  await page.keyboard.press("Shift");
   await enter(page);
   await page.evaluate(() => (window.location.hash = "#/dvd-profiler"));
   await page.getByRole("button", { name: "Turn on editing…" }).click();
