@@ -97,6 +97,17 @@ test("after a thumbs down the next recommendation takes its place, and Undo brin
   await expect(title(page)).toHaveText(first);
 });
 
+test("the thumbs are icons without words on the page of a title", async ({ page }) => {
+  await go(page, "title/signal");
+  for (const which of ["up", "down"] as const) {
+    await expect(thumb(page, which)).toHaveText("");
+    await expect(thumb(page, which)).toHaveAttribute("title", `Thumbs ${which}`);
+  }
+  await expect(page.locator(".item-actions").getByRole("button", { name: "Favorite" })).toHaveText(
+    "Favorite",
+  );
+});
+
 test("the buttons of a title fit the screen", async ({ page }) => {
   for (const place of ["home", "title/signal"]) {
     await go(page, place);

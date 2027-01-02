@@ -185,6 +185,8 @@ export function ItemActions({
         ]
       : []),
   ] as const;
+  /** A thumb says enough without words. */
+  const isShort = (icon: string) => inShort || icon === ICONS.thumbUp || icon === ICONS.thumbDown;
   return (
     <div className="item-actions">
       {can("play") && resumes && (
@@ -274,12 +276,12 @@ export function ItemActions({
           key={label}
           aria-pressed={on}
           aria-label={label}
-          title={inShort ? label : undefined}
+          title={isShort(icon) ? label : undefined}
           disabled={!ready}
           onClick={() => toggle(target)}
         >
           <Icon path={icon} isFilled={on && FILLED.has(icon)} />
-          {!inShort && label}
+          {!isShort(icon) && label}
         </button>
       ))}
       {children}

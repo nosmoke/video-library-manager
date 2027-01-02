@@ -2726,7 +2726,7 @@ textarea {
   font-size: 1.1rem;
   font-weight: 700;
 }
-.item-actions .edit-button {
+.item-actions :is(.edit-button, [aria-label^="Thumbs"]) {
   padding: 0;
 }
 .correct-buttons button {
@@ -2899,12 +2899,11 @@ body:has(.choosing) .toasts {
     padding: 0.4rem 0.3rem;
     font-size: 0.75rem;
   }
-  /* A thumb needs no words, which leaves room for those of the others. */
+  /* Without words, which leaves room for those of the others. */
   .item-actions button[aria-label^="Thumbs"] {
     flex: none;
     width: 44px;
     min-width: 44px;
-    font-size: 0;
   }
   /* The one too many for the line, so that the button for editing is not alone in the next. */
   .item-actions button[aria-label="Not following"] {
