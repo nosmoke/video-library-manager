@@ -22,6 +22,7 @@ import {
   localDay,
   nextFile,
   nextOf,
+  offeredLate,
   stoppedIn,
   type DiscsOf,
 } from "./watching.ts";
@@ -71,10 +72,11 @@ function lastWatchedAt(
   return times.length > 0 ? times.reduce((a, b) => Math.max(a, b)) : null;
 }
 
-/** Nothing to go on with. A series that has a next episode is in Continue watching instead. */
+/** Nothing to go on with. A series with a next episode or one that came late is in Continue watching. */
 function isDone(library: LibraryIndex, marks: ProfileItems, target: ItemTarget, discs: DiscsOf) {
   if (stoppedIn(library, marks, target)) return false;
   if (library.titles.get(target.id)?.kind !== "series") return isWatched(library, marks, target);
+  if (offeredLate(library, marks, target).length > 0) return false;
   const next = nextOf(library, marks, target, discs);
   return next.state !== "on-disc" && nextFile(library, marks, target, next) === null;
 }

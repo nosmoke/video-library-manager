@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   changeByName,
   episodeInfoSchema,
+  episodeMarksAfterMove,
   marksAfterMove,
   placesByName,
   profileItemSchema,
@@ -802,6 +803,21 @@ describe("marks of videos that become other episodes", () => {
     const run = new Map([["a", { season: 1, episode: 5, episodeEnd: 8 }]]);
     const marks = item({ watched: { s1e6: 5, "f:a": 5 } });
     expect(marksAfterMove(marks, [file("a", 6)], run).watched).toEqual({ s1e5: 5, s1e7: 5, s1e8: 5 }); // prettier-ignore
+  });
+
+  test("favorites and first times go along, but stay with a copy that stays", () => {
+    const marks = item({ favoriteEpisodes: { s1e1: 3, s1e2: 4 }, firstWatched: { s1e1: 5 } });
+    const swap = new Map([["a", to(2)], ["b", to(1)]]); // prettier-ignore
+    expect(episodeMarksAfterMove(marks, [file("a", 1), file("b", 2)], swap)).toEqual({
+      favoriteEpisodes: { s1e2: 3, s1e1: 4 },
+      firstWatched: { s1e1: null, s1e2: 5 },
+    });
+    const copies = [file("a", 1), file("copy", 1)];
+    expect(episodeMarksAfterMove(marks, copies, new Map([["a", to(3)]]))).toEqual({
+      favoriteEpisodes: { s1e3: 3 },
+      firstWatched: { s1e3: 5 },
+    });
+    expect(episodeMarksAfterMove(item({}), copies, swap)).toEqual({});
   });
 
   test("the place where somebody stopped goes along", () => {

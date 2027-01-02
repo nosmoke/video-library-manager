@@ -37,6 +37,7 @@ export * from "./split-seasons.ts";
 export * from "./usage.ts";
 export * from "./scan.ts";
 export * from "./statistics.ts";
+export * from "./surprise.ts";
 export * from "./title-names.ts";
 export * from "./tracks.ts";
 export * from "./trailers.ts";
