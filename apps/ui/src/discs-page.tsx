@@ -16,6 +16,7 @@ import {
   shownName,
 } from "@vlm/core";
 import { useEffect, useMemo, useState } from "react";
+import { PagePoster } from "./full-picture.tsx";
 import { PageLink } from "./categories.tsx";
 import { removeUnusedTitles, saveAnswer, useDiscs } from "./discs.ts";
 import { useEditing } from "./editing.ts";
@@ -280,7 +281,7 @@ export function DiscPage({ route }: { route: Route }) {
   return (
     <article className="title-page">
       <header className="hero">
-        <Poster item={group} large />
+        <PagePoster item={group} />
         <div>
           <h1 dir="auto">{isOne ? group.name : disc.title}</h1>
           <Facts

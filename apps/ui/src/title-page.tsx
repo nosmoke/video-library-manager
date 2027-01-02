@@ -51,6 +51,7 @@ import { Choose, CorrectButtons, CorrectionArea } from "./correct-title.tsx";
 import { DiscFormats, PhysicalCopies } from "./discs-page.tsx";
 import { EditButton, useEditButtons } from "./editing-parts.tsx";
 import { AUDIO_ONLY, Facts, type Fact } from "./facts.tsx";
+import { PagePoster } from "./full-picture.tsx";
 import { FilmSeriesButton, PartOf } from "./film-series.tsx";
 import { WhoSeesThis } from "./limits.tsx";
 import { SeriesNote, TvdbCredit } from "./releases.tsx";
@@ -65,7 +66,7 @@ import { useLibrary, useWholeLibrary } from "./library-index.ts";
 import { LibraryStatus } from "./library-status.tsx";
 import { toggleOnlyOwned, useOnlyOwned } from "./only-owned.ts";
 import { usePosterColors } from "./page-colors.ts";
-import { Poster, musicHref } from "./poster.tsx";
+import { musicHref } from "./poster.tsx";
 import { href, replace, type Route } from "./route.ts";
 import { OmdbPlot, ScoreList, Success } from "./scores.tsx";
 import { Icon, useIsPhone } from "./shell.tsx";
@@ -236,11 +237,11 @@ function Details({ item, route }: { item: Item; route: Route }) {
         >
           {hasArt ? (
             <div className="backdrop">
-              <Art item={item} />
+              <Art item={item} canOpen />
             </div>
           ) : (
             <div data-art={item.key}>
-              <Poster item={item} large />
+              <PagePoster item={item} />
             </div>
           )}
           <div className="art-words">
