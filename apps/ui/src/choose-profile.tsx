@@ -1,5 +1,5 @@
 /** The first page of every start: who is watching? There is no way around it into the library. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openFirstPage } from "./first-page.tsx";
 import { ICONS } from "./icons.ts";
 import { Logo } from "./logo.tsx";
@@ -7,6 +7,7 @@ import { showOverlay } from "./overlay.ts";
 import { lastProfile } from "./profile-choice.ts";
 import { Avatar } from "./profile-dialog.tsx";
 import { ProfileWall } from "./profile-wall.tsx";
+import { useScreenSaver } from "./screen-saver.ts";
 import { Icon, Versions } from "./shell.tsx";
 import { listNames } from "./text.ts";
 import { useWatching } from "./watching.ts";
@@ -25,6 +26,14 @@ export function ChooseProfile({ uid }: { uid: string }) {
   const isPicking = picked !== null && profiles.length > 1;
   const [main, ...partners] = group;
 
+  // Nothing behind the screen saver can be focused, such as when the profile was logged out there.
+  const isCovered = useScreenSaver();
+  const firstIndex = first ? profiles.indexOf(first) : 0;
+  useEffect(() => {
+    if (!isCovered && document.activeElement === document.body)
+      list.current?.querySelectorAll("button")[firstIndex]?.focus();
+  }, [isCovered, firstIndex]);
+
   function enter(id: string, partnerIds?: string[]) {
     // A key may have asked for a panel that has no place here.
     showOverlay(null);
@@ -35,8 +44,7 @@ export function ChooseProfile({ uid }: { uid: string }) {
   function startPicking() {
     setPicked([]);
     // This button goes away, and the keys go on from the profiles.
-    const index = first ? profiles.indexOf(first) : 0;
-    list.current?.querySelectorAll("button")[index]?.focus();
+    list.current?.querySelectorAll("button")[firstIndex]?.focus();
   }
   function stopPicking() {
     setPicked(null);

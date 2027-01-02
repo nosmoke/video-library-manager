@@ -18,6 +18,8 @@ export const CAPABILITIES = [
   "window",
   /** Presses the key for full screen after opening a video on YouTube. */
   "youtube-full-screen",
+  /** Covers its window when nobody uses the PC. */
+  "screen-saver",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type Platform = "windows" | "web";

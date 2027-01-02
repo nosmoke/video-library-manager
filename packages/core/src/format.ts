@@ -708,6 +708,8 @@ export const localSettingsSchema = z.looseObject({
   refreshHours: z.number().min(0).default(6),
   /** Whether the window covers the screen when the app starts. */
   startsFullScreen: z.boolean().default(true),
+  /** Minutes without use of the PC before the screen saver starts; 0 for never. */
+  screenSaverMinutes: z.number().min(0).default(60),
   player: z
     .looseObject({
       preset: z
