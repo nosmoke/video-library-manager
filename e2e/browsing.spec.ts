@@ -12,7 +12,7 @@ import {
   unpackTitle,
 } from "@vlm/core";
 import { sampleIndex, sampleLibrary } from "../packages/core/src/sample.ts";
-import { clearDatabase } from "./emulator.ts";
+import { clearDatabase, enter } from "./emulator.ts";
 import { fill, openLibrary, openPage, write } from "./library.ts";
 
 const sample = sampleLibrary(2000);
@@ -104,6 +104,37 @@ test("the buttons go back and forward", async ({ page, isMobile }) => {
   await expect(heading(page, "TV series")).toBeVisible();
   // Over artwork, a button that does nothing is left out.
   await expect(forward).toBeHidden();
+});
+
+test("Esc does nothing when there is no page to go back to", async ({ page, isMobile }) => {
+  test.skip(isMobile, "phones have no keyboard");
+  await open(page, "movies?show=wall");
+  // Opened anew, so that the app starts on this page.
+  await page.goto("about:blank");
+  await page.goto("/#/movies?show=wall");
+  await enter(page);
+  await expect(cards(page).first()).toBeVisible();
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const forward = page.getByRole("button", { name: "Forward", exact: true });
+  const steps = () => page.evaluate(() => window.history.length);
+  await expect(back).toBeDisabled();
+  const before = await steps();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/#\/movies\?show=wall$/);
+    await expect(back).toBeDisabled();
+    await expect(forward).toBeDisabled();
+  }
+  expect(await steps()).toBe(before);
+
+  await cards(page).first().click();
+  await expect(page.locator(".title-page")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(heading(page, "Movies")).toBeVisible();
+  await expect(back).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/movies\?show=wall$/);
+  await expect(forward).toBeEnabled();
 });
 
 test("filters and sorting change the address and what is shown", async ({ page }) => {
