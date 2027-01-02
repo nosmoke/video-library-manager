@@ -716,9 +716,9 @@ test("marks follow a video that a person puts into a series", async () => {
   await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
   expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ watched: { "f:a": 7 }, stopped: { "f:a": stop } });
   // A favorite alone clears nothing that the series has.
-  await setDoc(ref("profiles", "p", "items", "title_sa"), { favoriteAt: 9, updatedAt: 1 });
+  await setDoc(ref("profiles", "p", "items", "title_sa"), { favoriteAt: 9, rating: 10, updatedAt: 1 });
   await save.takeMarksAlong(store, ["a"], new Map([["a", "sa"]]));
-  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ favoriteAt: 9, watched: { "f:a": 7 }, stopped: { "f:a": stop } });
+  expect(await read("profiles", "p", "items", "title_otters")).toMatchObject({ favoriteAt: 9, rating: 10, watched: { "f:a": 7 }, stopped: { "f:a": stop } });
   // Emptied, so nothing keeps the old title.
   await save.removeIfUnused(store, "sa");
   expect(await read("titles", "sa")).toBeUndefined();

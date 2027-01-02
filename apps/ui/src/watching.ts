@@ -27,6 +27,7 @@ import {
   readOutline,
   preferredCopy,
   stopOf,
+  thumbOf,
   targetKey,
   videoWatchedAt,
   watchKey,
@@ -41,6 +42,7 @@ import {
   type ProfileItems,
   type SharedSettings,
   type Stop,
+  type Thumb,
   type WatchedChange,
   shownName,
   seasonNumber,
@@ -55,6 +57,7 @@ import {
   setEpisodeMarks,
   setMark,
   setStop,
+  setThumb,
   type NamedProfile,
   type ProfileRef,
   type WatchedSave,
@@ -377,6 +380,10 @@ export function lateIn(library: LibraryIndex, items: ProfileItems, target: ItemT
   }));
 }
 
+/** What came late and is offered on Home. A series that is not followed offers nothing. */
+export const offeredLate = (library: LibraryIndex, items: ProfileItems, target: ItemTarget) =>
+  items.get(targetKey(target))?.notFollowingAt == null ? lateIn(library, items, target) : [];
+
 /** "S2 E4", or "S2 E4 and 3 more" */
 export const lateLabel = (late: readonly Late[]): string =>
   episodeLabel(late[0]!.episode) + (late.length > 1 ? ` and ${late.length - 1} more` : "");
@@ -442,7 +449,7 @@ export function continueWatching(
     if (!watched || Object.keys(watched).length === 0) continue;
     const next = nextOf(library, items, target, discs);
     const isFollowed = items.get(targetKey(target))?.notFollowingAt == null;
-    const allLate = isFollowed ? lateIn(library, items, target) : [];
+    const allLate = offeredLate(library, items, target);
     const video = nextFile(library, items, target, next);
     const late = allLate.filter(({ file }) => file.id !== video?.file.id);
     const times = Object.values(watched);
@@ -594,6 +601,20 @@ export function commands(library: LibraryIndex, watching: Watching) {
     notify({
       text: `No longer offering ${nameOf(target)} ${lateLabel(late)}`,
       actions: [{ label: "Undo", run: () => save(null) }],
+    });
+  }
+
+  function toggleThumb(target: ItemTarget, thumb: Thumb): void {
+    if (!profile) return;
+    const before = thumbOf(itemOf(target));
+    const save = (next: Thumb | null) =>
+      void setThumb(profile, targetKey(target), next).catch(reportFailure(NOT_SAVED));
+    const isOn = before !== thumb;
+    save(isOn ? thumb : null);
+    const name = nameOf(target);
+    notify({
+      text: isOn ? `Gave ${name} a thumbs ${thumb}` : `Took the thumbs ${thumb} of ${name} back`,
+      actions: [{ label: "Undo", run: () => save(before) }],
     });
   }
 
@@ -843,6 +864,17 @@ export function commands(library: LibraryIndex, watching: Watching) {
     }
   }
 
+  /** To say at once how a movie was. A series would ask after each episode. */
+  function thumbsFor(file: LibraryFile): { label: string; run: () => void }[] {
+    if (file.titleId === null || file.type !== "movie" || isExtra(file.role)) return [];
+    const target: ItemTarget = { type: "title", id: file.titleId };
+    if (thumbOf(itemOf(target))) return [];
+    return [
+      { label: "Thumbs up", run: () => toggleThumb(target, "up") },
+      { label: "Thumbs down", run: () => toggleThumb(target, "down") },
+    ];
+  }
+
   /** Goes on where the person stopped, unless they want the beginning. */
   async function playFile(file: LibraryFile, fromStart = false): Promise<void> {
     if (!profile) return;
@@ -863,7 +895,8 @@ export function commands(library: LibraryIndex, watching: Watching) {
         reportFailure(NOT_SAVED)(error);
         return "partly" as const;
       });
-      if (result === "watched") notify({ text: `Marked ${name} as watched${forAll}` });
+      if (result === "watched")
+        notify({ text: `Marked ${name} as watched${forAll}`, actions: thumbsFor(file) });
       if (result === "unknown")
         notify({
           text: `Did you watch ${name}?`,
@@ -952,6 +985,9 @@ export function commands(library: LibraryIndex, watching: Watching) {
     forgetStop,
     toggleFavorite: (target: ItemTarget) => toggleMark(target, "favoriteAt"),
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
+    toggleThumb,
+    thumbUp: (target: ItemTarget) => toggleThumb(target, "up"),
+    thumbDown: (target: ItemTarget) => toggleThumb(target, "down"),
     toggleNotFollowing,
     toggleFavoriteEpisode,
     passOn,

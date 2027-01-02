@@ -12,6 +12,7 @@ vi.stubGlobal("__FIREBASE_CONFIG__", null);
 const store = {
   setEpisodeMarks: vi.fn(),
   setMark: vi.fn(),
+  setThumb: vi.fn(),
   setStop: vi.fn(),
   saveWatched: vi.fn(),
 };
@@ -651,4 +652,26 @@ test("only a series can be marked as not followed, and it can be undone", () => 
   expect(store.setMark.mock.calls).toEqual([[ref, "title_show", "notFollowingAt", true]]);
   lastNotice().actions![0]!.run();
   expect(store.setMark.mock.lastCall).toEqual([ref, "title_show", "notFollowingAt", false]);
+});
+
+test("a thumb can be changed, taken back and undone", () => {
+  const thumbs = () => store.setThumb.mock.calls.map(([, target, thumb]) => [target, thumb]);
+  const rated = (rating: number | null): ProfileItems =>
+    new Map([["title_film", profileItemSchema.parse({ rating, updatedAt: 1 })]]);
+  act(new Map(), new Map()).thumbUp(film);
+  lastNotice().actions![0]!.run();
+  act(rated(10), new Map()).thumbDown(film);
+  lastNotice().actions![0]!.run();
+  act(rated(10), new Map()).thumbUp(film);
+  expect(lastNotice().text).toBe("Took the thumbs up of Film back");
+  expect(thumbs()).toEqual(["up", null, "down", "up", null].map((thumb) => ["title_film", thumb]));
+});
+
+test("after a movie, a person can say at once how it was", async () => {
+  play.mockResolvedValue({ ended: Promise.resolve("watched") });
+  const labels = () => lastNotice().actions?.map(({ label }) => label) ?? [];
+  await act(new Map(), new Map()).playFile({ ...library.files.get("hd")!, id: "hd" });
+  expect(labels()).toEqual(["Thumbs up", "Thumbs down"]);
+  await act(new Map(), new Map()).playFile({ ...library.files.get("e1")!, id: "e1" });
+  expect(labels()).toEqual([]);
 });

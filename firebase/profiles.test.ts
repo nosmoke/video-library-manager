@@ -190,7 +190,8 @@ test("profiles stay separate", async () => {
   await profiles.setMark(profile(db, "ben"), "title_t", "wishlistAt", true);
 
   const [ann, ben] = [follow(db, "ann"), follow(db, "ben")];
-  await ann.has((items) => items.get("title_t")?.favoriteAt !== undefined);
+  await profiles.setThumb(profile(db, "ann"), "title_t", "down");
+  await ann.has((items) => items.get("title_t")?.rating === 1);
   await ben.has((items) => items.get("title_t")?.wishlistAt !== undefined);
   expect(ann.get()!.get("title_t")!.wishlistAt).toBeNull();
   expect(ben.get()!.get("title_t")).toMatchObject({ favoriteAt: null, watched: {} });
