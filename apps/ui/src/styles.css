@@ -2838,9 +2838,20 @@ body:has(.choosing) .toasts {
     flex: 1;
     flex-direction: column;
     gap: 0.2rem;
-    min-width: 0;
-    padding: 0.4rem 0.55rem;
+    min-width: 3.4rem;
+    padding: 0.4rem 0.3rem;
     font-size: 0.75rem;
+  }
+  /* A thumb needs no words, which leaves room for those of the others. */
+  .item-actions button[aria-label^="Thumbs"] {
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    font-size: 0;
+  }
+  /* The one too many for the line, so that the button for editing is not alone in the next. */
+  .item-actions button[aria-label="Not following"] {
+    flex-basis: 50%;
   }
   .item-actions .primary {
     width: 100%;

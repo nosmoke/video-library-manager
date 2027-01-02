@@ -24,6 +24,7 @@ import {
   readOutline,
   preferredCopy,
   stopOf,
+  thumbOf,
   targetKey,
   videoWatchedAt,
   watchKey,
@@ -38,6 +39,7 @@ import {
   type ProfileItems,
   type SharedSettings,
   type Stop,
+  type Thumb,
   type WatchedChange,
   shownName,
   seasonNumber,
@@ -51,6 +53,7 @@ import {
   saveWatched,
   setMark,
   setStop,
+  setThumb,
   type NamedProfile,
   type ProfileRef,
   type WatchedSave,
@@ -461,6 +464,20 @@ export function commands(library: LibraryIndex, watching: Watching) {
     notify({ text: on ? `Added ${name} to ${list}` : `Removed ${name} from ${list}` });
   }
 
+  function toggleThumb(target: ItemTarget, thumb: Thumb): void {
+    if (!profile) return;
+    const before = thumbOf(itemOf(target));
+    const save = (next: Thumb | null) =>
+      void setThumb(profile, targetKey(target), next).catch(reportFailure(NOT_SAVED));
+    const isOn = before !== thumb;
+    save(isOn ? thumb : null);
+    const name = nameOf(target);
+    notify({
+      text: isOn ? `Gave ${name} a thumbs ${thumb}` : `Took the thumbs ${thumb} of ${name} back`,
+      actions: [{ label: "Undo", run: () => save(before) }],
+    });
+  }
+
   /** Only a series has new episodes to follow. */
   function toggleNotFollowing(target: ItemTarget): void {
     if (!profile) return;
@@ -695,6 +712,17 @@ export function commands(library: LibraryIndex, watching: Watching) {
     }
   }
 
+  /** To say at once how a movie was. A series would ask after each episode. */
+  function thumbsFor(file: LibraryFile): { label: string; run: () => void }[] {
+    if (file.titleId === null || file.type !== "movie" || isExtra(file.role)) return [];
+    const target: ItemTarget = { type: "title", id: file.titleId };
+    if (thumbOf(itemOf(target))) return [];
+    return [
+      { label: "Thumbs up", run: () => toggleThumb(target, "up") },
+      { label: "Thumbs down", run: () => toggleThumb(target, "down") },
+    ];
+  }
+
   /** Goes on where the person stopped, unless they want the beginning. */
   async function playFile(file: LibraryFile, fromStart = false): Promise<void> {
     if (!profile) return;
@@ -713,7 +741,8 @@ export function commands(library: LibraryIndex, watching: Watching) {
         reportFailure(NOT_SAVED)(error);
         return "partly" as const;
       });
-      if (result === "watched") notify({ text: `Marked ${name} as watched${forAll}` });
+      if (result === "watched")
+        notify({ text: `Marked ${name} as watched${forAll}`, actions: thumbsFor(file) });
       if (result === "unknown")
         notify({
           text: `Did you watch ${name}?`,
@@ -802,6 +831,9 @@ export function commands(library: LibraryIndex, watching: Watching) {
     forgetStop,
     toggleFavorite: (target: ItemTarget) => toggleMark(target, "favoriteAt"),
     toggleWishlist: (target: ItemTarget) => toggleMark(target, "wishlistAt"),
+    toggleThumb,
+    thumbUp: (target: ItemTarget) => toggleThumb(target, "up"),
+    thumbDown: (target: ItemTarget) => toggleThumb(target, "down"),
     toggleNotFollowing,
     toggleWatched,
     toggleSeason,

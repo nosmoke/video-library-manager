@@ -769,7 +769,7 @@ async function readMarks(
 }
 
 /**
- * Takes what was watched, and where somebody stopped, along to the series. A favorite makes the series one. The old records are
+ * Takes what was watched, and where somebody stopped, along to the series. A favorite makes the series one, and so does a thumb. The old records are
  * emptied and not deleted, so that other devices notice.
  */
 function moveMarks(
@@ -788,6 +788,7 @@ function moveMarks(
       watched: Record<string, number>;
       stopped: Record<string, Stop>;
       favoriteAt: number | null;
+      rating: number | null;
     }
   >();
   for (const { profileId, titleId, item } of marks) {
@@ -795,7 +796,14 @@ function moveMarks(
     if (own.length === 0) continue;
     const { to } = own[0]!;
     const key = `${profileId} ${to}`;
-    const sum = added.get(key) ?? { profileId, to, watched: {}, stopped: {}, favoriteAt: null };
+    const sum = added.get(key) ?? {
+      profileId,
+      to,
+      watched: {},
+      stopped: {},
+      favoriteAt: null,
+      rating: null,
+    };
     added.set(key, sum);
     const { main } = item.watched;
     const watched = own.filter(({ fileId }) => item.watched[copyKey({ id: fileId })] !== undefined);
@@ -810,6 +818,8 @@ function moveMarks(
       if (stop?.fileId === fileId) sum.stopped[place] = stop;
     }
     if (item.favoriteAt !== null) sum.favoriteAt = Math.max(sum.favoriteAt ?? 0, item.favoriteAt);
+    // Of several, the best one says that the person likes the series.
+    if (item.rating !== null) sum.rating = Math.max(sum.rating ?? 0, item.rating);
     transaction.update(itemAt(store, profileId, titleId), {
       favoriteAt: null,
       wishlistAt: null,
@@ -819,7 +829,7 @@ function moveMarks(
       ...stamp,
     });
   }
-  for (const { profileId, to, watched, stopped, favoriteAt } of added.values())
+  for (const { profileId, to, watched, stopped, favoriteAt, rating } of added.values())
     transaction.set(
       itemAt(store, profileId, to),
       {
@@ -827,6 +837,7 @@ function moveMarks(
         ...(isEmpty(watched) ? {} : { watched }),
         ...(isEmpty(stopped) ? {} : { stopped }),
         ...(favoriteAt === null ? {} : { favoriteAt }),
+        ...(rating === null ? {} : { rating }),
         ...stamp,
       },
       { merge: true },
