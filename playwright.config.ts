@@ -48,6 +48,7 @@ export default defineConfig({
         "arrows.spec.ts",
         "show-in-folder.spec.ts",
         "full-screen.spec.ts",
+        "screen-saver.spec.ts",
       ],
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },
