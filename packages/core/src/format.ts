@@ -490,6 +490,8 @@ export const discShardSchema = z.looseObject({
   discs: z.record(z.string(), z.string()).default({}),
   /** What a person said is on a disc, also by its ID; see packAnswer. An update leaves it alone. */
   answers: z.record(z.string(), z.string()).default({}),
+  /** What was bought on YouTube, by purchaseIdOf and packed like a disc. `answers` has those too. */
+  purchases: z.record(z.string(), z.string()).default({}),
   // Plus `updatedAt`, a Firestore server timestamp, which only queries use.
 });
 export type DiscShard = z.infer<typeof discShardSchema>;
@@ -587,6 +589,8 @@ export const profileSchema = z.looseObject({
   limits: profileLimitsSchema.nullable().default(null),
   /** Since 0.9.62: the categories that are not shown. See categories.ts. */
   hiddenCategories: z.array(z.string()).default([]),
+  /** Since 1.0.26: the ID of the page that opens first, or "last". See first-page.tsx. */
+  firstPage: z.string().default("home"),
   createdAt: timestamp,
   updatedAt: timestamp,
 });
@@ -625,10 +629,23 @@ export const profileItemSchema = z.looseObject({
    * part was watched later; see stopOf.
    */
   stopped: z.record(z.string(), stopSchema).default({}),
+  /**
+   * When an episode was watched for the first time, once it was watched again. `watched` then has the
+   * last time. Without it, watching an old episode again would move a person's place in the series.
+   */
+  firstWatched: z.record(z.string(), timestamp).default({}),
+  /** When single episodes were starred. */
+  favoriteEpisodes: z.record(z.string(), timestamp).default({}),
+  /** Episodes that came late and that the person does not want to be told about. */
+  passedEpisodes: z.record(z.string(), timestamp).default({}),
   updatedAt: timestamp,
   // Plus `syncedAt`, a Firestore server timestamp, which only queries use.
 });
 export type ProfileItem = z.infer<typeof profileItemSchema>;
+
+/** What an item says about single episodes, beside `watched` and `stopped`, with the same keys. */
+export const EPISODE_MARKS = ["firstWatched", "favoriteEpisodes", "passedEpisodes"] as const;
+export type EpisodeMark = (typeof EPISODE_MARKS)[number];
 
 /** profiles/{profileId}/history/{autoId}: one viewing. */
 export const historyEntrySchema = z.looseObject({

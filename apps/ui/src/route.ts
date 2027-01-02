@@ -118,8 +118,7 @@ export function goForward(): void {
   window.history.forward();
 }
 
-/** Back within the app, and never out of it. */
+/** Back within the app, and never out of it. Does nothing where the app was opened. */
 export function goBack(): void {
   if (currentStep().depth > 0) window.history.back();
-  else go(href("home"));
 }

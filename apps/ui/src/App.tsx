@@ -13,6 +13,7 @@ import { CommandBox } from "./command-box.tsx";
 import { Correction, startCorrecting } from "./correct-title.tsx";
 import { stopEditing, useEditing, useEditingEnds, whenEditing } from "./editing.ts";
 import { toggleEditButtons } from "./editing-parts.tsx";
+import { useLastOpened } from "./first-page.tsx";
 import { services } from "./firebase.ts";
 import { useIdentifier } from "./identify/identifier.ts";
 import { useFolderFinder } from "./folder-finder.ts";
@@ -25,7 +26,7 @@ import { can, platform } from "./platform.ts";
 import { useChosenProfile } from "./profile-choice.ts";
 import { ProfileButton } from "./profile-dialog.tsx";
 import { RootsContext, useLibraryRoots } from "./roots.ts";
-import { goBack, goForward, useCanGoForward, useRoute } from "./route.ts";
+import { goBack, goForward, useCanGoBack, useCanGoForward, useRoute } from "./route.ts";
 import { scanner, useScanner } from "./scanner.ts";
 import { SEARCH_BOX } from "./search-box.tsx";
 import { toggleTheme } from "./theme.ts";
@@ -39,6 +40,7 @@ export function App() {
   const { session, signIn, signOut, retry } = useSession();
   const route = useRoute();
   const page = findPage(route);
+  const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
   const databaseVersion = "databaseVersion" in session ? session.databaseVersion : null;
   const uid = session.state === "ready" ? session.user.uid : null;
@@ -53,7 +55,9 @@ export function App() {
 
   const overlay = useOverlay();
   const [commandTarget, setCommandTarget] = useState<ItemTarget | null>(null);
-  const hasChosen = useChosenProfile(uid) !== null;
+  const chosen = useChosenProfile(uid);
+  const hasChosen = chosen !== null;
+  useLastOpened(uid, chosen, page.id);
   const isOpen = uid !== null && hasChosen;
   const editing = useEditing();
   useEditingEnds();
@@ -143,7 +147,14 @@ export function App() {
       available: isOpen && (isSection(page.id) || page.id === "home"),
       run: () => document.querySelector<HTMLElement>(".view-switch")?.click(),
     },
-    { id: "back", label: "Go back", group: "Go to", keys: ["escape"], run: goBack },
+    {
+      id: "back",
+      label: "Go back",
+      group: "Go to",
+      keys: ["escape"],
+      available: canGoBack,
+      run: goBack,
+    },
     {
       id: "forward",
       label: "Go forward",

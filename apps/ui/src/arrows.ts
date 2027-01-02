@@ -129,6 +129,18 @@ export function focusFirst(): boolean {
   return Boolean(first);
 }
 
+/**
+ * From outside, a list of episodes is entered at the first button of an episode, which is Play. The
+ * buttons above the list are wherever they fit, and the keys would go on down the favorites. Within
+ * the list they stay in their column.
+ */
+function entrance(from: Element, to: HTMLElement, among: HTMLElement[]): HTMLElement {
+  const list = to.closest(".episodes");
+  const buttons = to.closest(".file-actions");
+  if (!list || !buttons || list.contains(from)) return to;
+  return among.find((element) => buttons.contains(element)) ?? to;
+}
+
 function move(direction: Direction): boolean {
   const active = document.activeElement as HTMLElement | null;
   const main = document.querySelector("main");
@@ -164,7 +176,9 @@ function move(direction: Direction): boolean {
     const inView = others.filter(isVisible);
     return goTo(direction === "down" ? inView[0] : inView.at(-1));
   }
-  const found = find(others);
+  const nearestOne = find(others);
+  const isVertical = direction === "up" || direction === "down";
+  const found = nearestOne && isVertical ? entrance(active!, nearestOne, others) : nearestOne;
   if (found) {
     const to = boxOf(found);
     const space = gap(from!.top, from!.bottom, to.top, to.bottom);

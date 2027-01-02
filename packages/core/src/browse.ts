@@ -1,5 +1,5 @@
 /** Sections, filters and sorting for the poster grid. */
-import { isDiscOnly, type Item } from "./catalog.ts";
+import { isDiscOnly, isPurchaseOnly, type Item } from "./catalog.ts";
 import type { TitleKind } from "./format.ts";
 import { AWARDS, awardsIn, type OmdbFacts } from "./omdb-facts.ts";
 import { HDR_NAMES, quality } from "./quality.ts";
@@ -192,8 +192,16 @@ export const FACETS: Facet[] = [
   {
     id: "video",
     label: "Video file",
-    values: (item) => [item.hasVideo ? "Yes" : isDiscOnly(item) ? "Only on disc" : "No"],
-    order: ["Yes", "Only on disc", "No"],
+    values: (item) => [
+      item.hasVideo
+        ? "Yes"
+        : isPurchaseOnly(item)
+          ? "Only on YouTube"
+          : isDiscOnly(item)
+            ? "Only on disc"
+            : "No",
+    ],
+    order: ["Yes", "Only on YouTube", "Only on disc", "No"],
   },
 ];
 
@@ -266,7 +274,7 @@ export type SortId = keyof typeof SORTS;
 const SORT_VALUES: Record<SortId, (item: Item) => number | string | null> = {
   name: () => null, // the catalog is in this order already
   // All discs come at once, and would hide which videos are new.
-  added: (item) => (isDiscOnly(item) ? null : item.addedAt),
+  added: (item) => (item.owned && !item.hasVideo ? null : item.addedAt),
   year: (item) => item.year,
   length: (item) => item.durationSeconds,
   performer: (item) => item.performer,

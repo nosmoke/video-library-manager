@@ -507,7 +507,7 @@ describe("the discs of a library", () => {
   });
 
   test("what is only on disc is in the library, and is no missing movie", () => {
-    const all = { discs, answers };
+    const all = { discs, purchases: new Map(), answers };
     const physical = physicalCopies(all, titles);
     const { byKey } = buildCatalog(titles, files, new Set(["f3"]), new Map(), physical);
     const [lantern, twins] = [byKey.get("title_lantern")!, byKey.get("title_old")!];

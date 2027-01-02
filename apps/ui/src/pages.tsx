@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { PinSetting } from "./editing-parts.tsx";
+import { FirstPageSetting } from "./first-page.tsx";
 import { KnownLanguages } from "./known-languages.tsx";
 import { LibraryFolders } from "./library-folders.tsx";
 import { setMoveSound, useMoveSound } from "./move-sound.ts";
@@ -22,6 +23,7 @@ export function SettingsPage({ account }: { account: Account }) {
       <button onClick={account.signOut}>Sign out</button>
       <IdleSetting />
       <CategorySettings />
+      <FirstPageSetting />
       <PinSetting />
       {can("window") && <StartSettings />}
       {can("play") && <PlayerSettings />}

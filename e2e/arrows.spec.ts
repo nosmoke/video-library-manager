@@ -125,6 +125,8 @@ test("the arrow keys go through the episodes of a series, and Enter plays one", 
   await keyboard.press("Enter");
   await expect.poll(() => played).toEqual(["/videos\\Harbor 1x9.mkv"]);
   await keyboard.press("ArrowRight");
+  expect(await nameInFocus(page)).toBe("Favorite Part 1.9");
+  await keyboard.press("ArrowRight");
   expect(await nameInFocus(page)).toBe("Watched Part 1.9");
 
   // And back up to the top bar.

@@ -57,7 +57,7 @@ test("a video is found in this PC's own folder, and its viewing is saved", async
     local.player,
     null,
   );
-  expect(endViewing).toHaveBeenCalledWith(viewers, "h", file, report(900), true, null);
+  expect(endViewing).toHaveBeenCalledWith(viewers, "h", file, report(900), true, null, undefined);
   expect(native.playbackSaved).toHaveBeenCalledWith(7);
 });
 

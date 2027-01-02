@@ -15,11 +15,11 @@ are milliseconds since 1970, UTC, except where noted.
 | `episodes/{titleId}`           | All known episodes of a series, in one record                                                       |
 | `youtube/{titleId}`            | The videos of a web series in YouTube, in one record                                                |
 | `index/{00–31}`                | The compact index of all titles and files                                                           |
-| `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, in a few records                                           |
+| `discs/{0-7}`                  | The DVDs and Blu-rays from DVD Profiler, and purchases on YouTube, in a few records                 |
 | `thumbnails/{fileId}`          | A still image for a video without a poster: `image` (Firestore Bytes) and the fields in `format.ts` |
 | `pictures/{titleId}`           | The pictures to choose from for a title without a poster, until a person has chosen                 |
-| `profiles/{id}`                | A person's name, color, animal, limits and hidden categories                                        |
-| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, watched marks and stops for one title                    |
+| `profiles/{id}`                | A person's name, color, animal, limits, hidden categories and first page                            |
+| `profiles/{id}/items/{target}` | Favorite, wishlist, not following, rating, favorite episodes, watched marks and stops for one title |
 | `profiles/{id}/history/{id}`   | One viewing                                                                                         |
 | `devices/{deviceId}`           | An installed app or a browser                                                                       |
 | `usage/{Pacific day}_{device}` | What one device used of the Firebase limits that day                                                |
@@ -40,7 +40,7 @@ allowed account can read these counts, so the rules refuse any field that is not
 - A title has any number of files. `role` is `main` for the video itself, including each copy or
   edition, and otherwise names the kind of extra.
 - An extra's `season` and `episode` say what it belongs to: neither means the whole title.
-- A title without files is on a wishlist, or on a disc in `discs/`. A title with only extras is marked as not in the library.
+- A title without files is on a wishlist, or on a disc or bought in `discs/`. A title with only extras is marked as not in the library.
 - Pages list only files that exist in `files/`, never extras found online.
 - `titleId` is null until a file is identified. A home video gets a title of its own.
 - A value set by the user (`identifiedBy: "user"`, or a name in `userFields`) is never overwritten.
@@ -327,6 +327,9 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   more, `removeUnusedTitles` removes it, unless it has files or marks.
 - The app finds what is on a disc again after 150 days, when DVD Profiler changed it, and in each update
   while there is a doubt.
+- `purchases` holds what was bought on YouTube, packed like a disc under "yt:" and the ID of the video; see
+  `purchases.ts`. Its answers are in `answers` under the same ID. It is a field of its own, because an update
+  from DVD Profiler removes the discs that it does not know. It needs no more reads or writes than the discs.
 - `updatedAt` is `serverTimestamp()`, and devices read only the changed records.
 
 ## Limits of a profile
@@ -359,6 +362,14 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
 - Changing it needs no editing, because it is a matter of taste. The limits still decide what a profile may see.
 - Each change is an `arrayUnion` or `arrayRemove`, as with the lists of the limits.
 
+## First page of a profile
+
+- `firstPage` in a profile is the ID of the page in the menu that opens once the profile is chosen, or `last`
+  for the one it opened last. Without the field it is `home`. An ID that is unknown, or of a hidden category,
+  opens Home. Apps before 1.0.26 keep the field but open Home.
+- Which page was opened last is not in the database. Each device remembers it for each profile, in
+  `vlm.lastPage.{uid}.{profileId}`. Only the pages that can be chosen count.
+
 ## Marks and history
 
 - `items/` can grow to thousands of records, so a device reads only the changed ones, as with the
@@ -384,6 +395,13 @@ Reading 20,000 records at every start would use 40% of a day's free reads. The a
   understands the numbers between them. It has nothing to do with age ratings.
 - Watch again and Recommendations on Home have no records. `suggestions.ts` works them out from the marks, and
   `recommend.ts` compares genres, film series and people. What was watched is in neither list while it can be continued.
+- `watched` has the last time of an episode. Since 1.0.23, `firstWatched` keeps the first one once it is watched
+  again, because the place of a person in a series goes by first times; see `placeTimes`. Old repeats are not in it.
+- `favoriteEpisodes` has the episodes that were starred, and `passedEpisodes` those that came late and that Home no
+  longer offers. All three have the keys of `watched`, without those of copies, and move along when a video becomes
+  another episode; see `EPISODE_MARKS`. Nothing records that an episode came late: `lateEpisodes` compares when its
+  first video came with when later episodes were watched.
+- Leave a map out of a write with `merge` when nothing in it changes: an empty map would replace all that is there.
 - Marks made before a file was identified stay under `file_{id}` and still count; see `watchedAt`.
 - A viewing is added to `history/` when the player starts and completed when it closes. Marking by
   hand uses a fixed ID, `hand_{target}_{key}` with the key of the file, so that unmarking can remove

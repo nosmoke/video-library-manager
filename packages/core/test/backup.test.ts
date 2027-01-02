@@ -75,7 +75,11 @@ function save(library: Library): Backup {
   builder.ignored(library.ignored);
   for (const [id, one] of Object.entries(library.titles ?? {})) builder.record("titles", id, one);
   for (const [id, one] of Object.entries(library.files ?? {})) builder.record("files", id, one);
-  builder.discs({ discs: { d: "[1]" }, answers: library.answers ?? {} });
+  builder.discs({
+    discs: { d: "[1]" },
+    answers: library.answers ?? {},
+    purchases: { "yt:a": "[1]", "yt:b": "[2]" },
+  });
   builder.profile("p", person);
   for (const kind of ["items", "history"] as const)
     for (const [id, one] of Object.entries(library[kind] ?? {}))
@@ -99,6 +103,7 @@ function now(library: Library, backup: Backup): CurrentLibrary {
     settings: sharedSettingsSchema.parse(library.settings ?? {}),
     discs: new Map([["d", "[2]"]]),
     answers: new Map(Object.entries(library.answers ?? {})),
+    purchases: new Map([["yt:a", "[3]"]]),
     profiles: new Map([
       [
         "p",
@@ -317,6 +322,7 @@ test("ignored videos, discs and settings", () => {
   expect([...found.answers]).toEqual([["d", "[5]"]]);
   // What the app itself found on a disc since is at least as good.
   expect([...found.discs]).toEqual([]);
+  expect([...found.purchases]).toEqual([["yt:b", "[2]"]]);
   expect(found.settings).toEqual({
     ratingCountry: "IL",
     ratingCountryChangedAt: 99,
@@ -342,4 +348,11 @@ test("the categories that a profile hides come back too", () => {
   backup.profiles.get("p")!.profile.hiddenCategories = ["discs"];
   const { profiles } = planRestore(backup, now({}, backup), { undo: false }, 99);
   expect(profiles.get("p")).toMatchObject({ name: "Dana", hiddenCategories: ["discs"] });
+});
+
+test("the first page of a profile comes back too", () => {
+  const backup = save({});
+  backup.profiles.get("p")!.profile.firstPage = "last";
+  const { profiles } = planRestore(backup, now({}, backup), { undo: false }, 99);
+  expect(profiles.get("p")).toMatchObject({ name: "Dana", firstPage: "last" });
 });
