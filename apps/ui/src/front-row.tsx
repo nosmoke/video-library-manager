@@ -282,6 +282,7 @@ export const factsOf = (item: Item) => {
     ...item.genres.slice(0, 3),
     picture && { text: picture, isStrong: true },
     physical && { text: physical, isStrong: true },
+    item.purchased && { text: "On YouTube", isStrong: true },
     item.minimumAge !== null && { text: describeAge(item.minimumAge), isStrong: true },
   ];
 };
