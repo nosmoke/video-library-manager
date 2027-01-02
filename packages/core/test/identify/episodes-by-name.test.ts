@@ -104,6 +104,13 @@ describe("the name of an episode decides", () => {
       ]);
     });
 
+    test("go to an episode that the list does not call a repeat, by the place in brackets", () => {
+      const more = [...among, ...list([2, 4, "Westshire 2002", "2002-02-01"])];
+      const path =
+        "Mills/Mills Revisited/Series 1 (2002)/Mills Revisited - 1x03 - The Old Castle (Moor, North Westshire).mkv";
+      expect(findAll([path], more)).toEqual([[2, 4, "other-number"]]);
+    });
+
     test("are told apart by their order when the folders have no years", () => {
       expect(at("1|1|The Red Mill", "1|2|The Glass Barn", "2|1|The Red Mill", "2|2|Coast")).toEqual([
         [2, 2, null],

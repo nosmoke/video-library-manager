@@ -10,6 +10,7 @@ export * from "./match-discs.ts";
 export * from "./musicbrainz.ts";
 export * from "./names.ts";
 export * from "./omdb.ts";
+export { misplacedOverviews } from "./overviews.ts";
 export * from "./performers.ts";
 export { showOfRepeats } from "./repeats.ts";
 export * from "./resolve.ts";

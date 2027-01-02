@@ -10,6 +10,7 @@ import { isSplitSeason } from "../split-seasons.ts";
 import { normalizeName, parseEpisode } from "./names.ts";
 import {
   chooseMatch,
+  LookupError,
   tmdbKeyOf,
   type Match,
   type Candidate,
@@ -19,8 +20,10 @@ import {
   type TmdbRef,
   type TmdbType,
 } from "./tmdb.ts";
+import { withOwnOverviews } from "./overviews.ts";
 import { LATER, showOfRepeats } from "./repeats.ts";
 import { withRevival } from "./revival.ts";
+import type { Tvdb } from "./tvdb.ts";
 import { showCandidate, type Tvmaze, type TvmazeDetails } from "./tvmaze.ts";
 
 export interface Sources {
@@ -29,6 +32,8 @@ export interface Sources {
     "search" | "details" | "episodes" | "findSeries" | "films" | "imdbId" | "trailers"
   >;
   tvmaze: Pick<Tvmaze, "search" | "details" | "lookup">;
+  /** For the texts of episodes. Left out without a key. */
+  tvdb?: Pick<Tvdb, "episodes"> | null;
   /** Whether Claude may see the titles and years that TMDB found. */
   tmdbForClaude: boolean;
 }
@@ -462,11 +467,31 @@ async function fetchOne(
 
 /** The episodes of a series; null for anything else. */
 export async function episodesFor(
-  { tmdb }: Sources,
-  { ref, episodes, seasons }: TitleDetails,
+  { tmdb, tvmaze, tvdb }: Sources,
+  { ref, tvmaze: link, episodes, seasons }: TitleDetails,
 ): Promise<EpisodeInfo[] | null> {
-  if (episodes) return episodes;
-  return ref?.type === "tv" ? tmdb.episodes(ref.id, seasons) : null;
+  const id = ref?.type === "tv" ? ref.id : null;
+  const list = episodes ?? (id === null ? null : await tmdb.episodes(id, seasons));
+  /** One text is not worth failing for. The next refresh asks again. */
+  const maybe = async (ask: () => Promise<EpisodeInfo[] | null>) => {
+    try {
+      return await ask();
+    } catch (error) {
+      if (error instanceof LookupError) return null;
+      throw error;
+    }
+  };
+  return (
+    list &&
+    withOwnOverviews(list, [
+      (some) => maybe(async () => (episodes && id !== null ? tmdb.episodes(id, some) : null)),
+      () =>
+        maybe(async () => {
+          const number = tvdb && link && (await tvmaze.details(link.id))?.external.tvdb;
+          return number ? tvdb.episodes(number) : null;
+        }),
+    ])
+  );
 }
 
 /** Whether Claude should look at the names again. */

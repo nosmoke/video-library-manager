@@ -758,6 +758,35 @@ test("what is only on disc gets a page, without asking Claude", async () => {
   expect(details).toHaveBeenCalledTimes(3);
 });
 
+test("a series with the text of one episode at another is refreshed at once, and only once", async () => {
+  const text =
+    "Ann and Ben turn an old mill by the river at Harbor into a warm home for their family.";
+  const episodes = (id: string) =>
+    Promise.resolve([
+      { ...day("Harbor", 1, 1), overview: text },
+      { ...day(id === "wrong" ? "Westshire" : "Harbor Revisited", 2, 1), overview: text },
+    ]);
+  const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
+  const { backend } = fakeBackend({ episodes, saveRefreshed });
+  const gone = () => Promise.resolve(null);
+  const settings = async () => ({
+    ...(await backend.settings()),
+    sources: { tmdb: { details: gone }, tvmaze: { details: gone } } as unknown as Sources,
+  });
+  const runner = new Runner();
+  runner.connect({ ...backend, settings });
+  const show = (id: number) =>
+    title("Mills", { kind: "series", tvmaze: { id }, outline: ["1x1", "2x1"], episodeNames: [], people: {}, art: { path: null } }); // prettier-ignore
+  const video = (titleId: string) =>
+    file(`${titleId}/Mills - 1x01 - Harbor.mkv`, { titleId, type: "episode", season: 1, episode: 1 }); // prettier-ignore
+  runner.update(library({ a: video("wrong"), b: video("right") }, { wrong: show(1), right: show(2) }), false); // prettier-ignore
+  await runner.start();
+  await runner.start();
+  expect(saveRefreshed.mock.calls.flatMap(([fresh]) => fresh.map(({ id }) => id))).toEqual([
+    "wrong",
+  ]);
+});
+
 test("titles that an older version saved are looked up once more for what is missing, for people and for wide pictures", async () => {
   const saveRefreshed = vi.fn<Backend["saveRefreshed"]>(() => Promise.resolve());
   const gone = () => Promise.resolve(null);
